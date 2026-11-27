@@ -1,0 +1,212 @@
+"""☁️ Automat w chmurze (GitHub Actions, .github/workflows/chmura.yml): przetwarza paczki od skryptów całego zespołu.
+
+Prywatne repo z danymi (GITHUB_REPO_DANE) ma „szuflady” (release):
+  skrzynka  – paczki od skryptów Tampermonkey v3.0 (gzip JSON):
+                dump_<profil>_<tryb>_<ms>_<x>.json.gz        szybka aktualizacja – gotowa paczka (meta + ads)
+                skan_<scan_id>_cz<ms>_<x>.json.gz            kawałek pełnego skanu ({"ads": [...]})
+                skan_<scan_id>_koniec.json.gz                koniec skanu ({"meta": {...}}) – dopiero wtedy składamy
+  pelna     – olx_pelna.db.gz: pełna baza (430 MB / 65 MB gz) – źródło prawdy, tylko dla automatu
+  baza      – olx_online.db.gz: odchudzona kopia dla strony (src/publikacja.py)
+  + plik stan.json (zwykły plik w repo): kiedy ostatnia aktualizacja / pełny skan działu – czyta go skrypt, żeby kilka
+    osób nie robiło pełnych skanów naraz.
+Przebieg: pusta skrzynka -> koniec (kilkanaście sekund). Inaczej: pobierz pełną bazę -> zaimportuj paczki po kolei (ten sam
+importer co odbiornik) -> wyślij pełną bazę, kopię dla strony, stan.json -> usuń przetworzone paczki.
+Kawałki skanu bez „koniec” czekają (skan trwa); starsze niż 2 doby wchodzą jako NIEPEŁNY skan.
+W logach (publiczne repo!) tylko liczby – żadnych tytułów, cen ani danych sprzedawców.
+
+    python -m src.chmura                 # przetwórz skrzynkę (automat)
+    python -m src.chmura --wyslij-baze   # jednorazowo: wyślij obecną lokalną bazę jako pełną (przeniesienie)
+"""
+from __future__ import annotations
+
+import gzip
+import json
+import re
+import shutil
+import sqlite3
+import sys
+import tempfile
+import time
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+
+SKRZYNKA, PELNA, PELNA_ASSET = "skrzynka", "pelna", "olx_pelna.db.gz"
+STAN = "stan.json"
+STARY_SKAN_H = 48
+RE_DUMP = re.compile(r"^dump_(?P<profil>[a-z_]+)_(?P<tryb>[a-z]+)_(?P<ms>\d+)_\w+\.json\.gz$")
+RE_SKAN = re.compile(r"^skan_(?P<scan>[A-Za-z0-9_\-]+?)_(?P<cz>cz\d{13}_[a-z0-9]{1,8}|koniec)\.json\.gz$")
+
+
+def log(*a) -> None:
+    print(time.strftime("%H:%M:%S"), *a, flush=True)
+
+
+def _gz_json(path: Path):
+    with gzip.open(path, "rt", encoding="utf-8") as f:
+        return json.load(f)
+
+
+def _spakuj(src: Path, dst: Path) -> Path:
+    with src.open("rb") as f, gzip.open(dst, "wb", compresslevel=6) as g:
+        shutil.copyfileobj(f, g, 1 << 20)
+    return dst
+
+
+def plan(pliki: list[dict], now: datetime | None = None) -> tuple[list[dict], dict]:
+    """Co przetworzyć: (gotowe paczki dump, {scan_id: {"koniec": asset|None, "czesci": [asset], "stary": bool}})."""
+    now = now or datetime.now(timezone.utc)
+    dumps, skany = [], {}
+    for a in pliki:
+        if RE_DUMP.match(a["name"]):
+            dumps.append(a)
+            continue
+        m = RE_SKAN.match(a["name"])
+        if not m:
+            continue
+        s = skany.setdefault(m["scan"], {"koniec": None, "czesci": [], "stary": False})
+        if m["cz"] == "koniec":
+            s["koniec"] = a
+        else:
+            s["czesci"].append(a)
+    for s in skany.values():
+        t = min((datetime.fromisoformat(a["updated_at"].replace("Z", "+00:00")) for a in s["czesci"]), default=now)
+        s["stary"] = now - t > timedelta(hours=STARY_SKAN_H)
+    return sorted(dumps, key=lambda a: int(RE_DUMP.match(a["name"])["ms"])), skany
+
+
+def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
+    """Jeden przebieg automatu. -> podsumowanie (same liczby)."""
+    from . import db, github_dane as gh, importer, publikacja
+    t0 = time.time()
+    pliki = gh.pliki(SKRZYNKA)
+    dumps, skany = plan(pliki, now)
+    gotowe = {k: s for k, s in skany.items() if s["koniec"] or s["stary"]}
+    if not dumps and not gotowe:
+        log(f"skrzynka: {len(pliki)} plików, nic gotowego do przetworzenia")
+        return {"przetworzono": 0}
+    praca = Path(praca or tempfile.mkdtemp(prefix="radar_"))
+    praca.mkdir(parents=True, exist_ok=True)
+    baza = praca / "olx.db"
+    pelna = next((a for a in gh.pliki(PELNA) if a["name"] == PELNA_ASSET), None)
+    if pelna is None:
+        raise SystemExit("Brak pełnej bazy w chmurze – najpierw: python -m src.chmura --wyslij-baze")
+    log(f"pobieram pełną bazę ({pelna['size'] / 1e6:.0f} MB)")
+    gz = gh.pobierz_baze(pelna["id"], praca / PELNA_ASSET)
+    with gzip.open(gz, "rb") as f, baza.open("wb") as g:
+        shutil.copyfileobj(f, g, 1 << 20)
+    gz.unlink()
+    db.DB_PATH = baza
+    importer.RAW_DIR = praca / "raw"
+
+    paczki, zuzyte = [], []
+    for a in dumps:
+        p = gh.pobierz_baze(a["id"], praca / a["name"])
+        paczki.append((_gz_json(p), a["name"]))
+        zuzyte.append(a)
+    for scan, s in gotowe.items():
+        meta = _gz_json(gh.pobierz_baze(s["koniec"]["id"], praca / s["koniec"]["name"]))["meta"] if s["koniec"] else \
+            {"profil": scan.rsplit("_", 1)[0], "mode": "full", "complete": False,
+             "finishedAt": datetime.now(timezone.utc).isoformat(), "error": "skan przerwany (stare kawałki)"}
+        ads: dict = {}
+        for c in s["czesci"]:
+            for ad in _gz_json(gh.pobierz_baze(c["id"], praca / c["name"])).get("ads") or []:
+                prev = ads.get(ad.get("id"))
+                if prev:
+                    ad["_zrodla"] = sorted(set(prev.get("_zrodla") or []) | set(ad.get("_zrodla") or []))
+                ads[ad.get("id")] = ad
+        if ads:
+            paczki.append(({**meta, "ads": list(ads.values()), "nAds": len(ads)}, f"skan_{scan}"))
+        zuzyte += s["czesci"] + ([s["koniec"]] if s["koniec"] else [])
+
+    conn = db.connect(baza)
+    try:
+        runs = importer.run_pipeline(conn, paczki, quiet=True) if paczki else []
+    finally:
+        conn.close()
+    for r in runs:
+        ev = r["events"]
+        log(f"{r['profile']} ({'pełny' if r['complete'] else 'szybki'}): {r['n_ads']} ofert, +{ev.get('nowa', 0)} nowych, "
+            f"-{ev.get('zniknela', 0)} zniknęło, {ev.get('obnizka', 0)} obniżek")
+
+    # pełna baza -> szuflada „pelna”, kopia dla strony -> „baza”, stan.json
+    c = sqlite3.connect(baza)
+    c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+    c.execute("PRAGMA journal_mode = DELETE")
+    c.close()
+    gh.wyslij_do(PELNA, PELNA_ASSET, _spakuj(baza, praca / PELNA_ASSET))
+    k = publikacja.zrob(praca / "online", src=baza)
+    gh.wyslij_baze(Path(k["plik"]))
+    zapisz_stan(baza)
+    for a in zuzyte:
+        gh.usun(a["id"])
+    out = {"przetworzono": len(zuzyte), "importow": len(runs), "s": round(time.time() - t0)}
+    log(f"gotowe: {out}")
+    return out
+
+
+def stan(baza: Path) -> dict:
+    c = sqlite3.connect(f"file:{baza}?mode=ro", uri=True)
+    try:
+        pelne = dict(c.execute("SELECT profile, MAX(started_at) FROM scrape_runs WHERE complete = 1 GROUP BY profile"))
+        ostatnia = dict(c.execute("SELECT profile, MAX(run_ts) FROM run_stats GROUP BY profile"))
+        bz = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
+            """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
+               FROM offers GROUP BY profile""")}
+    finally:
+        c.close()
+    return {"zaktualizowano": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pelne": pelne,
+            "ostatnia": ostatnia, "baza": bz}
+
+
+def zapisz_stan(baza: Path) -> None:
+    from . import github_dane as gh
+    _, sha = gh.czytaj_plik(STAN)
+    try:
+        gh.zapisz_plik(STAN, stan(baza), sha, "Automat: stan danych")
+    except gh.Konflikt:
+        _, sha = gh.czytaj_plik(STAN)
+        gh.zapisz_plik(STAN, stan(baza), sha, "Automat: stan danych")
+
+
+def wyslij_baze_lokalna() -> dict:
+    """Przeniesienie: obecna baza z tego komputera -> szuflada „pelna” + kopia dla strony + stan.json."""
+    from . import db, github_dane as gh, publikacja
+    praca = Path(tempfile.mkdtemp(prefix="radar_"))
+    kopia = praca / "olx.db"
+    s = sqlite3.connect(f"file:{db.DB_PATH}?mode=ro", uri=True, timeout=60)
+    d = sqlite3.connect(kopia)
+    s.backup(d, pages=4096, sleep=0.05)
+    s.close()
+    d.execute("PRAGMA journal_mode = DELETE")
+    d.execute("DELETE FROM check_queue") if d.execute(
+        "SELECT 1 FROM sqlite_master WHERE name = 'check_queue'").fetchone() else None
+    d.commit()
+    d.execute("VACUUM")
+    d.close()
+    a = gh.wyslij_do(PELNA, PELNA_ASSET, _spakuj(kopia, praca / PELNA_ASSET))
+    k = publikacja.zrob(praca / "online", src=kopia)
+    gh.wyslij_baze(Path(k["plik"]))
+    zapisz_stan(kopia)
+    return {"pelna_mb": round(a["size"] / 1e6), "strona_mb": k["mb_gz"]}
+
+
+def skrypt(token: str | None = None) -> str | None:
+    """Gotowy skrypt Tampermonkey v3.0 dla zespołu (z kluczem) – albo None, gdy chmura nie jest skonfigurowana."""
+    import os
+    repo = os.getenv("GITHUB_REPO_DANE", "").strip()
+    kod = os.getenv("GITHUB_REPO_KOD", "").strip()
+    token = (token or os.getenv("GITHUB_TOKEN_SKRYPT", "") or os.getenv("GITHUB_TOKEN", "")).strip()
+    if not (repo and kod and token):
+        return None
+    s = (Path(__file__).resolve().parent.parent / "deploy" / "OLX_BOT_chmura_szablon.js").read_text(encoding="utf-8")
+    return s.replace("__REPO_DANE__", repo).replace("__REPO_KOD__", kod).replace("__TOKEN__", token)
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    from dotenv import load_dotenv
+    load_dotenv(Path(__file__).resolve().parent.parent / ".env")
+    if "--wyslij-baze" in sys.argv:
+        print(wyslij_baze_lokalna())
+    else:
+        przetworz()

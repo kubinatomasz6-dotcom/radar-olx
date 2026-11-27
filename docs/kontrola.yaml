@@ -1,0 +1,84 @@
+# Pole samokontroli projektu – czyta je podstrona panelu "🗺️ Architektura" (panel/architektura.py).
+# Claude dopisuje tu na bieżąco: co trzeba zrobić, co dopracować i co uważa za niezbędne do maksymalnej
+# efektywności systemu. Status: nowe / w_toku / zrobione / odrzucone / zastapione. Priorytet: 1 = najważniejsze.
+zaktualizowano: "2026-11-07"
+
+do_zrobienia:            # rzeczy do wykonania (operacyjne + z listy projektu)
+  - {zadanie: "Wymienić klucz DeepSeek (był wklejony w czacie) – nowy klucz w .env, potem ⚙️ Administracja → 💸 AI i koszty → Test połączenia", kto: "użytkownik", priorytet: 1, status: nowe}
+  - {zadanie: "Zainstalować w Tampermonkey skrypt v2.3 (sprawdzanie ogłoszenia przy wejściu) – pobieranie/OLX_BOT_v2.3_WKLEJ_DO_TAMPERMONKEY.js", kto: "użytkownik", priorytet: 1, status: nowe}
+  - {zadanie: "Usunąć ręcznie 7 starych kanałów-liczników na Discordzie (bot nie ma do nich dostępu)", kto: "użytkownik", priorytet: 2, status: nowe}
+  - {zadanie: "Przejrzeć kolejkę ⚙️ → 🧹 Klasyfikacja → Do sprawdzenia i odstające sprzedaże w 🧪 Jakość danych, potem „Przelicz wycenę”", kto: "użytkownik", priorytet: 2, status: nowe}
+  - {zadanie: "Zrobić pierwszą kopię bazy (⚙️ → 🗄️ Baza i kopie) i wysłać wpis o Administracji (📣 Discord → Wyślij niewysłane)", kto: "użytkownik", priorytet: 3, status: nowe}
+  - {zadanie: "Katalog: dopisać nierozpoznane modele (np. „Radeon 580” bez RX, „HD 7770”, numery części GV-N750…) – lista w 🧪 Jakość danych → Oferty bez wyceny", kto: "Claude", priorytet: 2, status: nowe}
+  - {zadanie: "Profile karty/procesory/RAM/komputery: audyt na prawdziwych danych (teraz z pomocą kolejki 🧹 i piaskownicy)", kto: "Claude", priorytet: 2, status: w_toku}
+  - {zadanie: "Wersja online: prywatne repo GitHub + Streamlit Cloud, potem włączyć publish w config.yaml", kto: "Claude + użytkownik", priorytet: 3, status: nowe}
+  - {zadanie: "Model lokalny do zdjęć (Ollama + Qwen2.5-VL na GTX 1060) – zapas, gdy API nie działa", kto: "Claude", priorytet: 5, status: nowe}
+  - {zadanie: "Discord tylko z informacjami (6 kanałów 📡 RADAR OLX, bez ofert)", kto: "Claude", priorytet: 2, status: zrobione}
+  - {zadanie: "🤖 Filtracja Agenta – czat z agentem na danych bota (strona startowa)", kto: "Claude", priorytet: 2, status: zrobione}
+  - {zadanie: "⚙️ Administracja: zdrowie, dziennik, koszty AI, Discord, jakość danych, klasyfikacja, ustawienia, kopie", kto: "Claude", priorytet: 2, status: zrobione}
+  - {zadanie: "Trendy cen: wykresy median w czasie (📊 Statystyki, 📊 tydzień w liczbach na Discordzie)", kto: "Claude", priorytet: 4, status: zrobione}
+
+do_dopracowania:         # działa, ale wymaga poprawy
+  - {co: "Komputery: sprzedaże zaszumione (unikalne konfiguracje, 1–2 sprzedaże na pozycję), dużo aktywnych poza statystykami", priorytet: 2}
+  - {co: "Komputery: parser RAM nie łapie części tytułów ('16GB RAM /' -> brak RAM w cechach)", priorytet: 2}
+  - {co: "Czat agenta: ~0,04 $ i ~100 tys. tokenów wejścia na pytanie – skrócić wyniki narzędzi (mniej kolumn, mniej ofert)", priorytet: 3}
+  - {co: "Klasyfikacja kart: „Zotac 4090 chłodzenie” nadal wchodzi jako karta – reguła akcesoriów przegrywa z nazwą układu", priorytet: 2}
+  - {co: "Dyski: klucze modeli zaszumione ('WD WD BLUE 512GB') – poprawić markę/model w ekstrakcji", priorytet: 3}
+  - {co: "Wycena komputerów wg identycznej konfiguracji ma mniej wycen (3502 -> 3232) przez niższą wagę starych ogłoszeń", priorytet: 4}
+
+samokontrola:            # propozycje Claude: co jest niezbędne do maksymalnej efektywności (z uzasadnieniem)
+  - tytul: "Uczyć reguły klasyfikacji z ręcznych decyzji"
+    priorytet: 1
+    dlaczego: "Od 07.11 zespół poprawia klasyfikację w panelu (tabela klasyfikacja_reczna). Każda decyzja naprawia jedną ofertę, ale ten sam błąd wraca w kolejnych ogłoszeniach."
+    propozycja: "Co tydzień przejrzeć decyzje „to nie jest …” i dopisać z nich reguły (słowa, wzorce) do profili + testy na tych tytułach; decyzje „podejrzana” – jako etykiety dla modelu ML."
+    status: nowe
+  - tytul: "Kalibracja wyceny części komputerów kosztorysami agenta"
+    priorytet: 1
+    dlaczego: "Bot zawyża zysk z części (np. 'Pc Gamingowy i7-6gen': bot +552 zł, kosztorys agenta +71 zł). Ranking układa się wg zysku, więc zawyżenie pcha na górę słabe oferty i marnuje analizy AI."
+    propozycja: "Zbierać kosztorysy agenta (część -> wartość) i porównywać z wyceną bota per część; skorygować 'reszta_zl', wartości RAM/dysków i karty bez modelu ('GTX ?'). Pomiar: różnica bot vs agent na 50+ komputerach."
+    status: w_toku          # 05.11: części z cen sprzedaży + kosztorys AI na żądanie; pomiar po zebraniu kosztorysów
+  - tytul: "Ranking: zysk w zł faworyzuje drogi sprzęt"
+    priorytet: 2
+    dlaczego: "Błąd wyceny drogiej oferty daje ogromny 'zysk' i wygrywa ranking (było: G4M3R za 14 350 zł z +4190 zł). Selekcja to odsiewa, ale kosztem miejsc w czołówce."
+    propozycja: "Sortować wg zysku ważonego pewnością wyceny i rentownością (np. zysk × min(1, rentowność/30%)), albo osobno 'zysk' i 'rentowność'."
+    status: nowe
+  - tytul: "Limit wyceny używanego do ceny nowego w sklepie"
+    priorytet: 2
+    dlaczego: "Małe SSD na OLX są wyceniane wyżej niż nowe w sklepie (KingFast 240 GB: wartość 164 zł, nowy 85–110 zł) – fałszywe okazje."
+    propozycja: "Tabela orientacyjnych cen nowych (typ+pojemność) albo podpowiedź agenta ('cena sklepowa') zapisywana i używana jako sufit wartości."
+    status: nowe
+  - tytul: "Mierzyć trafność agenta"
+    priorytet: 2
+    dlaczego: "Nie wiemy jeszcze, jak często KUPUJ to naprawdę dobry zakup."
+    propozycja: "Porównywać werdykty z decyzjami zespołu w panelu (kupione / odpuszczone / pominięte) i ze zniknięciami ofert; wynik w ⚙️ Administracja (Discord tylko z liczbami)."
+    status: nowe
+  - tytul: "Komputery: zysk z części liczony od ceny bez dostawy"
+    priorytet: 2
+    dlaczego: "extract.py liczy zysk_zl = wartość części × 0,9 − cena, a reszta systemu (wycena, kosztorys agenta) od kosztu z dostawą. Przy Przesyłce OLX zawyża zysk o ~15 zł, przy dalekim odbiorze o koszt dojazdu."
+    propozycja: "Odejmować features.total_cost zamiast price (jedna linijka w _parts_value), potem przeliczyć wycenę."
+    status: nowe
+  - tytul: "Komputery z werdyktem KUPUJ bez zysku w rankingu"
+    priorytet: 2
+    dlaczego: "Komputery poniżej komputery.min_cena mają ocena_rent 'brak_wyceny' i zysk None, więc w rankingu lądują na samym końcu, nawet gdy agent dał KUPUJ (Dell OptiPlex 7050 za 220 zł, Dell 3040 za 150 zł)."
+    propozycja: "Albo konsekwentnie odrzucać je przed rankingiem (tani sprzęt z małym zyskiem), albo brać zysk z wyceny konfiguracji (wycena.zysk_zl), gdy części nie są wycenione. Decyzja: Ty."
+    status: nowe
+  - tytul: "Pełna wycena przy każdej serii analiz blokuje bazę"
+    priorytet: 3
+    dlaczego: "market_pass przelicza wszystkie aktywne oferty (zmierzone 07.11: ~9 s) przy imporcie i po każdej serii analiz AI; w tym czasie odbiornik czeka na bazę."
+    propozycja: "Po analizach AI nakładać tylko korektę (apply_ai + cechy tych ofert), pełną wycenę zostawić importowi."
+    status: nowe
+  - tytul: "Analizy AI poza godzinami szczytu DeepSeek"
+    priorytet: 3
+    dlaczego: "DeepSeek: poza szczytem cena o połowę niższa – przy wspólnym limicie 1 $ dziennie to ok. 2× więcej analiz i pytań do czatu."
+    propozycja: "Kolejkować pełne analizy niepilnych działów na okna poza szczytem; pilne (komputery) bez zmian."
+    status: nowe
+  - tytul: "RAM: dużo kandydatów o małej wartości"
+    priorytet: 3
+    dlaczego: "RAM ma setki kandydatów – większość to tanie moduły, które i tak nie dają realnego zysku."
+    propozycja: "Wyższy min_zysk_zl dla RAM (np. 120 zł – ⚙️ → 🔧 Ustawienia) albo RAM tylko w rankingu, bez pełnych analiz AI."
+    status: nowe
+  - tytul: "Podnieść wagę sprzedanych ofert, gdy historia > 14 dni"
+    priorytet: 4
+    dlaczego: "Na starcie historia miała ~1,5 dnia, więc ceny zniknięć ważyły tyle co aktywne."
+    propozycja: "Zastąpione: od 05.11 wartość liczona TYLKO z cen sprzedaży (CLAUDE.md „WARTOŚĆ = CENA SPRZEDAŻY”)."
+    status: zastapione

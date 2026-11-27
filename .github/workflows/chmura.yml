@@ -1,0 +1,31 @@
+# Automat Radaru OLX: przetwarza paczki ze skrzynki (prywatne repo z danymi) – src/chmura.py.
+# Budzi go skrypt Tampermonkey po każdej wysyłce (workflow_dispatch); dodatkowo co godzinę na wszelki wypadek.
+# Repo z kodem jest publiczne: w logach tylko liczby, sekrety w Settings -> Secrets and variables -> Actions.
+name: Radar – przetwarzanie danych
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 * * * *"
+concurrency:
+  group: radar-chmura
+  cancel-in-progress: false
+permissions:
+  contents: read
+jobs:
+  przetworz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Przetwórz skrzynkę
+        run: python -m src.chmura
+        env:
+          GITHUB_TOKEN: ${{ secrets.DANE_TOKEN }}
+          GITHUB_REPO_DANE: ${{ secrets.REPO_DANE }}
+          DISCORD_WEBHOOK_AKTUALIZACJE: ${{ secrets.DISCORD_WEBHOOK_AKTUALIZACJE }}
+          DISCORD_WEBHOOK_STATUS: ${{ secrets.DISCORD_WEBHOOK_STATUS }}

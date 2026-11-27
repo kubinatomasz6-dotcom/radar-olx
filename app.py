@@ -1,0 +1,94 @@
+"""Panel Radar OLX – nawigacja. Strony: panel/*.py, wspólne elementy (dane, karta oferty, motyw): panel/common.py.
+
+Uruchom:  streamlit run app.py   (albo panel.bat) -> http://localhost:8501
+Motyw jasny / ciemny: przełącznik w menu bocznym (kolory: .streamlit/config.toml).
+Poprzednie wersje panelu: backup/.
+"""
+import hmac
+import os
+import time
+
+import streamlit as st
+
+st.set_page_config(page_title="Radar OLX", page_icon="📡", layout="wide")
+
+# Strona online (Streamlit Community Cloud, Secrets: RADAR_ONLINE=1 + GITHUB_*): baza z prywatnego repo – PRZED
+# importem panelu, bo ścieżka bazy ustala się przy imporcie (src/online.py).
+ONLINE = os.getenv("RADAR_ONLINE", "").strip() == "1"
+if ONLINE:
+    from src import online
+    with st.spinner("Wczytuję najnowsze dane Radaru…"):
+        online.przygotuj()
+    if not online.baza().exists():
+        st.error("Nie ma jeszcze danych do pokazania: komputer z botem nie wysłał kopii bazy. "
+                 + (f"({online.STAN['blad']})" if online.STAN["blad"] else ""))
+        st.stop()
+
+
+def _haslo_ok() -> bool:
+    """Hasło zespołu (PANEL_HASLO) – online zawsze, lokalnie tylko dla wejść z internetu (np. tunel)."""
+    haslo = os.getenv("PANEL_HASLO", "").strip()
+    if not haslo or st.session_state.get("_zalogowany"):
+        return True
+    try:
+        h = {k.lower(): v for k, v in st.context.headers.items()}
+    except Exception:                                    # noqa: BLE001
+        h = {}
+    if not ONLINE and not (h.get("cf-connecting-ip") or h.get("x-forwarded-for")):
+        return True                                      # komputer z botem, localhost
+    # zapamiętane logowanie (ciasteczko = podpis hasła, nie hasło) – lupa 🔍 otwiera nowe karty bez pytania
+    znak = hmac.new(haslo.encode(), b"radar-zalogowany", "sha256").hexdigest()
+    try:
+        if hmac.compare_digest(st.context.cookies.get("radar_auth", ""), znak):
+            st.session_state["_zalogowany"] = True
+            return True
+    except Exception:                                    # noqa: BLE001
+        pass
+    st.markdown("## 📡 Radar OLX")
+    with st.form("logowanie"):
+        podane = st.text_input("Hasło zespołu", type="password")
+        if st.form_submit_button("Wejdź", type="primary"):
+            if hmac.compare_digest(podane.strip(), haslo):
+                st.session_state["_zalogowany"] = True
+                st.session_state["_ciastko"] = znak
+                st.rerun()
+            time.sleep(1.5)                              # wolniej przy zgadywaniu
+            st.error("Złe hasło.")
+    return False
+
+
+if not _haslo_ok():
+    st.stop()
+if st.session_state.get("_ciastko"):                     # po zalogowaniu: zapamiętaj w przeglądarce na 30 dni
+    st.html("<script>document.cookie='radar_auth=%s;path=/;max-age=2592000;SameSite=Lax;Secure';</script>"
+            % st.session_state.pop("_ciastko"), unsafe_allow_javascript=True)
+
+from panel import common as C  # noqa: E402  (po set_page_config)
+
+# Jedna kategoria (decyzja 07.11). Ranking okazji schowany (plik panel/ranking.py zostaje), Sprawozdanie rynkowe
+# zastąpione czatem agenta (stara strona: backup/panel_2026-11-07/). 16.11: Obserwowane usunięte z panelu (plik
+# panel/obserwowane.py i tabela watchlist zostają), Architektura bez zakładki – tylko z linku /architektura.
+# 27.11 nowy układ dla zespołu: na górze 4 strony do codziennej pracy, niżej „Więcej” (wszystkie dane jak dotąd).
+PAGES = {
+    "Radar OLX": [
+        st.Page("panel/dzis.py", title="Dziś – okazje", icon="🏠", default=True),
+        st.Page("panel/szukaj.py", title="Szukaj", icon="🔎", url_path="szukaj"),
+        st.Page("panel/firma.py", title="Firma – magazyn", icon="💼", url_path="firma"),
+        st.Page("panel/agent.py", title="Zapytaj agenta", icon="🤖", url_path="agent"),
+        st.Page("panel/update.py", title="Update danych", icon="🔄", url_path="update"),
+    ],
+    "Więcej": [
+        st.Page("panel/cennik.py", title="Cennik (ceny sprzedaży)", icon="💰"),
+        st.Page("panel/statystyki.py", title="Statystyki", icon="📊"),
+        st.Page("panel/nowe.py", title="Nowe na rynku (48 h)", icon="🆕"),
+        st.Page("panel/oferty.py", title="Tabela wszystkich ofert", icon="📋"),
+        st.Page("panel/administracja.py", title="Administracja", icon="⚙️"),
+        st.Page("panel/architektura.py", title="Architektura", icon="🗺️", url_path="architektura",
+                visibility="hidden"),
+        st.Page("panel/podglad.py", title="Podgląd oferty", icon="🔍", url_path="oferta", visibility="hidden"),
+        st.Page("panel/produkt.py", title="Profil produktu", icon="📦", url_path="produkt", visibility="hidden"),
+    ],
+}
+nav = st.navigation(PAGES)
+C.sidebar_tools([p for group in PAGES.values() for p in group])
+nav.run()

@@ -1,0 +1,167 @@
+# Progi zł/TB – od 05.11 tylko ZAPASOWE (dysk bez wyceny rynkowej) i do flagi fałszywej pojemności.
+# Główna ocena dysków: sekcja "wycena" niżej. Oferta <= great -> świetna, <= good -> dobra, powyżej -> droga.
+# Ustawione wg rynku z 04.11.2026 (OLX, bez uszkodzonych): great ≈ najtańsze 10% ofert danego typu,
+# good ≈ najtańsze 25%. Mediany dla porównania w komentarzach. Zmieniaj według siebie.
+thresholds_pln_per_tb:
+  nvme_gen5: {great: 550, good: 600}   # mediana 750
+  nvme_gen4: {great: 465, good: 510}   # mediana 586
+  nvme_gen3: {great: 450, good: 510}   # mediana 586
+  nvme:      {great: 430, good: 485}   # NVMe bez znanej generacji, mediana 543
+  sata_25:   {great: 400, good: 470}   # mediana 559
+  m2_sata:   {great: 390, good: 470}   # mediana 586
+  zewnetrzny_ssd: {great: 350, good: 450}  # mediana 556
+  sas_ssd:   {great: 400, good: 470}
+  ssd:       {great: 375, good: 430}   # SSD bez znanego typu, mediana 547
+  hdd_35:    {great: 80, good: 100}    # mediana 146
+  hdd_25:    {great: 90, good: 105}    # mediana 150
+  zewnetrzny_hdd: {great: 85, good: 110}   # mediana 162
+  sas_hdd:   {great: 60, good: 80}     # mediana 150
+  hdd:       {great: 80, good: 100}    # HDD bez znanego typu, mediana 160
+
+# WYCENA OPŁACALNOŚCI (src/wycena.py, 05.11.2026) – dla wszystkich działów, także dysków:
+# wartość rynkowa z porównywalnych ofert (model -> rodzina/układ -> typ+pojemność, z przyciąganiem),
+# aktywne + zniknięte (sprzedane) ogłoszenia, ceny sprowadzone do "używany", korekty za stan,
+# potem KOSZT Z DOSTAWĄ vs wartość. Raport: python -m src.wycena --raport
+wycena:
+  swietna_pct: -25              # koszt z dostawą co najmniej 25% poniżej wartości -> świetna
+  dobra_pct: -10                # co najmniej 10% poniżej -> dobra
+  podejrzana_pct: -60           # ponad 60% poniżej -> flaga "podejrzana" (podróbka / oszustwo / błąd)
+  swietna_min_pewnosc: srednia  # przy niskiej pewności wyceny najwyżej "dobra"
+  # Tani sprzęt z małym zyskiem odpada PRZED możliwie opłacalnymi (i przed analizą AI): zysk = wartość rynkowa
+  # minus koszt z dostawą. Komputery mają własne progi (sekcja komputery: oplacalny_min_zl / _pct).
+  min_zysk_zl:
+    domyslnie: 80
+  # WARTOŚĆ = CENA SPRZEDAŻY (od 05.11): liczona z ogłoszeń, które zniknęły z OLX przed wygaśnięciem (sprzedawca je
+  # zdjął – zwykle po sprzedaży), z Waszych transakcji i sprzedaży wpisanych ręcznie (panel: 💰 Cennik). Ceny
+  # wystawienia aktywnych ogłoszeń NIE są wartością – służą tylko jako tymczasowy szacunek przy braku sprzedaży
+  # i do reguły "są tańsze". Cena ustalona w cenniku ma pierwszeństwo.
+  okno_sprzedanych_dni: 60      # sprzedaże z tylu dni liczą się do ceny
+  min_sprzedanych: 5            # mniej sprzedaży -> tymczasowo najtańsza ćwiartka ofert, pewność niska
+  kwantyl_ofert_gdy_brak_sprzedazy: 0.25
+  rabat_negocjacji_pct: 0       # o ile % niżej niż ostatnia cena zniknętego ogłoszenia (negocjacje); kalibrować
+  waga_recznych_sprzedazy: 2    # Wasze transakcje / zaobserwowane sprzedaże ważą więcej niż zniknięcia
+  wygasniecie_margines_dni: 2   # zniknęło bliżej niż tyle dni przed końcem ważności = wygasło, nie sprzedane
+  odrzuc_gdy_tanszych: 3        # tyle tańszych aktywnych ogłoszeń tego samego modelu (📦 lub 📍) = nie okazja
+  stare_po_dniach: 21           # ogłoszenia wiszące dłużej ważą mniej w szacunku z ofert
+  waga_starych_ogloszen: 0.5
+  sila_przyciagania: 4          # ile "ofert" waży poziom ogólniejszy przy rzadkim modelu
+  odrzuc_odstajace_x: 2.5       # ceny 2,5× od mediany grupy nie liczą się
+  min_ofert_bez_poziomu_wyzej: 3
+  nowe_mnoznik_domyslny: 1.15   # nowe vs używane, gdy danych za mało (zwykle liczone z danych)
+  kondycja: {ponizej_90: 0.9, ponizej_80: 0.75}   # dyski: wartość × mnożnik przy niższej kondycji
+  hdd_godziny_powyzej: 30000
+  hdd_godziny_mnoznik: 0.9
+
+# Koszt dostawy doliczany do ceny (koszt z dostawą): Przesyłka OLX / wysyłka, dojazd przy "tylko odbiór".
+dostawa:
+  przesylka_olx_zl: 15
+  zl_za_km: 0.6                 # dojazd tam i z powrotem
+
+# Stare ustawienia wyceny wg mediany modelu – teraz zastępuje je sekcja "wycena" (zostają: min_offers
+# i ustawienia komputerów).
+market:
+  min_offers: 5          # mediana liczona, gdy jest co najmniej tyle porównywalnych ofert
+  great_pct: -25         # świetna: co najmniej 25% taniej niż mediana
+  good_pct: -10          # dobra: co najmniej 10% taniej
+  suspicious_pct: -60    # ponad 60% taniej niż rynek -> flaga "podejrzana"
+  # Komputery bez mediany identycznego zestawu: cena vs (mediana procesora + mediana karty).
+  pc_parts_great: 0.9    # komputer za ≤ 90% wartości procesora i karty -> świetna
+  pc_parts_good: 1.15    # ≤ 115% -> dobra (reszta podzespołów prawie gratis)
+
+# Analiza AI ofert (zdjęcia + opis): przycisk w panelu, kolumny "Werdykt AI" i "Zapisane TB",
+# oraz automatyczne sprawdzanie każdej nowej możliwie opłacalnej oferty (src/sprawdzanie.py).
+# provider: deepseek (DEEPSEEK_API_KEY w .env, model deepseek-flash czyta zdjęcia, ~0,4 gr / oferta)
+#           albo claude (ANTHROPIC_API_KEY). Bez klucza: przycisk pokaże, czego brakuje, automat się nie włączy.
+ai:
+  enabled: true
+  provider: deepseek
+  auto_sprawdzanie: true          # każda nowa możliwie opłacalna -> analiza -> osobna wiadomość z werdyktem
+  selekcja_top: 20                # szybka selekcja (1 zapytanie, bez zdjęć): tyle ofert z czołówki rankingu
+  auto_max_na_aktualizacje: 10    # pełne analizy agenta na aktualizację działu – zatwierdzone, od najbardziej opłacalnych
+  auto_limit_usd_dzien: 1.0       # dzienny limit kosztu analiz (USD); po nim oferty idą bez analizy
+
+# Odbiornik automatycznych aktualizacji (odbiornik.bat) – dane przychodzą z Tampermonkey.
+receiver:
+  port: 8765
+  raw_keep: 4           # ile ostatnich surowych plików trzymać na profil w data/raw/ (27.11: 12 -> 4, było 561 MB)
+
+# Publikacja na hosting po każdej aktualizacji. Włączymy, gdy będzie hosting (GitHub + Streamlit Cloud).
+publish:
+  enabled: false
+  repo_dir: ""          # folder z repozytorium strony (git clone)
+  branch: main
+
+# Co jest dyskiem, a co nie (akcesoria, laptopy, zestawy...): reguły w src/profiles/dyski.py
+# (sprawdzone na prawdziwych tytułach, testy w tests/test_dyski.py).
+
+# Podejrzane: duża pojemność za cenę poniżej ułamka progu "świetna" danego typu
+# (fałszywa pojemność, podróbka, oszustwo). Np. SSD NVMe Gen4: 0.5 * 465 = ~230 zł/TB.
+suspicious:
+  min_capacity_gb: 1000
+  ratio_of_great: 0.5
+
+scraper:
+  delay_seconds: [1.0, 2.0]
+  page_limit: 40
+  max_retries: 4
+  # Pobieranie robi pobieranie/pobierz_olx.js w przeglądarce (profil "dyski"):
+  #   cała kategoria Dyski (2182) + Podzespoły i części (1845) z frazą "ssd".
+  # ID kategorii potwierdzone na zrzucie strony OLX z 04.11.2026.
+  queries:
+    - {query: null, category_id: 2182}   # Dyski
+    - {query: "ssd", category_id: 1845}  # Podzespoły i części
+
+# Najbardziej mile widziane: oferty z Przesyłką OLX (📦) i z tego miasta (📍) są wyróżniane
+# i pokazywane najpierw w powiadomieniach Discord, w zakładce Zmiany i w tabeli ofert.
+preferencje:
+  miasto: Warszawa
+  wspolrzedne: [52.2297, 21.0122]   # środek mojego miasta (do liczenia odległości)
+  daleko_km: 40        # "tylko odbiór osobisty" dalej niż tyle km -> na sam koniec list (🚗)
+  dyski_od_zl: 70      # dyski tańsze niż tyle zł (pendrive'y, małe pojemności) są pokazywane na końcu list
+
+# Stary i bardzo tani sprzęt – flaga "stary_tani", domyślnie ukryty wszędzie (panel: "Ukryj oferty z flagą").
+# Dyski: SSD < 240 GB albo HDD < 1 TB i tańsze niż dyski_max_zl. Procesory: stare (Intel do 5. gen., Core 2,
+# Pentium, Celeron, stare Xeony, AMD FX/Athlon/Phenom). RAM: DDR2/DDR3. Komputery: ze starym procesorem.
+stary_tani:
+  dyski_max_zl: 100
+  procesory_max_zl: 150
+  ram_max_zl: 100
+  komputery_max_zl: 400
+
+# 🔥 Możliwie opłacalne: tylko konkretny sprzęt
+swietne:
+  min_cena_zl: 100     # tańsze nie trafiają do Możliwie opłacalnych (ani do okazji w powiadomieniu Discord)
+  max_cena_zl: 5000    # droższe też nie (bardzo drogi sprzęt: flaga "za_drogi", poza rankingiem i analizami AI)
+
+# Powiadomienie Discord po każdej aktualizacji: liczby (nowe / zniknęło / taniej) i alerty obserwowanych (⭐).
+powiadomienia:
+  okazje: false        # true = dopisuj też listę najlepszych nowych okazji z linkami
+
+# Komputery: opłacalność = ile są warte części na OLX (mediany z bazy) minus koszty sprzedaży minus cena zakupu.
+komputery:
+  reszta_zl: 200              # SZACUNEK: płyta + zasilacz + obudowa (używane) – ustaw po swojemu
+  koszt_sprzedazy_pct: 10     # wysyłki, prowizje, upusty przy sprzedaży części
+  oplacalny_min_zl: 150       # "opłacalny": zysk co najmniej tyle zł...
+  oplacalny_min_pct: 15       # ...i co najmniej tyle % ceny zakupu
+  swietny_pct: 35             # zysk od tylu % = świetna okazja
+  handlarz_strata_pct: -25    # strata większa niż tyle % = "totalnie nieopłacalny" -> handlarz
+  handlarz_min_ofert: 5       # sprzedawca z co najmniej tyloma komputerami naraz = handlarz
+  min_cena_zl: 300            # tańsze = adaptery, kable, "od 100 zł" – bez wyceny
+  podejrzany_pct: 150         # zysk ponad tyle % ceny = błąd odczytu/oszustwo -> "podejrzana", nie zielone
+
+# Sprawdzenie aktualności: czy ogłoszenia są jeszcze na OLX (przycisk "🔄 Sprawdź aktualność" w panelu).
+aktualnosc:
+  # 16.11: OLX odpowiada 403 na sprawdzanie pojedynczych ogłoszeń (zapytanie o jedną ofertę) – od 07.11 było 1429
+  # odmów, a skrypt ponawiał co minutę. Wyłączone wszystko, co z tego korzysta: kolejka „sprawdź aktualność”,
+  # automatyczne okazje i obserwowane, sprawdzanie przy wejściu na ogłoszenie. NIE obchodzić blokady – włączyć
+  # dopiero, gdy pojedyncze sprawdzenie w przeglądarce znowu działa. Zniknięcia wykrywa wtedy tylko pełny skan (co 12 h).
+  sprawdzanie_pojedynczych: false
+  watch_every_min: 0       # obserwowane (⭐) sprawdzane automatycznie co tyle minut; 0 = wyłączone
+  okazje_co_min: 30        # okazje (src/okazje.py) sprawdzane co tyle minut, gdy sprawdzanie_pojedynczych: true
+
+# Propozycje wiadomości do sprzedawców (panel: ✉️ Wiadomość) – targowanie o cenę
+negocjacje:
+  cel_proc_mediany: 90        # gdy oferta jest droższa niż rynek: proponuj tyle % mediany tego modelu
+  upust_gdy_tanio_proc: 7     # gdy oferta już jest tania: poproś o tyle % mniej
+  upust_bez_mediany_proc: 10  # gdy nie znamy mediany: tyle % mniej
+  min_proc_ceny: 80           # nigdy nie proponuj mniej niż tyle % ceny (żeby nie obrazić sprzedawcy)

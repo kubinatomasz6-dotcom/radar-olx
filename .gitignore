@@ -1,0 +1,21 @@
+# Sekrety – NIGDY do repozytorium
+.env
+.env*
+
+# Dane: baza ofert, kopie, magazyn firmy, pobrania z OLX – tylko lokalnie (strona online dostaje odchudzoną kopię
+# przez prywatne repo „radar-dane”, src/publikacja.py)
+data/
+backup/
+models/
+tools/
+
+# Skrypt Tampermonkey z kluczem serwera
+pobieranie/OLX_BOT_v2.4_WKLEJ_DO_TAMPERMONKEY.js
+
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Notatki projektu (zawierają dane firmy) i sekrety Streamlit – tylko lokalnie
+CLAUDE.md
+.streamlit/secrets.toml
