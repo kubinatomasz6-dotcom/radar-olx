@@ -29,12 +29,17 @@ class Konflikt(Exception):
     """Ktoś zapisał plik w międzyczasie (inny sha) – trzeba wczytać i spróbować jeszcze raz."""
 
 
+def _env(name: str) -> str:
+    """Wartość ze zmiennej środowiskowej bez spacji i niewidocznego BOM (PowerShell potrafi go dokleić)."""
+    return os.getenv(name, "").strip().lstrip("﻿").strip()
+
+
 def wlaczone() -> bool:
-    return bool(os.getenv("GITHUB_TOKEN", "").strip() and os.getenv("GITHUB_REPO_DANE", "").strip())
+    return bool(_env("GITHUB_TOKEN") and _env("GITHUB_REPO_DANE"))
 
 
 def _repo() -> str:
-    return os.getenv("GITHUB_REPO_DANE", "").strip()
+    return _env("GITHUB_REPO_DANE")
 
 
 def _req(method: str, url: str, body=None, data: bytes | None = None, accept: str = "application/vnd.github+json",
@@ -42,7 +47,7 @@ def _req(method: str, url: str, body=None, data: bytes | None = None, accept: st
     if body is not None:
         data = json.dumps(body).encode()
     req = urllib.request.Request(url, data=data, method=method, headers={
-        "Authorization": f"Bearer {os.getenv('GITHUB_TOKEN', '').strip()}", "Accept": accept,
+        "Authorization": f"Bearer {_env('GITHUB_TOKEN')}", "Accept": accept,
         "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "radar-olx", "Content-Type": ctype})
     return urllib.request.urlopen(req, timeout=timeout)
 
