@@ -1,5 +1,7 @@
-# pandas 2.2.3: na tym komputerze Smart App Control blokuje DLL-e pandas 3.x
-pandas==2.2.3
+# pandas 2.2.3: na tym komputerze Smart App Control blokuje DLL-e pandas 3.x.
+# Strona online (Streamlit Cloud, Python 3.13+) – nowsze 2.3.x z gotowymi paczkami (2.2.3 kompiluje się tam od zera).
+pandas==2.2.3; python_version < "3.13"
+pandas>=2.3.3,<3; python_version >= "3.13"
 streamlit>=1.38
 pyyaml>=6.0
 python-dotenv>=1.0
