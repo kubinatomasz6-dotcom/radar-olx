@@ -1,21 +1,21 @@
-# Wygląd panelu: gęsty układ do pracy na danych, motyw jasny i ciemny (projekt: Claude Design, wersja 10).
+# Wygląd panelu: gęsty układ do pracy na danych, motyw jasny i ciemny (projekt: Claude Design „Radar OLX – nowe menu”, 28.11).
 # Przełącznik motywu jest w menu bocznym panelu (zapamiętuje się w przeglądarce); to samo w menu ⋮ u góry.
 [theme]
-font = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap"
-headingFont = "Geist:https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&display=swap"
-codeFont = "'Geist Mono':https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400;500;600&display=swap"
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "'Space Grotesk':https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+codeFont = "'JetBrains Mono':https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&display=swap"
 baseFontSize = 14
-baseRadius = "6px"
+baseRadius = "10px"
 showWidgetBorder = true
 showSidebarBorder = true
 
 [theme.light]
-primaryColor = "#5B3FF0"
+primaryColor = "#3B6BF5"
 backgroundColor = "#F6F7F9"
 secondaryBackgroundColor = "#EDEFF3"
-textColor = "#111418"
-linkColor = "#4A2FE0"
-borderColor = "#DDE1E7"
+textColor = "#111827"
+linkColor = "#2F5BE0"
+borderColor = "#E4E7EC"
 dataframeHeaderBackgroundColor = "#F1F3F6"
 greenColor = "#0E7A3E"
 orangeColor = "#B4470B"
@@ -23,16 +23,16 @@ redColor = "#B42318"
 blueColor = "#1D4ED8"
 
 [theme.light.sidebar]
-backgroundColor = "#FFFFFF"
-secondaryBackgroundColor = "#F3F4F7"
+backgroundColor = "#F7F8FA"
+secondaryBackgroundColor = "#ECEEF2"
 
 [theme.dark]
-primaryColor = "#6E56F8"
-backgroundColor = "#0B0D11"
+primaryColor = "#3B6BF5"
+backgroundColor = "#0B0E13"
 secondaryBackgroundColor = "#161B22"
-textColor = "#E6EAEF"
-linkColor = "#A796FF"
-borderColor = "#262D37"
+textColor = "#EEF1F5"
+linkColor = "#9DBBFF"
+borderColor = "#262C37"
 dataframeHeaderBackgroundColor = "#11151B"
 greenColor = "#3DDC84"
 orangeColor = "#FF9A52"

@@ -53,6 +53,18 @@ if ONLINE:
         st.stop()
 
 
+def _lokalnie(h: dict | None = None) -> bool:
+    """Panel otwarty na komputerze z botem (localhost), nie z internetu."""
+    if ONLINE:
+        return False
+    if h is None:
+        try:
+            h = {k.lower(): v for k, v in st.context.headers.items()}
+        except Exception:                                # noqa: BLE001
+            h = {}
+    return not (h.get("cf-connecting-ip") or h.get("x-forwarded-for"))
+
+
 def _haslo_ok() -> bool:
     """Hasło zespołu (PANEL_HASLO) – online zawsze, lokalnie tylko dla wejść z internetu (np. tunel)."""
     haslo = os.getenv("PANEL_HASLO", "").strip()
@@ -61,16 +73,20 @@ def _haslo_ok() -> bool:
         return False
     if not haslo or st.session_state.get("_zalogowany"):
         return True
+    wylogowany = st.session_state.get("_wyloguj")
+    if wylogowany:                                       # po „Wyloguj”: ciasteczko kasujemy, nie wpuszczamy z niego
+        st.html("<script>document.cookie='radar_auth=;path=/;max-age=0;SameSite=Lax;Secure';</script>",
+                unsafe_allow_javascript=True)
     try:
         h = {k.lower(): v for k, v in st.context.headers.items()}
     except Exception:                                    # noqa: BLE001
         h = {}
-    if not ONLINE and not (h.get("cf-connecting-ip") or h.get("x-forwarded-for")):
+    if _lokalnie(h):
         return True                                      # komputer z botem, localhost
     # zapamiętane logowanie (ciasteczko = podpis hasła, nie hasło) – lupa 🔍 otwiera nowe karty bez pytania
     znak = hmac.new(haslo.encode(), b"radar-zalogowany", "sha256").hexdigest()
     try:
-        if hmac.compare_digest(st.context.cookies.get("radar_auth", ""), znak):
+        if not wylogowany and hmac.compare_digest(st.context.cookies.get("radar_auth", ""), znak):
             st.session_state["_zalogowany"] = True
             return True
     except Exception:                                    # noqa: BLE001
@@ -83,6 +99,7 @@ def _haslo_ok() -> bool:
         if st.form_submit_button("Wejdź  →", type="primary", width="stretch"):
             if hmac.compare_digest(podane.strip(), haslo):
                 st.session_state["_zalogowany"] = True
+                st.session_state.pop("_wyloguj", None)
                 if pamietaj:
                     st.session_state["_ciastko"] = znak
                 st.rerun()
@@ -150,25 +167,25 @@ from panel import common as C  # noqa: E402  (po set_page_config)
 # panel/obserwowane.py i tabela watchlist zostają), Architektura bez zakładki – tylko z linku /architektura.
 # 27.11 nowy układ dla zespołu: na górze 4 strony do codziennej pracy, niżej „Więcej” (wszystkie dane jak dotąd).
 PAGES = {
-    "Radar OLX": [
-        st.Page("panel/dzis.py", title="Dziś – okazje", icon="🏠", default=True),
-        st.Page("panel/szukaj.py", title="Szukaj", icon="🔎", url_path="szukaj"),
-        st.Page("panel/firma.py", title="Firma – magazyn", icon="💼", url_path="firma"),
-        st.Page("panel/agent.py", title="Zapytaj agenta", icon="🤖", url_path="agent"),
-        st.Page("panel/update.py", title="Update danych", icon="🔄", url_path="update"),
+    "Na co dzień": [
+        st.Page("panel/dzis.py", title="Dziś – okazje", icon=":material/bolt:", default=True),
+        st.Page("panel/szukaj.py", title="Szukaj", icon=":material/search:", url_path="szukaj"),
+        st.Page("panel/firma.py", title="Firma – magazyn", icon=":material/inventory_2:", url_path="firma"),
+        st.Page("panel/agent.py", title="Zapytaj agenta", icon=":material/forum:", url_path="agent"),
+        st.Page("panel/update.py", title="Update danych", icon=":material/sync:", url_path="update"),
     ],
     "Więcej": [
-        st.Page("panel/cennik.py", title="Cennik (ceny sprzedaży)", icon="💰"),
-        st.Page("panel/statystyki.py", title="Statystyki", icon="📊"),
-        st.Page("panel/nowe.py", title="Nowe na rynku (48 h)", icon="🆕"),
-        st.Page("panel/oferty.py", title="Tabela wszystkich ofert", icon="📋"),
-        st.Page("panel/administracja.py", title="Administracja", icon="⚙️"),
+        st.Page("panel/cennik.py", title="Cennik (ceny sprzedaży)", icon=":material/sell:"),
+        st.Page("panel/statystyki.py", title="Statystyki", icon=":material/bar_chart:"),
+        st.Page("panel/nowe.py", title="Nowe na rynku (48 h)", icon=":material/fiber_new:"),
+        st.Page("panel/oferty.py", title="Wszystkie oferty", icon=":material/table_rows:"),
+        st.Page("panel/administracja.py", title="Administracja", icon=":material/settings:"),
         st.Page("panel/architektura.py", title="Architektura", icon="🗺️", url_path="architektura",
                 visibility="hidden"),
         st.Page("panel/podglad.py", title="Podgląd oferty", icon="🔍", url_path="oferta", visibility="hidden"),
         st.Page("panel/produkt.py", title="Profil produktu", icon="📦", url_path="produkt", visibility="hidden"),
     ],
 }
-nav = st.navigation(PAGES)
-C.sidebar_tools([p for group in PAGES.values() for p in group])
+nav = st.navigation(PAGES, position="hidden")          # menu boczne rysuje C.sidebar_tools (projekt 28.11)
+C.sidebar_tools(PAGES, nav, logout=ONLINE or bool(os.getenv("PANEL_HASLO", "").strip()) and not _lokalnie())
 nav.run()

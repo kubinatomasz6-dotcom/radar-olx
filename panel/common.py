@@ -125,7 +125,7 @@ CSS = """<style>
 :root{--line:color-mix(in srgb,currentColor 14%,transparent);--soft:color-mix(in srgb,currentColor 5%,transparent);
 --muted:color-mix(in srgb,currentColor 64%,transparent);--good:color-mix(in srgb,#1E9E57 74%,currentColor);
 --warn:color-mix(in srgb,#D9620F 76%,currentColor);--bad:color-mix(in srgb,#D63B3B 76%,currentColor);
---blue:color-mix(in srgb,#3B7BEA 76%,currentColor);--mono:'Geist Mono',ui-monospace,Consolas,monospace}
+--blue:color-mix(in srgb,#3B7BEA 76%,currentColor);--mono:'JetBrains Mono',ui-monospace,Consolas,monospace}
 [data-testid="stMainBlockContainer"]{padding:3.6rem 1.4rem 2rem;max-width:none}
 [data-testid="stVerticalBlock"]{gap:.6rem}
 [data-testid="stSidebarUserContent"]{padding-top:.4rem}
@@ -216,23 +216,113 @@ def ai_spent_today() -> float | None:
         return None
 
 
-def sidebar_tools(pages) -> None:
-    """Imię osoby (zapamiętane w przeglądarce, cookie) i przełącznik motywu jasny/ciemny."""
+_RADAR_SVG = ('<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" '
+              'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" '
+              'opacity="0.55"/><path d="M12 12 L18.5 5.5"/><circle cx="16" cy="9" r="1.4" fill="currentColor" stroke="none"/></svg>')
+
+# Menu boczne wg projektu „Radar OLX – nowe menu” (Claude Design, 28.11): logo, kafelek świeżości danych, sekcje z ikonami,
+# na dole motyw, koszt AI i wyloguj. Kolory z motywu Streamlit (config.toml) + zmienne poniżej (jasny/ciemny).
+SIDEBAR_CSS = """<style>
+[data-testid="stSidebarNav"]{display:none}
+[data-testid="stSidebarUserContent"]{padding-top:1.1rem}
+[data-testid="stSidebarUserContent"] [data-testid="stVerticalBlock"]{gap:.15rem}
+.sb-brand{display:flex;align-items:center;gap:12px;padding:0 6px 14px}
+.sb-brand .lg{width:40px;height:40px;border-radius:12px;display:flex;align-items:center;justify-content:center;flex:none;
+  background:color-mix(in srgb,var(--sb-acc) 14%,transparent);color:var(--sb-acc)}
+.sb-brand .nm{font-family:'Space Grotesk',Inter,sans-serif;font-weight:700;font-size:18px;letter-spacing:-.01em;line-height:1.2}
+.sb-brand .sub{font-size:12px;color:var(--muted)}
+a.sb-card{display:flex;align-items:center;gap:10px;text-decoration:none !important;color:inherit !important;
+  border:1px solid var(--line);border-radius:14px;padding:10px 12px;margin:0 0 14px;
+  background:color-mix(in srgb,currentColor 3%,transparent)}
+a.sb-card:hover{border-color:color-mix(in srgb,currentColor 28%,transparent)}
+.sb-card .d{width:9px;height:9px;border-radius:50%;flex:none}
+.sb-card .t1{display:block;font-size:13px;font-weight:600;line-height:1.3}
+.sb-card .t2{display:block;font-size:11.5px;color:var(--muted);line-height:1.35}
+.sb-sec{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);padding:12px 10px 4px}
+.sb-on{display:flex;align-items:center;gap:12px;min-height:40px;padding:0 10px;border-radius:12px;font-size:14px;font-weight:650;
+  background:color-mix(in srgb,var(--sb-acc) 13%,transparent);color:var(--sb-on)}
+.sb-on .mi{font-family:'Material Symbols Rounded';font-size:20px;font-weight:400;line-height:1;font-style:normal;
+  font-feature-settings:'liga';-webkit-font-feature-settings:'liga';-webkit-font-smoothing:antialiased}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"]{min-height:40px;padding:0 10px;border-radius:12px}
+[data-testid="stSidebar"] [data-testid="stPageLink-NavLink"] p{font-size:14px;font-weight:500}
+.sb-foot{display:flex;align-items:center;justify-content:space-between;font-size:12px;color:var(--muted);padding:2px 6px 0}
+.sb-foot b{font-family:var(--mono);color:inherit}
+</style>"""
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _swiezosc() -> dict | None:
+    """Do kafelka w menu: wiek najnowszych danych i działy z danymi starszymi niż doba."""
+    from src import admin
+    try:
+        with connect() as c:
+            dz = admin.dzialy(c)
+    except sqlite3.Error:
+        return None
+    hs = [d["h"] for d in dz if d["h"] is not None]
+    if not hs:
+        return None
+    nazwa = lambda d: d["dzial"].split(" ", 1)[-1] if not d["dzial"][:1].isalnum() else d["dzial"]  # noqa: E731
+    stare = [(nazwa(d), d["h"]) for d in dz if d["h"] is not None and d["h"] > 24]
+    return {"h": min(hs), "stare": stare}
+
+
+def _wiek(h: float) -> str:
+    return f"{h * 60:.0f} min" if h < 1 else f"{h:.0f} h" if h < 48 else f"{h / 24:.0f} dni"
+
+
+def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
+    """Menu boczne: logo, świeżość danych, strony w sekcjach (aktywna podświetlona), motyw, koszt AI, wyloguj."""
     sb = st.sidebar
     st.session_state.setdefault("ja", "")          # pole „👤 Twoje imię” usunięte 16.11 (z Obserwowanymi)
+    ciemny = dark()
+    sb.html(SIDEBAR_CSS + "<style>:root{--sb-acc:%s;--sb-on:%s}</style>" % (
+        ("#6E9BFF", "#C9D8FF") if ciemny else ("#3B6BF5", "#1D3FAF")))
+    sb.html(f'<div class="sb-brand"><div class="lg">{_RADAR_SVG}</div><div><div class="nm">Radar OLX</div>'
+            '<div class="sub">panel zespołu</div></div></div>')
+
+    sw = _swiezosc()
+    if sw is not None:
+        kolor = "#10B981" if sw["h"] <= 2 and not sw["stare"] else "#F59E0B" if sw["h"] <= 24 else "#EF4444"
+        t2 = (", ".join(f"{n}: {_wiek(h)}" for n, h in sw["stare"][:2]) + " · zrób update") if sw["stare"]             else "wszystkie działy aktualne"
+        sb.html(f'<a class="sb-card" href="update" target="_self"><span class="d" style="background:{kolor};'
+                f'box-shadow:0 0 0 3px {kolor}2e"></span><span style="flex:1;min-width:0"><span class="t1">Dane sprzed '
+                f'{_wiek(sw["h"])}</span><span class="t2">{esc(t2)}</span></span></a>')
+
+    teraz = getattr(nav, "url_path", None)
+    for gname, pages in groups.items():
+        widoczne = [p for p in pages if getattr(p, "_visibility", "visible") != "hidden" and p.title not in UKRYTE]
+        if not widoczne:
+            continue
+        sb.html(f'<div class="sb-sec">{esc(gname)}</div>')
+        for p in widoczne:
+            if p.url_path == teraz:
+                ik = (p.icon or "")
+                ik = (f'<span class="mi">{ik[10:-1]}</span>' if ik.startswith(":material/") else esc(ik))
+                sb.html(f'<div class="sb-on" aria-current="page">{ik}<span>{esc(p.title)}</span></div>')
+            else:
+                sb.page_link(p, label=p.title, icon=p.icon)
+
+    sb.html('<div style="height:18px"></div>')
     if "motyw" not in st.session_state:
-        st.session_state.motyw = "🌙 Ciemny" if dark() else "☀️ Jasny"
+        st.session_state.motyw = "🌙 Ciemny" if ciemny else "☀️ Jasny"
     sb.segmented_control("Motyw", list(THEMES), key="motyw", on_change=_on_theme, width="stretch",
-                         help="Zapamiętany w tej przeglądarce. To samo ustawienie jest w menu ⋮ u góry.")
-    last = last_update()
+                         label_visibility="collapsed", help="Zapamiętany w tej przeglądarce.")
     spent = ai_spent_today()
-    if last is not None:
-        age_h = (pd.Timestamp.now(tz="Europe/Warsaw") - last).total_seconds() / 3600
-        sb.caption(f"{'🟢' if age_h <= 2 else '🔴'} aktualizacja {last:%d.%m %H:%M}"
-                   + (f" · AI dziś {spent:.2f} $".replace(".", ",") if spent is not None else ""))
+    l, r = sb.columns([3, 2], vertical_alignment="center")
+    l.html('<div class="sb-foot"><span>AI dziś <b>%s</b></span></div>'
+           % ("–" if spent is None else f"{spent:.2f} $".replace(".", ",")))
+    if logout and r.button("Wyloguj", icon=":material/logout:", type="tertiary", key="btn_wyloguj"):
+        st.session_state["_wyloguj"] = True
+        st.session_state["_zalogowany"] = False
+        st.rerun()
     mode = st.session_state.pop("_motyw_zmien", None)
     if mode:
+        pages = [p for g in groups.values() for p in g]
         sb.html(_theme_script(mode, pages), unsafe_allow_javascript=True)
+
+
+UKRYTE = {"Architektura", "Podgląd oferty", "Profil produktu"}
 
 
 # ---------------- nagłówek i wybór działu ----------------
