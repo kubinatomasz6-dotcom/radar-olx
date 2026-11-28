@@ -174,9 +174,6 @@ elif widok == "📂 Grupami":
                      + (f" · max zarobek {C.zl_signed(best)}" if pd.notna(best) else ""))
             with st.expander(label, expanded=bool(szukaj) or len(sekcje) == 1):
                 key = KP + "t_" + re.sub(r"\W", "_", f"{prof}_{grp}_{sek}")
-                if MOB:
-                    W.lista_telefon(g, key + "_mb", n=20)
-                    continue
                 mk = g.pozycja_klucz.map(model_of)                # modele serii: klik = tylko jego oferty niżej
                 mt = (g.assign(model=mk).groupby("model")
                       .agg(ofert=("id", "size"), od=("price", lambda x: x[x > 1].min()), mediana=("price", "median"),
@@ -184,6 +181,15 @@ elif widok == "📂 Grupami":
                 mt["s"] = mt.model.map(lambda k: (1,) if k.endswith("|nierozpoznane") else (0, *katalog.describe(k)[2]))
                 mt = mt.sort_values("s").reset_index(drop=True)
                 mt["nazwa"], mt["cena"] = mt.model.map(C.pos_name), mt.model.map(ceny_cennika())
+                if MOB:                                           # telefon: ten sam poziom modeli – jako chipy
+                    if len(mt) > 1:
+                        opis = {r.model: f"{r.nazwa} · {r.ofert} · od {C.zl(r.od)}" for r in mt.itertuples()}
+                        wyb = st.pills("Model", list(mt.model), key=key + "_mp", format_func=opis.get,
+                                       label_visibility="collapsed")
+                        if wyb:
+                            g = g[mk == wyb]
+                    W.lista_telefon(g, key + "_mb", n=20)
+                    continue
                 if len(mt) > 1:
                     evm = st.dataframe(mt[["nazwa", "ofert", "od", "mediana", "cena", "zysk"]], hide_index=True,
                                        width="stretch", height=C.table_height(len(mt), 8), row_height=C.ROW_H,
