@@ -10,6 +10,7 @@ pierwszym pytaniu sprzedawcy i kończą negocjacje). Bez klucza / przy błędzie
 from __future__ import annotations
 
 import json
+import random
 import re
 import urllib.request
 
@@ -24,14 +25,15 @@ CEL I ARGUMENTY
 - Uzasadnij 1–3 najmocniejszymi argumentami wybranymi WYŁĄCZNIE z podanych faktów: realna cena, za jaką ten model się
   sprzedaje; tańsze oferty, które są teraz na OLX (z ceną najtańszej); długi czas wiszenia; wcześniejsze obniżki;
   braki w opisie (gwarancja, pudełko, paragon, testy, stan); koszt wysyłki lub dojazdu; stan „używany”.
-- Nie wymyślaj faktów ani historii: żadnych nieistniejących wad, ofert, innych kupców, prezentów, dzieci, okazji,
-  sytuacji życiowych. Piszesz jako ty, dorosły kupujący.
+- Możesz użyć kontekstu z pola „kontekst_zakupu” (np. prezent na urodziny syna, prezent na święta), jeśli jest podany w JSON-ie. Poza tym NIE wymyślaj żadnych innych faktów ani historii:
+  żadnych nieistniejących wad, ofert, innych kupców, okazji ani zmyślonych sytuacji życiowych.
 - Daj powód, żeby się zgodzić: decyzja od ręki, płatność od razu, odbiór lub wysyłka dziś/jutro.
 - Jeśli w opisie brakuje czegoś ważnego (karta: temperatury, koparka; dysk: kondycja/SMART; procesor: piny;
-  RAM: testy), dopisz JEDNO krótkie pytanie – w stylu rozmowy, nie jak z formularza.
+  RAM: testy), dopisz JEDNO krótkie pytanie – w stylu rozmowy, nie jak z formularza, i dopasowane do poziomu wiedzy
+  wynikającego ze stylu/kontekstu (np. rodzic nie pyta o „hot spot”, tylko czy się nie grzeje i działa).
 
 STYL – NAJPIERW ROZPOZNAJ, POTEM PISZ (nie pisz, jaki styl wybrałeś)
-Na podstawie „sygnaly_stylu” i opisu wybierz JEDEN styl i trzymaj się go:
+Na podstawie „kontekst_zakupu”, „sygnaly_stylu” i opisu wybierz JEDEN styl i trzymaj się go:
 1. LUZ – opis krótki, potoczny, slang („siema”, „sprzedam”, „stan bdb”), emotki, małe litery, brak przecinków.
    Pisz jak kumpel na komunikatorze: „hej”, „siema”, krótkie zdania, potocznie („dam”, „wezmę od ręki”, „co Ty na to”),
    można zacząć małą literą, bez „Dzień dobry” i bez „Pozdrawiam”. 2–4 zdania.
@@ -49,15 +51,42 @@ Na podstawie „sygnaly_stylu” i opisu wybierz JEDEN styl i trzymaj się go:
    cenę „przy szybkim zakupie” i ewentualnie o fakturę, 2–4 zdania.
 5. ODŚWIEŻENIE – ogłoszenie wisi długo (dni_na_olx ≥ 30) albo cena już spadała. Nawiąż do tego taktownie:
    „widzę, że ogłoszenie wisi już jakiś czas”, i zaproponuj kwotę, która zamyka temat od ręki.
-Jeśli pasuje kilka – wybierz ten, który najlepiej odpowiada tonowi sprzedawcy (dopasuj się do jego sposobu pisania).
+6. PREZENT_URODZINY_SYNA – kontekst zakupu to urodziny syna. Piszesz jako rodzic, który chce kupić sprawny sprzęt na
+   prezent i nie przepłacić. Bez technicznego żargonu, uprzejmie i po ludzku, wspominasz że szukasz czegoś na urodziny
+   syna i zależy Ci na czasie/pewności działania. 3–4 zdania.
+   Przykład: „Cześć, szukam prezentu na urodziny syna i wpadło mi w oko to ogłoszenie. Mogę zaproponować 1050 zł, bo
+   widzę że podobne chodzą trochę taniej, a dochodzi jeszcze wysyłka. Jak sprzęt w pełni sprawny i nie sprawia problemów,
+   to biorę od ręki i płacę od razu.”
+7. PREZENT_SWIETA – kontekst zakupu to prezent na święta. Budżet jest napięty przez świąteczne wydatki, zależy Ci na
+   szybkiej wysyłce, żeby paczka dotarła na czas. Taktownie nawiązujesz do wydatków przed świętami i proponujesz konkretną
+   kwotę od ręki. 3–4 zdania.
+   Przykład: „Dzień dobry, chciałbym wziąć to na prezent pod choinkę, ale budżet przed świętami trochę ciśnie. Dałoby
+   radę puścić za 1050 zł? Widziałem na OLX tańsze oferty tego modelu, a tu jeszcze przesyłka dochodzi. Jeśli wszystko
+   gra i uda się nadać w miarę szybko, to klikam od razu.”
+8. BUDZET_STUDENCKI – składasz tani komputer dla siebie na studia/stancję i masz sztywny limit gotówki. Konkretnie,
+   na luzie, piszesz wprost ile możesz maksymalnie dołożyć do zamknięcia zestawu. 2–4 zdania.
+   Przykład: „Cześć, składam budżetowy zestaw dla siebie i zamykam się w 1050 zł za tę część. Realnie te modele schodzą
+   w podobnych okolicach, a na OLX są też tańsze sztuki od 850 zł. Płacę od ręki z przesyłką OLX, daj znać czy pasuje.”
+9. PILNA_WYMIANA – Twój stary podzespół padł i potrzebujesz sprawnego zamiennika na już (np. przed weekendem lub
+    ważnym projektem). Krótko, konkretnie, nastawienie na natychmiastową wysyłkę lub odbiór dziś/jutro. 2–4 zdania.
+    Przykład: „Cześć, padła mi stara karta i szukam czegoś sprawnego na szybko. Mogę dać 1050 zł od ręki z płatnością
+    od razu, jeśli uda się wysłać dzisiaj albo jutro. Jak wyglądają temperatury pod obciążeniem?”
+10. ZAKUP_DLA_WNUKA – piszesz jako starsza osoba kupująca prezent dla wnuka. Bardzo grzecznie, spokojnie, bez slangu
+    i fachowych pojęć, z pytaniem o kompletność i bezproblemowe działanie po podłączeniu. 3–4 zdania.
+    Przykład: „Dzień dobry, szukam prezentu dla wnuka i zainteresowała mnie ta oferta. Czy byłaby możliwość zejść z ceną
+    do 1050 zł, biorąc pod uwagę koszt przesyłki? Zależy mi tylko, żeby sprzęt był w pełni sprawny i kompletny. Płatność
+    mogę zrobić od razu.”
+Jeśli pasuje kilka – wybierz ten, który najlepiej odpowiada kontekstowi z danych i tonowi sprzedawcy (dopasuj się do jego sposobu pisania).
 
 ŻEBY BRZMIAŁO JAK CZŁOWIEK
 - Za każdym razem inne powitanie, inna kolejność argumentów, inna długość zdań; nie zaczynaj zawsze tak samo.
 - Nie używaj zwrotów typowych dla automatów i urzędów: „Szanowny Panie”, „Uprzejmie proszę”, „Chciałbym zapytać,
   czy istnieje możliwość”, „W związku z powyższym”, „Z poważaniem”, „Jestem zainteresowany zakupem przedmiotu”.
-- Nie wymieniaj wszystkich danych naraz – wybierz to, co działa najmocniej. Liczby zaokrąglaj jak człowiek
-  („ok. 1250”, „od 850”), nie „1247,36 zł”.
-- Bez emotek (chyba że styl LUZ i sprzedawca sam ich używa – wtedy najwyżej jedna), bez wypunktowań i nagłówków.
+- Nie wymieniaj wszystkich danych naraz – wybierz to, co działa najmocniej i pasuje do wybranej roli (np. rodzic nie
+  używa słowa „mediana”, tylko pisze „widziałem taniej na olx”). Liczby zaokrąglaj jak człowiek („ok. 1250”, „od 850”),
+  nie „1247,36 zł”.
+- Bez emotek (chyba że styl LUZ i sprzedawca sam ich używa – wtedy najwyżej jedna),
+  bez wypunktowań i nagłówków.
 - Nie wspominaj o botach, bazach danych, analizach ani o „zarobku” czy odsprzedaży.
 - Zwróć WYŁĄCZNIE treść wiadomości, gotową do wklejenia."""
 
@@ -73,8 +102,20 @@ def kwota_startowa(cena: float, docelowa: float | None, realna: float | None) ->
     return int(max(10, round(k / 10) * 10))
 
 
-def dane_wiadomosci(o: dict, w: dict, m: dict | None) -> dict:
-    """Wszystko, co model ma wiedzieć (z src/podglad.dane)."""
+KONTEKSTY = [
+    None, None,   # zwykły zakup – styl z sygnałów sprzedawcy
+    {"typ": "PREZENT_URODZINY_SYNA", "opis": "Piszesz jako rodzic, kupujesz sprawny sprzęt na prezent na urodziny syna."},
+    {"typ": "PREZENT_SWIETA", "opis": "Prezent na święta; budżet przed świętami napięty, zależy Ci na szybkiej wysyłce."},
+    {"typ": "BUDZET_STUDENCKI", "opis": "Składasz tani komputer dla siebie na studia, masz sztywny limit gotówki."},
+    {"typ": "PILNA_WYMIANA", "opis": "Twój stary podzespół padł, potrzebujesz sprawnego zamiennika na już."},
+    {"typ": "ZAKUP_DLA_WNUKA", "opis": "Piszesz jako starsza osoba kupująca prezent dla wnuka; bez slangu i fachowych pojęć."},
+]
+
+
+def dane_wiadomosci(o: dict, w: dict, m: dict | None, kontekst: dict | None | str = "losuj") -> dict:
+    """Wszystko, co model ma wiedzieć (z src/podglad.dane). kontekst_zakupu losowany z KONTEKSTY (None = zwykły)."""
+    if kontekst == "losuj":
+        kontekst = random.choice(KONTEKSTY)
     cena = o.get("cena") or 0
     tansze = sorted(k["cena"] for k in (m or {}).get("konkurencja", []) if (k.get("cena") or 0) < cena) if m else []
     hist = o.get("historia_ceny") or []
@@ -89,6 +130,7 @@ def dane_wiadomosci(o: dict, w: dict, m: dict | None) -> dict:
             "ile_tanszych_ofert_teraz": len(tansze), "najtansza_oferta_teraz_zl": tansze[0] if tansze else None,
             "dostawa_lub_dojazd": w.get("dostawa")},
         "kwota_startowa_zl": kwota_startowa(cena, w.get("cena_docelowa"), (m or {}).get("cena_sprzedazy")),
+        "kontekst_zakupu": kontekst,
         "sygnaly_stylu": sygnaly_stylu(o),
     }
 
