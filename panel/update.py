@@ -39,14 +39,25 @@ now = pd.Timestamp.now(tz="UTC").to_pydatetime()
 with C.connect() as c:
     dz = admin.dzialy(c, now)
 najstarsza = max((d["h"] for d in dz if d["h"] is not None), default=None)
+
+
+def _wiek(h: float) -> str:
+    return f"{h / 24:.0f} dni" if h >= 48 else f"{h:.0f} h"
+
+
+stare = [d for d in dz if d["h"] is not None and d["h"] > 12]
 if najstarsza is None:
     st.error("Brak danych – zrób pierwszy update (instrukcja niżej).", icon="❌")
 elif najstarsza <= 2:
     st.success("Wszystkie działy aktualne (najstarsze dane sprzed mniej niż 2 h).", icon="✅")
+elif not stare:
+    st.info(f"Dane sprzed maks. {_wiek(najstarsza)} – w porządku; świeższe po najbliższym update.", icon="🕐")
 else:
-    st.error(f"Najstarszy dział ma dane sprzed **{najstarsza:.0f} h**"
-             + (f" (~{najstarsza / 24:.0f} dni)" if najstarsza >= 48 else "")
-             + " – trzeba zrobić update (instrukcja niżej).", icon="⏳")
+    lista = ", ".join(f"**{d['dzial']}** ({_wiek(d['h'])})" for d in stare)
+    (st.error if len(stare) == len(dz) else st.warning)(
+        f"Stare dane: {lista} – zrób **pełny skan** "
+        + ("wszystkich działów" if len(stare) == len(dz) else "tego działu" if len(stare) == 1 else "tych działów")
+        + " (instrukcja niżej). Pozostałe działy są aktualne." * (len(stare) < len(dz)), icon="⏳")
 
 st.dataframe(pd.DataFrame([{
     "": d["kolor"], "Dział": d["dzial"], "Ostatnia aktualizacja": f"{kiedy(d['ostatnia'])} ({admin.ago(d['ostatnia'], now)})",
