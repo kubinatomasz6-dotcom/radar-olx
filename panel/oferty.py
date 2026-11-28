@@ -121,7 +121,7 @@ with head:
                  f" · {len(d)} po filtrach")
 
 # kolumny (28.11): lupa 🔍 = nasz podgląd; bez Agenta AI, 🆕, pewności, km, sprzedawcy i flag; cechy dysków tylko w Dyskach
-cols = ["podglad", *(["wystawiono"] if NOWE_H else []), *(["dzial_short"] if prof is None else []), "title", "price",
+cols = ["podglad", "foto", *(["wystawiono"] if NOWE_H else []), *(["dzial_short"] if prof is None else []), "title", "price",
         "zysk", "wartosc", "vs_market_pct", "ocena", "model_key"]
 if prof == "dyski":
     cols += ["typ", "capacity_gb", "pln_per_tb", "health_pct"]
@@ -130,7 +130,7 @@ elif prof in ("ram", "karty_graficzne"):
 cols += ["city", "dost", "dni_olx", "url"]
 if zestaw == "serwis":
     cols.insert(cols.index("title") + 1, "reason")
-cols = C.kolumny(cols, ["podglad", "title", "price", "zysk", "dost"])          # telefon: najważniejsze
+cols = C.kolumny(cols, ["podglad", "foto", "title", "price", "zysk", "dost"])          # telefon: najważniejsze
 # 30 tys. wierszy to ~11 MB do przeglądarki przy każdej zmianie filtra – w tabeli czołówka wg sortowania, w Excelu wszystko
 MAX_ROWS = 5000
 CFG = {**C.COLS, "reason": "Dlaczego",
@@ -217,7 +217,7 @@ if widok == "📂 Grupami" and len(d):
                     else:
                         st.caption("Kliknij model, żeby zobaczyć tylko jego oferty · niżej wszystkie oferty serii")
                 ev = st.dataframe(C.styled(g[cols], wyroznij=bool(SWIEZE)), hide_index=True, width="stretch",
-                                  height=C.table_height(len(g), 15), row_height=C.ROW_H, on_select="rerun",
+                                  height=C.table_height(len(g), 15, 44), row_height=44, on_select="rerun",
                                   selection_mode="multi-row", column_config=CFG, key=key)
                 prev = set(st.session_state.get(key + "_sel", []))
                 part, r_g = C.selected(g, ev, key + "_sel")
@@ -234,8 +234,8 @@ elif MOB:                                        # telefon: lista ofert zamiast 
 else:
     shown = d.head(MAX_ROWS)
     sel = st.dataframe(C.styled(shown[cols], wyroznij=bool(SWIEZE)), hide_index=True, width="stretch",
-                       height=C.table_height(len(shown), 30 if SWIEZE else 24),
-                       row_height=C.ROW_H, on_select="rerun", selection_mode="multi-row", column_config=CFG,
+                       height=C.table_height(len(shown), 30 if SWIEZE else 24, 44),
+                       row_height=44, on_select="rerun", selection_mode="multi-row", column_config=CFG,
                        key=KP + "tab")
     chosen, r = C.selected(shown, sel, KP + "sel")
 pcs = prof in (None, "komputery")                         # kosztorys AI na żądanie – tylko komputery

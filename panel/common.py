@@ -726,6 +726,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
                FROM offers o JOIN classification c ON c.offer_id = o.id JOIN features f ON f.offer_id = o.id
                LEFT JOIN watchlist w ON w.offer_id = o.id
                WHERE c.is_target = 1""", c)
+        # miniatura zdjęcia (28.11) – tylko aktywne oferty (czytanie surowego JSON-a z OLX jest drogie)
+        foto = dict(c.execute("SELECT id, json_extract(raw_json, '$.photos[0].link') FROM offers WHERE active = 1"))
         new_ids = {r[0] for r in c.execute(
             """SELECT e.offer_id FROM offer_events e JOIN offers o ON o.id = e.offer_id WHERE e.event = 'nowa'
                AND e.run_ts = (SELECT MAX(s.run_ts) FROM run_stats s WHERE s.profile = o.profile)""")}
@@ -769,6 +771,7 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     df["km"] = [lokalizacja.distance_km(*geo.get(i, (None, None)), loc["home"]) for i in df.id]
     df["pref"] = (df.przesylka.map({True: "📦", False: ""}) + df.lokalnie.map({True: "📍", False: ""}))
     df["dost"] = np.where(df.przesylka, "📦 OLX", np.where(df.lokalnie, "📍 " + pref_city(), "odbiór"))
+    df["foto"] = [photo_url(foto.get(i), "200x150") for i in df.id]
     df["stan"] = df.condition.map(COND_SHORT).fillna(df.condition)
     ts = lambda s: pd.to_datetime(s, errors="coerce", utc=True, format="ISO8601")
     df["na_olx_ts"] = ts(df.refreshed_at).fillna(ts(df.created_at))
@@ -1021,6 +1024,7 @@ COLS = {
     "typ": st.column_config.TextColumn("Typ", width=96),
     "capacity_gb": st.column_config.NumberColumn("Pojemność", format="%d GB", width=88),
     "health_pct": st.column_config.NumberColumn("Kondycja", format="%d%%", width=78),
+    "foto": st.column_config.ImageColumn("", width=58, help="Zdjęcie z ogłoszenia"),
     "podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
                                            help="Nasz podgląd: analiza i porównanie z bazą (nowa karta)"),
     "km": st.column_config.NumberColumn("km", format="%d km"),
@@ -1060,7 +1064,7 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
     c = colors()
     frame = frame.copy()
     for col in frame.columns:                        # puste pola tekstowe: „—” zamiast szarego „None”
-        if frame[col].dtype == object and col not in ("url", "podglad"):
+        if frame[col].dtype == object and col not in ("url", "podglad", "foto"):
             frame[col] = frame[col].where(frame[col].notna(), "—")
     if "fair_conf" in frame:
         frame["fair_conf"] = frame.fair_conf.replace({"srednia": "średnia"})
@@ -1070,7 +1074,7 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
             fmt[col] = _FMT[col]
         elif pd.api.types.is_float_dtype(frame[col]):
             fmt[col] = _NUM                          # bez tego Styler pokazałby 8000.000000
-        elif frame[col].dtype == object and col not in ("url", "podglad"):
+        elif frame[col].dtype == object and col not in ("url", "podglad", "foto"):
             fmt[col] = _TXT
     s = frame.style.format(fmt)
     if top is not None and top.any():
