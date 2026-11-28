@@ -157,18 +157,20 @@ with right:
                 except Exception as ex:                     # noqa: BLE001 – brak klucza / błąd API -> szablon
                     st.session_state[f"msg_{oid}"] = ("blad", str(ex)[:200])
         stan_msg = st.session_state.get(f"msg_{oid}")
-        if stan_msg and stan_msg[0] == "ai":
+        tekst = None
+        if not stan_msg:                                    # domyślnie pusto – wiadomość pisze dopiero AI
+            st.caption("Kliknij „Napisz wiadomość (AI)” – AI przeczyta opis i dane z naszej bazy i napisze wiadomość.")
+        elif stan_msg[0] == "ai":
             tekst = stan_msg[1]
             st.caption("Napisane przez AI – przeczytaj przed wysłaniem. Kliknij ponownie, żeby dostać inną wersję.")
-        else:
-            if stan_msg and stan_msg[0] == "blad":
-                st.warning(f"AI niedostępne ({stan_msg[1]}) – poniżej gotowy szablon.", icon=":material/info:")
+        else:                                               # tylko gdy AI zawiodło: zapasowy szablon
+            st.warning(f"AI niedostępne ({stan_msg[1]}) – poniżej zapasowy szablon.", icon=":material/info:")
             tekst, _ = wiadomosci.generate({"id": o["id"], "profile": o["dzial"], "title": o["tytul"], "price": o["cena"],
                                             "market_median": w.get("wartosc"), "przesylka": o["przesylka"],
                                             "lokalnie": not o["przesylka"], "city": o.get("miasto")}, o["opis"],
                                            target=kw)
-            st.caption("Szablon (bez AI). „Napisz wiadomość (AI)” da wiadomość dopasowaną do opisu i rynku.")
-        st.code(tekst, language=None, wrap_lines=True)
+        if tekst:
+            st.code(tekst, language=None, wrap_lines=True)
 
 # ---------------- ryzyka ----------------
 if w["ryzyka"]:
