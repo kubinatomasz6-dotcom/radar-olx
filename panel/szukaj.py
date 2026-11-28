@@ -139,12 +139,14 @@ if prof != "wszystkie":
     spec = filtry.FILTRY.get(prof, [])
     aktywne = sum(1 for col, _, _ in spec if st.session_state.get(f"sz_{prof}_{col}"))
     aktywne += bool(st.session_state.get(f"sz_{prof}_cena_do")) + bool(st.session_state.get(f"sz_{prof}_stan"))
-    with st.popover(f"Filtry: {C.dzial(prof)}" + (f" ({aktywne})" if aktywne else ""), icon=":material/tune:"):
-        st.caption("Wartości z ofert pasujących do wyszukiwania.")
+    # 28.11: filtry działu zawsze widoczne (bez menu do rozwijania), na telefonie po dwa w rzędzie
+    with st.container(border=True, key="sz_flt"):
+        st.markdown(f"**Filtry: {C.dzial(prof)}**" + (f" · aktywne: {aktywne}" if aktywne else "")
+                    + " · wartości z ofert pasujących do wyszukiwania")
         wybory = {}
-        cols = st.columns(3)
+        cols = st.columns(2 if C.telefon() else 3)
         for i, (col, lab, rodzaj) in enumerate(spec):
-            w, key = cols[i % 3], f"sz_{prof}_{col}"
+            w, key = cols[i % len(cols)], f"sz_{prof}_{col}"
             if rodzaj == "lista":
                 cn = v[col].value_counts()
                 opts = (cn.index.tolist() if col == "model_key"
@@ -164,6 +166,10 @@ if prof != "wszystkie":
             else:
                 wybory[col] = w.toggle(lab, key=key)
         g = st.columns(3)
+        if C.telefon():
+            st.html("<style>.st-key-sz_flt [data-testid='stHorizontalBlock']{flex-wrap:nowrap !important;gap:8px !important}"
+                    ".st-key-sz_flt [data-testid='stColumn']{min-width:0 !important;width:auto !important;"
+                    "flex:1 1 0 !important}</style>")
         cena_do = g[0].number_input("Cena do [zł]", min_value=0, value=None, step=50, key=f"sz_{prof}_cena_do",
                                     placeholder="bez limitu")
         stan = g[1].multiselect("Stan", sorted(v.stan.dropna().unique()), key=f"sz_{prof}_stan", placeholder="każdy")
