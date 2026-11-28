@@ -19,3 +19,7 @@ __pycache__/
 # Notatki projektu (zawierają dane firmy) i sekrety Streamlit – tylko lokalnie
 CLAUDE.md
 .streamlit/secrets.toml
+
+# Audyt UI (zrzuty – także Ekwipunku z danymi firmy) i definicje agentów – tylko lokalnie
+audyt/
+.claude/
