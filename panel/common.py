@@ -283,6 +283,30 @@ def _sprawdz_szerokosc() -> None:
         st.iframe(kod, height=1)
 
 
+def bez_duplikatow(d: pd.DataFrame) -> pd.DataFrame:
+    """Ta sama oferta wystawiona wiele razy (ten sam tytuł i cena; krótki tytuł – też ten sam sprzedawca) -> jedno:
+    pierwsze w kolejności ramki (sortowanie z priorytetem Warszawa / Przesyłka OLX), w tytule „×N ogłoszeń (duplikaty)”.
+    Kolumna kopii = ile takich ogłoszeń."""
+    if d is None or d.empty or "title" not in d or "price" not in d:
+        return d
+    kto = d["seller_id"].astype("string") if "seller_id" in d else pd.Series(pd.NA, index=d.index, dtype="string")
+    if "seller_name" in d:
+        kto = kto.fillna(d["seller_name"].astype("string"))
+    kto = kto.fillna(d.index.to_series().astype("string"))        # bez sprzedawcy: nie łączymy
+    tyt = d.title.fillna("").str.lower().str.replace(r"[^0-9a-ząćęłńóśźż]+", " ", regex=True).str.strip()
+    # długi, szczegółowy tytuł + ta sama cena = ta sama oferta, nawet z różnych kont (sieci handlarzy wystawiają
+    # identyczne ogłoszenia z wielu kont); krótkie ogólne tytuły („rtx 3060”) łączymy tylko u tego samego sprzedawcy
+    kto = kto.where(tyt.str.len() < 30, "")
+    klucz = kto + "|" + tyt + "|" + d.price.round().astype("string")
+    n = klucz.map(klucz.value_counts())
+    out = d.assign(_k=klucz, kopii=n.values).drop_duplicates("_k", keep="first").drop(columns="_k")
+    wiele = out.kopii > 1
+    if wiele.any():
+        out = out.copy()
+        out.loc[wiele, "title"] = out.loc[wiele, "title"] + " · ×" + out.loc[wiele, "kopii"].astype(str) + " ogłoszeń (duplikaty)"
+    return out
+
+
 def kolumny(pelne: list, telefon_: list) -> list:
     """Zestaw kolumn tabeli: na telefonie skrócony (tylko te z pełnej listy)."""
     return [c for c in telefon_ if c in pelne] if telefon() else pelne

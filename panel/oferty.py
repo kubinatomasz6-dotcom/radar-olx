@@ -111,6 +111,7 @@ by, asc = SORT[sort]
 # zostaje wybrane sortowanie
 d = (pool[m].assign(_daleko=~(pool[m].przesylka | pool[m].lokalnie))
      .sort_values(["_daleko", *by], ascending=[True, *asc], na_position="last").drop(columns="_daleko"))
+d = C.bez_duplikatow(d)                     # 28.11: ta sama oferta wystawiona kilka razy (np. w 4 miastach) -> jedna
 with head:
     if SWIEZE:
         C.header("Świeże ogłoszenia", f"{len(pool):,} ogłoszeń z {okno}".replace(",", " ")

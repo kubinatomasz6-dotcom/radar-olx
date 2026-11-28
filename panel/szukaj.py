@@ -215,6 +215,7 @@ by, asc = {"największy zarobek": ("zarobek", False), "najtańsze": ("price", Tr
            "najtaniej vs rynek": ("vs_market_pct", True)}[sort]
 v = (v.assign(_daleko=~(v.przesylka | v.lokalnie))          # priorytet: Warszawa i Przesyłka OLX zawsze na górze
      .sort_values(["_daleko", by], ascending=[True, asc], na_position="last").drop(columns="_daleko"))
+v = C.bez_duplikatow(v)                     # ta sama oferta wystawiona kilka razy -> jedna
 opis = (f" dla „{q.strip()}”" if q.strip() else "") + (f" · {C.dzial(prof)}" if prof != "wszystkie" else "")
 st.markdown(f"### {len(v):,} ofert{opis}".replace(",", " "))
 if not len(v):
