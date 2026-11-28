@@ -49,7 +49,7 @@ now = pd.Timestamp.now(tz="UTC")
 
 def _tabela(rows: list, neg: bool) -> pd.DataFrame:
     return pd.DataFrame({
-        "🔍": [f"/oferta?id={o['id']}" for o in rows],
+        "🔍": [W.link_oferty(o["id"]) for o in rows],
         "foto": [C.photo_url(foto.get(o["id"]), "200x150") for o in rows],
         "Dział": [C.PROFILE_UI.get(o["dzial"], {}).get("icon", "") for o in rows],
         "Oferta": [o["tytul"] for o in rows],

@@ -119,6 +119,7 @@ def _haslo_ok() -> bool:
     rk = rk if isinstance(rk, str) else ""
     if not wylogowany and (hmac.compare_digest(cookie, znak) or (rk and hmac.compare_digest(rk, znak))):
         st.session_state["_zalogowany"] = True
+        st.session_state["_rk"] = znak                   # do linków w nowej karcie (panel/widok._rk)
         st.session_state["_ciastko"] = znak              # odśwież zapamiętanie (rok od ostatniej wizyty)
         return True
     if rk and not wylogowany:                            # stary podpis (hasło zmienione) – wyczyść, nie zapętlaj
@@ -134,6 +135,7 @@ def _haslo_ok() -> bool:
         if st.form_submit_button("Wejdź  →", type="primary", width="stretch"):
             if hmac.compare_digest(podane.strip(), haslo):
                 st.session_state["_zalogowany"] = True
+                st.session_state["_rk"] = znak
                 st.session_state.pop("_wyloguj", None)
                 if pamietaj:
                     st.session_state["_ciastko"] = znak
@@ -150,7 +152,7 @@ _RADAR_SVG = ('<svg width="32" height="32" viewBox="0 0 24 24" fill="none" strok
               'opacity="0.55"/><path d="M12 12 L18.5 5.5"/><circle cx="16" cy="9" r="1.4" fill="#6E9BFF" stroke="none"/></svg>')
 LOGOWANIE_GLOWA = f"""
 <div class="rl-glowa">
-  <div class="rl-logo">{_RADAR_SVG}</div>
+  <div class="rl-logo" role="img" aria-label="Logo Radar OLX"></div>
   <h1>Radar OLX</h1>
   <p>Panel zespołu – wpisz hasło, żeby wejść.</p>
 </div>"""
@@ -170,7 +172,7 @@ LOGOWANIE_CSS = """
   padding: 34px 30px 24px !important; box-shadow: 0 30px 80px rgba(0,0,0,.45); font-family: Inter, system-ui, sans-serif;
 }
 .rl-glowa { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; margin-bottom: 8px; }
-.rl-logo { width: 56px; height: 56px; border-radius: 16px; background: #1A2030; display: flex; align-items: center; justify-content: center; }
+.rl-logo { width: 56px; height: 56px; border-radius: 16px; background: #1A2030 url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236E9BFF%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22/%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%225%22%20opacity%3D%220.55%22/%3E%3Cpath%20d%3D%22M12%2012%20L18.5%205.5%22/%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%229%22%20r%3D%221.4%22%20fill%3D%22%236E9BFF%22%20stroke%3D%22none%22/%3E%3C/svg%3E") center / 32px no-repeat; }
 .rl-glowa h1 { margin: 0; padding: 0; font: 700 28px 'Space Grotesk', Inter, sans-serif; letter-spacing: -.02em; color: #EEF1F5; }
 .rl-glowa p { margin: 0; font-size: 14px; color: #98A2B3; }
 [data-testid="stForm"] label, [data-testid="stForm"] label p { color: #C9D0DA !important; font-weight: 600; font-size: 13px; }

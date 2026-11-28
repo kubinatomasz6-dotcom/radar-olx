@@ -99,13 +99,20 @@ def _kolory() -> tuple[str, str, str, str]:
     return v["s1"], v["s2"], ("#EEF1F5" if C.dark() else "#111827"), v["muted"]
 
 
+def _rk() -> str:
+    """Podpis logowania doklejany do linków otwieranych w nowej karcie (lupa 🔍, profil produktu) – nowa karta to nowe
+    połączenie, a przeglądarka bywa, że nie odda ciasteczka; app.py czyta ?rk=… i od razu usuwa je z adresu."""
+    t = st.session_state.get("_rk")
+    return f"&rk={t}" if t else ""
+
+
 def link_oferty(oid) -> str:
-    return f"/oferta?id={int(oid)}"
+    return f"/oferta?id={int(oid)}{_rk()}"
 
 
 def link_produktu(klucz: str) -> str:
     from urllib.parse import quote
-    return f"/produkt?klucz={quote(klucz, safe='')}"
+    return f"/produkt?klucz={quote(klucz, safe='')}{_rk()}"
 
 
 def nazwa_produktu(m: dict) -> str:

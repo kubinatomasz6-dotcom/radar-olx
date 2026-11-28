@@ -34,17 +34,18 @@ ZESTAWY = {
     "🔴 Handlarze i gotowce (komputery)": "handlarz",
     "Bez filtrowania flag": "wszystko",
 }
-sb = st.sidebar
-zestaw = ZESTAWY[sb.radio("Zestaw", list(ZESTAWY), help="Gotowe zestawy – reszta filtrów działa dodatkowo")]
-oceny = sb.multiselect("Ocena ceny", list(C.SCORE_LABELS.values()), placeholder="wszystkie")
-kto = sb.radio("Sprzedawca", ["wszyscy", "👤 prywatni", "🏢 firmy"], horizontal=True)
 
 SORT = {**({"Sortuj: najświeższe": (["wystawiono_ts"], [False])} if NOWE_H and not SWIEZE else {}),
         "Sortuj: największy zysk": (["zysk"], [False]),
         **({"najświeższe": (["wystawiono_ts"], [False])} if SWIEZE else {}), "najtaniej vs wartość": (["vs_market_pct"], [True]),
         "najnowsze na OLX": (["na_olx_ts"], [False]), "najtańsze": (["price"], [True]),
         "najtańsze za TB (dyski)": (["pln_per_tb"], [True])}
-f = st.columns([2.4, 1.3, 1.4, 0.9, 0.9, 1], vertical_alignment="center")
+f = st.columns([2.4, 1.3, 1.4, 0.9, 0.9, 1, 1.1], vertical_alignment="center")
+with f[6].popover("Więcej filtrów", icon=":material/tune:", width="stretch"):   # 28.11: zamiast menu bocznego
+    zestaw = ZESTAWY[st.radio("Zestaw", list(ZESTAWY), key=KP + "zestaw",
+                              help="Gotowe zestawy – reszta filtrów działa dodatkowo")]
+    oceny = st.multiselect("Ocena ceny", list(C.SCORE_LABELS.values()), placeholder="wszystkie", key=KP + "oceny")
+    kto = st.radio("Sprzedawca", ["wszyscy", "👤 prywatni", "🏢 firmy"], horizontal=True, key=KP + "kto")
 szukaj = f[0].text_input("Szukaj", placeholder="🔍 Szukaj: tytuł, model, miasto", label_visibility="collapsed")
 dostawa = f[1].selectbox("Odbiór", ["Odbiór: wszystkie", "📦 lub 📍", "📦 Przesyłka OLX", f"📍 {C.pref_city()}"],
                          label_visibility="collapsed")

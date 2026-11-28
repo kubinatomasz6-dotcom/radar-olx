@@ -301,6 +301,9 @@ _RADAR_SVG = ('<svg width="24" height="24" viewBox="0 0 24 24" fill="none" strok
               'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" '
               'opacity="0.55"/><path d="M12 12 L18.5 5.5"/><circle cx="16" cy="9" r="1.4" fill="currentColor" stroke="none"/></svg>')
 
+_LOGO_J, _LOGO_D = 'url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%233B6BF5%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22/%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%225%22%20opacity%3D%220.55%22/%3E%3Cpath%20d%3D%22M12%2012%20L18.5%205.5%22/%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%229%22%20r%3D%221.4%22%20fill%3D%22%233B6BF5%22%20stroke%3D%22none%22/%3E%3C/svg%3E")', 'url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236E9BFF%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22/%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%225%22%20opacity%3D%220.55%22/%3E%3Cpath%20d%3D%22M12%2012%20L18.5%205.5%22/%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%229%22%20r%3D%221.4%22%20fill%3D%22%236E9BFF%22%20stroke%3D%22none%22/%3E%3C/svg%3E")'
+
+
 # Menu boczne wg projektu „Radar OLX – nowe menu” (Claude Design, 28.11): logo, kafelek świeżości danych, sekcje z ikonami,
 # na dole motyw, koszt AI i wyloguj. Kolory z motywu Streamlit (config.toml) + zmienne poniżej (jasny/ciemny).
 SIDEBAR_CSS = """<style>
@@ -359,14 +362,17 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
     ciemny = dark()
     sb.html(SIDEBAR_CSS + _tokeny_css() + "<style>:root{--sb-acc:%s;--sb-on:%s}</style>" % (
         ("#6E9BFF", "#C9D8FF") if ciemny else ("#3B6BF5", "#1D3FAF")))
-    sb.html(f'<div class="sb-brand"><div class="lg">{_RADAR_SVG}</div><div><div class="nm">Radar OLX</div>'
+    sb.html('<style>.sb-brand .lg{background:%s center / 24px no-repeat,color-mix(in srgb,var(--sb-acc) 14%%,transparent)'
+            ' !important}</style>' % (_LOGO_D if ciemny else _LOGO_J))
+    sb.html(f'<div class="sb-brand"><div class="lg" role="img" aria-label="Logo"></div><div><div class="nm">Radar OLX</div>'
             '<div class="sub">panel zespołu</div></div></div>')
 
     sw = _swiezosc()
     if sw is not None:
         kolor = "#10B981" if sw["h"] <= 2 and not sw["stare"] else "#F59E0B" if sw["h"] <= 24 else "#EF4444"
         t2 = (", ".join(f"{n}: {_wiek(h)}" for n, h in sw["stare"][:2]) + " · zrób update") if sw["stare"]             else "wszystkie działy aktualne"
-        sb.html(f'<a class="sb-card" href="update" target="_self"><span class="d" style="background:{kolor};'
+        rk = st.session_state.get("_rk")
+        sb.html(f'<a class="sb-card" href="update{"?rk=" + rk if rk else ""}" target="_self"><span class="d" style="background:{kolor};'
                 f'box-shadow:0 0 0 3px {kolor}2e"></span><span style="flex:1;min-width:0"><span class="t1">Dane sprzed '
                 f'{_wiek(sw["h"])}</span><span class="t2">{esc(t2)}</span></span></a>')
 
@@ -395,6 +401,7 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
            % ("–" if spent is None else f"{spent:.2f} $".replace(".", ",")))
     if logout and r.button("Wyloguj", icon=":material/logout:", type="tertiary", key="btn_wyloguj"):
         st.session_state["_wyloguj"] = True
+        st.session_state.pop("_rk", None)
         st.session_state["_zalogowany"] = False
         st.rerun()
     mode = st.session_state.pop("_motyw_zmien", None)
