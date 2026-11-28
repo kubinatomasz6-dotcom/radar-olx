@@ -14,12 +14,27 @@ st.set_page_config(page_title="Radar OLX", page_icon="📡", layout="wide")
 
 # Streamlit Cloud: Secrets trafiają do os.environ dopiero po odczycie st.secrets – a cały kod (online, github_dane,
 # hasło) czyta os.getenv. Przepisujemy je więc na samym początku (lokalnie brak secrets.toml – nic się nie dzieje).
-try:
-    for _k, _v in st.secrets.items():
-        if isinstance(_v, (str, int, float, bool)):
-            os.environ.setdefault(_k, str(_v))
-except Exception:                                        # noqa: BLE001 – brak pliku sekretów
-    pass
+def _sekrety_do_env() -> list[str]:
+    """Secrets -> os.environ (także z sekcji, np. [radar]). -> nazwy (bez wartości) – do komunikatu."""
+    try:
+        items = list(st.secrets.items())
+    except Exception:                                    # noqa: BLE001 – brak pliku sekretów (lokalnie)
+        return []
+    out = []
+    for k, v in items:
+        for kk, vv in (v.items() if hasattr(v, "items") else [(k, v)]):
+            if isinstance(vv, (str, int, float, bool)):
+                os.environ.setdefault(str(kk).strip(), str(vv).strip())
+                out.append(str(kk))
+    return out
+
+
+SEKRETY = _sekrety_do_env()
+if os.path.isdir("/mount/src") and os.getenv("RADAR_ONLINE", "").strip() != "1":   # Streamlit Cloud bez konfiguracji
+    st.error("Strona nie jest skonfigurowana: w **Manage app → ⋮ → Settings → Secrets** brakuje `RADAR_ONLINE = \"1\"`"
+             " (i reszty: GITHUB_TOKEN, GITHUB_REPO_DANE, GITHUB_REPO_KOD, PANEL_HASLO). "
+             f"Widzę teraz w Secrets: {', '.join(SEKRETY) or 'nic'}.")
+    st.stop()
 
 # Strona online (Streamlit Community Cloud, Secrets: RADAR_ONLINE=1 + GITHUB_*): baza z prywatnego repo – PRZED
 # importem panelu, bo ścieżka bazy ustala się przy imporcie (src/online.py).
