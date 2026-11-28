@@ -210,6 +210,46 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 [data-testid="stMarkdownContainer"] td{border:0;border-bottom:1px solid var(--line);padding:6px 10px 6px 0;vertical-align:top}
 
 /* własne elementy panelu */
+/* nagłówek-karta (hero) + pasek okna i działów – projekt „Swieze-Naglowek” */
+.hx{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;padding:18px 22px;
+  border:1px solid var(--line);border-radius:var(--r-l);box-shadow:var(--shadow);
+  background:linear-gradient(120deg,var(--card) 0%,var(--card) 52%,color-mix(in srgb,var(--acc) 10%,var(--card)) 100%)}
+.hx-t{display:flex;flex-direction:column;gap:5px;min-width:240px;flex:1}
+.hx-e{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--good)}
+.hx-e.old{color:var(--warn)}
+.hx-dot{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}
+.hx-h{font-family:var(--head);font-size:29px;font-weight:700;letter-spacing:-.025em;line-height:1.15}
+.hx-s{font-size:13px;color:var(--muted)}.hx-s b{color:var(--ink)}
+.hx-kp{display:grid;grid-template-columns:repeat(4,minmax(112px,1fr));gap:10px}
+.hx-k{border-radius:var(--r-m);padding:10px 14px;display:flex;flex-direction:column;gap:2px;background:var(--soft)}
+.hx-k b{font-family:var(--mono);font-size:21px;font-weight:600;letter-spacing:-.02em;white-space:nowrap}
+.hx-k span{font-size:11.5px;color:var(--muted);font-weight:500}
+.hx-k.zy{background:color-mix(in srgb,#1E9E57 12%,var(--card))}.hx-k.zy b{color:var(--good)}
+.hx-k.top{background:color-mix(in srgb,#F59E0B 14%,var(--card))}.hx-k.top b{color:var(--warn)}
+.hx-k.ak{background:var(--acc-soft)}.hx-k.ak b{color:var(--acc)}
+.st-key-hx_bar{gap:10px 14px !important;align-items:center;flex-wrap:wrap}
+.hx-l{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
+/* okno czasu: tor jak w iOS */
+:is(.st-key-sw_okno,.st-key-of_okno) [data-testid="stButtonGroup"]>div{background:var(--soft);border:1px solid var(--line);
+  padding:3px;border-radius:12px;gap:2px !important;flex-wrap:nowrap !important}
+:is(.st-key-sw_okno,.st-key-of_okno) button{border:0 !important;background:transparent !important;border-radius:9px !important;
+  min-height:30px !important;padding:0 14px !important;box-shadow:none !important}
+:is(.st-key-sw_okno,.st-key-of_okno) button p{color:var(--muted) !important;font-weight:600 !important;font-size:12.5px !important}
+:is(.st-key-sw_okno,.st-key-of_okno) button[data-testid="stBaseButton-segmented_controlActive"]{background:var(--card) !important;
+  box-shadow:0 1px 3px rgba(16,24,40,.14) !important}
+:is(.st-key-sw_okno,.st-key-of_okno) button[data-testid="stBaseButton-segmented_controlActive"] p{color:var(--ink) !important}
+/* działy: chipy z licznikiem w plakietce */
+.st-key-profil_bar [data-testid="stButtonGroup"]>div{gap:6px !important}
+.st-key-profil_bar button{border-radius:99px !important;border:1px solid var(--line) !important;background:var(--card) !important;
+  min-height:34px !important;padding:0 6px 0 12px !important;box-shadow:none !important}
+.st-key-profil_bar button:hover{border-color:var(--acc) !important}
+.st-key-profil_bar button p{font-weight:600 !important;font-size:12.5px !important;color:var(--ink) !important}
+.st-key-profil_bar button code{font:600 11.5px var(--mono) !important;padding:2px 7px !important;margin-left:4px;border-radius:99px !important;
+  border:0 !important;background:var(--soft) !important;color:var(--muted) !important}
+.st-key-profil_bar button[data-testid="stBaseButton-segmented_controlActive"]{background:var(--acc) !important;border-color:var(--acc) !important;
+  box-shadow:0 2px 8px color-mix(in srgb,var(--acc) 35%,transparent) !important}
+.st-key-profil_bar button[data-testid="stBaseButton-segmented_controlActive"] p{color:#fff !important}
+.st-key-profil_bar button[data-testid="stBaseButton-segmented_controlActive"] code{background:rgba(255,255,255,.22) !important;color:#fff !important}
 .rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-bottom:2px}
 .rh .t{font-family:var(--head);font-size:22px;font-weight:700;letter-spacing:-.02em}
 .rh .s{font-size:13px;color:var(--muted)}
@@ -350,6 +390,9 @@ MOBILE_CSS = """<style>
   /* góra: miejsce na pasek Streamlit (Fork/GitHub), dół: na pływające ikonki Streamlit Cloud */
   [data-testid="stMainBlockContainer"]{padding:4.2rem .75rem 7rem !important}
   [data-testid="stVerticalBlock"]{gap:.5rem !important}
+  .hx{padding:14px;gap:12px}.hx-h{font-size:23px}.hx-t{min-width:0}.hx-e{font-size:10.5px;letter-spacing:.02em}
+  .hx-kp{grid-template-columns:repeat(2,1fr);width:100%;gap:8px}.hx-k{padding:8px 12px}.hx-k b{font-size:17px}
+  .hx-l{display:none}
   .rh{gap:0 10px}.rh .t{font-size:20px}.rh .s{font-size:12px;width:100%;line-height:1.4}.rh .u{margin-left:0;font-size:11.5px}
   h2,[data-testid="stMarkdownContainer"] h2{font-size:1.15rem !important}
   h3,[data-testid="stMarkdownContainer"] h3{font-size:1rem !important}
@@ -583,6 +626,21 @@ def header(title: str, subtitle: str = "") -> None:
     st.html(f'<div class="rh"><span class="t">{esc(title)}</span><span class="s">{esc(subtitle)}</span>{upd}</div>')
 
 
+def hero(title: str, sub: str, kpis: list[tuple[str, str, str]]) -> None:
+    """Nagłówek-karta (projekt „Swieze-Naglowek”, 28.11): stan danych, tytuł, opis (HTML) i kafelki (wartość, opis, ton)."""
+    last = last_update()
+    if last is not None:
+        min_ = int((pd.Timestamp.now(tz="Europe/Warsaw") - last).total_seconds() // 60)
+        ile = f"{min_} min temu" if min_ < 120 else f"{min_ // 60} h temu"
+        stan = (f'<span class="hx-e{" old" if min_ > 120 else ""}"><span class="hx-dot"></span>'
+                f'{"Na żywo" if min_ <= 120 else "Dane nieświeże"} · aktualizacja {last:%d.%m %H:%M} · {ile}</span>')
+    else:
+        stan = ""
+    kafle = "".join(f'<div class="hx-k {ton}"><b>{esc(v)}</b><span>{esc(o)}</span></div>' for v, o, ton in kpis)
+    st.html(f'<div class="hx"><div class="hx-t">{stan}<span class="hx-h">{esc(title)}</span>'
+            f'<span class="hx-s">{sub}</span></div><div class="hx-kp">{kafle}</div></div>')
+
+
 def pick_profile(allow_all: bool = True, where=st.sidebar) -> str | None:
     """Wybór działu z listy (strony Rynek, Administracja). None = wszystkie działy."""
     opts = (["wszystkie"] if allow_all else []) + list(PROFILE_UI)
@@ -616,7 +674,7 @@ def profile_bar(counts: dict | None = None, key: str = "profil_bar") -> str | No
 
     def fmt(x):
         name = "Wszystkie" if x == "wszystkie" else f"{PROFILE_UI[x]['icon']} {PROFILE_UI[x]['short']}"
-        return f"{name} {counts.get(x, 0)}" if counts is not None else name
+        return f"{name} `{counts.get(x, 0)}`" if counts is not None else name
 
     v = st.segmented_control("Dział", opts, key=key, format_func=fmt, label_visibility="collapsed")
     v = v or st.session_state.get("profil", "wszystkie")

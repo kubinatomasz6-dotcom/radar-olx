@@ -50,17 +50,22 @@ def model_of(k: str) -> str:
 
 # ---------------- zakres: okno czasu (Świeże) i dział ----------------
 head = st.container()
+bar = st.container(horizontal=True, key="hx_bar", vertical_alignment="center")
 okno = None
 if SWIEZE:
-    okno = st.segmented_control("Wystawione", list(OKNA), default="48 h", key=KP + "okno",
-                                label_visibility="collapsed") or "48 h"
+    with bar:
+        st.html('<span class="hx-l">Okno</span>', width="content")
+        okno = st.segmented_control("Wystawione", list(OKNA), default="48 h", key=KP + "okno",
+                                    label_visibility="collapsed", width="content") or "48 h"
 df = C.load_offers()
 act = df[df.active == 1]
 if SWIEZE:
     ts = pd.to_datetime(act.created_at, errors="coerce", utc=True, format="ISO8601")
     act = act.assign(wystawiono_ts=ts)[ts >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=OKNA[okno])]
     act = act.assign(wystawiono=act.wystawiono_ts.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"))
-prof = C.profile_bar({"wszystkie": len(act), **act.profile.value_counts().to_dict()})
+with bar:
+    st.html('<span class="hx-l">Dział</span>', width="content")
+    prof = C.profile_bar({"wszystkie": len(act), **act.profile.value_counts().to_dict()})
 pool = act[act.profile == prof] if prof else act
 
 # ---------------- filtry (zawsze widoczne; telefon: po dwa w rzędzie) ----------------
@@ -112,10 +117,15 @@ d = C.bez_duplikatow(d)                         # ta sama oferta wystawiona kilk
 
 with head:
     n_zysk = int((pool.zysk.fillna(0) > 0).sum())
-    C.header("Świeże ogłoszenia" if SWIEZE else "Wszystkie oferty",
-             (f"{len(pool):,} ogłoszeń z {okno}" if SWIEZE else f"{len(pool):,} aktywnych").replace(",", " ")
-             + f" · {n_zysk:,} z zarobkiem".replace(",", " ") + (f" · {C.dzial(prof)}" if prof else "")
-             + f" · {len(d):,} po filtrach".replace(",", " "))
+    best = d.zysk.max() if len(d) else None
+    zakres = f"Wystawione w ostatnich <b>{okno}</b>" if SWIEZE else "Wszystkie aktywne oferty"
+    C.hero("Świeże ogłoszenia" if SWIEZE else "Wszystkie oferty",
+           zakres + (f" · {C.esc(C.dzial(prof))}" if prof else "") + f" · {C.esc(C.pref_city())} i Przesyłka OLX na górze",
+           [(f"{len(pool):,}".replace(",", " "), f"ogłoszeń z {okno}" if SWIEZE else "aktywnych ofert", ""),
+            (f"{n_zysk:,}".replace(",", " "), "z zarobkiem", "zy"),
+            (f"+{best:,.0f} zł".replace(",", " ") if best is not None and best == best and best > 0 else "—",
+             "najlepszy zarobek", "top"),
+            (f"{len(d):,}".replace(",", " "), "po filtrach", "ak")])
 
 # ---------------- kolumny tabeli ----------------
 cols = ["podglad", "foto", *(["wystawiono"] if SWIEZE else []), *(["dzial_short"] if prof is None else []),

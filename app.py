@@ -145,97 +145,34 @@ def _haslo_ok() -> bool:
         _pamiec_js("")
     elif not wylogowany:
         _pamiec_js(None)                                 # zajrzyj do localStorage i zaloguj, jeśli jest podpis
-    # ---- klawiatura PIN (28.11): jak w telefonie, sprawdza sama po wpisaniu wszystkich cyfr; urządzenie zapamiętane ----
+    # ---- ekran PIN (28.11, v2): klawiatura w przeglądarce (bez przeładowań), sprawdza serwer po ?pin=… ----
     # PIN = PANEL_PIN, a bez niego cyfry z PANEL_HASLO (np. „abc123” -> 123) – działa bez zmiany Secrets
     import re as _re
+    from panel import logowanie as L
     pin = (os.getenv("PANEL_PIN", "").strip() or "".join(_re.findall(r"\d", haslo)) or haslo)
     blokada = _blokada_pin()
-    wpis = st.session_state.get("_pin", "")
-    blad = st.session_state.pop("_pin_blad", "")
-    if len(wpis) >= len(pin) and not blokada:
-        st.session_state["_pin"] = ""
-        if hmac.compare_digest(wpis, pin):
+    wpis = st.query_params.get("pin")
+    blad = ""
+    if wpis is not None:
+        st.query_params.pop("pin", None)
+        wpis = wpis if isinstance(wpis, str) else ""
+        if not blokada and hmac.compare_digest(wpis, pin):
             st.session_state["_zalogowany"] = True
             st.session_state["_rk"] = znak
             st.session_state["_ciastko"] = znak          # zapamiętaj urządzenie – PIN tylko za pierwszym razem
             st.session_state.pop("_wyloguj", None)
             st.rerun()
-        _zly_pin()
-        time.sleep(0.8)                                  # wolniej przy zgadywaniu
-        wpis, blad = "", "Zły PIN – spróbuj jeszcze raz"
-        blokada = _blokada_pin()
+        if not blokada:
+            _zly_pin()
+            time.sleep(0.8)                              # wolniej przy zgadywaniu
+            blad = "Zły kod – spróbuj jeszcze raz"
+            blokada = _blokada_pin()
     if blokada:
         blad = f"Za dużo prób – spróbuj za {blokada} min"
-    kropki = "".join(f'<span class="{"on" if i < len(wpis) else ""}"></span>' for i in range(len(pin)))
-    st.html(LOGOWANIE_CSS)
-    st.html(LOGOWANIE_GLOWA.replace("{KROPKI}", kropki).replace("{BLAD}", blad))
-
-    def _cyfra(c: str) -> None:
-        st.session_state["_pin"] = (st.session_state.get("_pin", "") + c)[:len(pin)]
-
-    def _cofnij() -> None:
-        st.session_state["_pin"] = st.session_state.get("_pin", "")[:-1]
-
-    with st.container(key="pinpad"):
-        for rzad in (("1", "2", "3"), ("4", "5", "6"), ("7", "8", "9"), ("", "0", "⌫")):
-            kol = st.columns(3)
-            for k, x in zip(kol, rzad):
-                if x == "⌫":
-                    k.button("⌫", key="pin_cofnij", on_click=_cofnij, disabled=bool(blokada), help="Cofnij")
-                elif x:
-                    k.button(x, key=f"pin_{x}", on_click=_cyfra, args=(x,), disabled=bool(blokada))
-    st.html('<p class="rl-stopka">Nie znasz PINu? Zapytaj osobę, która prowadzi Radar.</p>')
+    st.html(L.STRONA_CSS + "<style>.st-key-pinekran iframe{height:100vh !important;height:100dvh !important}</style>")
+    with st.container(key="pinekran"):
+        st.iframe(L.strona(len(pin), blad, bool(blokada)), height=700)
     return False
-
-
-# Ekran logowania wg projektu „Radar OLX – nowe menu” (Claude Design): ciemne tło z kręgami radaru, karta na środku.
-_RADAR_SVG = ('<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#6E9BFF" stroke-width="1.7" '
-              'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" '
-              'opacity="0.55"/><path d="M12 12 L18.5 5.5"/><circle cx="16" cy="9" r="1.4" fill="#6E9BFF" stroke="none"/></svg>')
-LOGOWANIE_GLOWA = """
-<div class="rl-glowa">
-  <div class="rl-logo" role="img" aria-label="Logo Radar OLX"></div>
-  <h1>Radar OLX</h1>
-  <p>Wpisz PIN zespołu</p>
-  <div class="rl-kropki" aria-label="Wpisane cyfry">{KROPKI}</div>
-  <div class="rl-blad" role="alert">{BLAD}</div>
-</div>"""
-LOGOWANIE_CSS = """
-<style>
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@500;600;700&display=swap');
-[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"] { display: none !important; }
-[data-testid="stApp"] {
-  background:
-    linear-gradient(-38deg, transparent 49.9%, rgba(110,155,255,.18) 50%, transparent 50.2%) no-repeat center / 1400px 1400px,
-    repeating-radial-gradient(circle at 50% 50%, transparent 0 199px, rgba(110,155,255,.09) 199px 200px),
-    #0B0E13 !important;
-}
-[data-testid="stMainBlockContainer"], .block-container { max-width: 340px !important; padding-top: 9vh !important; }
-.rl-glowa { display: flex; flex-direction: column; align-items: center; gap: 10px; text-align: center; margin-bottom: 14px;
-  font-family: Inter, system-ui, sans-serif; }
-.rl-logo { width: 56px; height: 56px; border-radius: 16px; background: #1A2030 url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2024%2024%22%20fill%3D%22none%22%20stroke%3D%22%236E9BFF%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%229%22/%3E%3Ccircle%20cx%3D%2212%22%20cy%3D%2212%22%20r%3D%225%22%20opacity%3D%220.55%22/%3E%3Cpath%20d%3D%22M12%2012%20L18.5%205.5%22/%3E%3Ccircle%20cx%3D%2216%22%20cy%3D%229%22%20r%3D%221.4%22%20fill%3D%22%236E9BFF%22%20stroke%3D%22none%22/%3E%3C/svg%3E") center / 32px no-repeat; }
-.rl-glowa h1 { margin: 6px 0 0; padding: 0; font: 700 28px 'Space Grotesk', Inter, sans-serif; letter-spacing: -.02em; color: #EEF1F5; }
-.rl-glowa p { margin: 0; font-size: 14px; color: #98A2B3; }
-.rl-kropki { display: flex; gap: 16px; margin-top: 14px; min-height: 16px; }
-.rl-kropki span { width: 14px; height: 14px; border-radius: 50%; border: 2px solid #6E9BFF; box-sizing: border-box; transition: background .12s; }
-.rl-kropki span.on { background: #6E9BFF; }
-.rl-blad { min-height: 20px; font-size: 13px; font-weight: 600; color: #F87171; }
-/* klawiatura: zawsze 3 kolumny (także na telefonie), okrągłe przyciski */
-.st-key-pinpad [data-testid="stHorizontalBlock"] { flex-wrap: nowrap !important; gap: 22px !important; justify-content: center; }
-.st-key-pinpad [data-testid="stColumn"] { flex: 0 0 76px !important; width: 76px !important; min-width: 0 !important; }
-.st-key-pinpad [data-testid="stVerticalBlock"] { gap: 16px !important; }
-.st-key-pinpad button {
-  width: 76px !important; height: 76px !important; min-height: 76px !important; border-radius: 50% !important; padding: 0 !important;
-  background: rgba(255,255,255,.06) !important; border: 1px solid #262C37 !important; color: #EEF1F5 !important;
-  box-shadow: none !important; transition: background .12s, transform .06s;
-}
-.st-key-pinpad button:hover { background: rgba(110,155,255,.16) !important; border-color: #6E9BFF !important; }
-.st-key-pinpad button:active { transform: scale(.94); background: rgba(110,155,255,.28) !important; }
-.st-key-pinpad button p { font: 500 28px 'Space Grotesk', Inter, sans-serif !important; color: #EEF1F5 !important; }
-.st-key-pin_cofnij button { background: transparent !important; border-color: transparent !important; }
-.st-key-pin_cofnij button p { font-size: 22px !important; color: #98A2B3 !important; }
-.rl-stopka { margin: 18px 0 0; text-align: center; font-size: 12.5px; color: #98A2B3; font-family: Inter, sans-serif; }
-</style>"""
 
 
 if not _haslo_ok():
