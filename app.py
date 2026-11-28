@@ -12,6 +12,15 @@ import streamlit as st
 
 st.set_page_config(page_title="Radar OLX", page_icon="📡", layout="wide")
 
+# Streamlit Cloud: Secrets trafiają do os.environ dopiero po odczycie st.secrets – a cały kod (online, github_dane,
+# hasło) czyta os.getenv. Przepisujemy je więc na samym początku (lokalnie brak secrets.toml – nic się nie dzieje).
+try:
+    for _k, _v in st.secrets.items():
+        if isinstance(_v, (str, int, float, bool)):
+            os.environ.setdefault(_k, str(_v))
+except Exception:                                        # noqa: BLE001 – brak pliku sekretów
+    pass
+
 # Strona online (Streamlit Community Cloud, Secrets: RADAR_ONLINE=1 + GITHUB_*): baza z prywatnego repo – PRZED
 # importem panelu, bo ścieżka bazy ustala się przy imporcie (src/online.py).
 ONLINE = os.getenv("RADAR_ONLINE", "").strip() == "1"
@@ -28,6 +37,9 @@ if ONLINE:
 def _haslo_ok() -> bool:
     """Hasło zespołu (PANEL_HASLO) – online zawsze, lokalnie tylko dla wejść z internetu (np. tunel)."""
     haslo = os.getenv("PANEL_HASLO", "").strip()
+    if ONLINE and not haslo:                             # strona w internecie bez hasła = otwarta dla każdego
+        st.error("Strona online wymaga PANEL_HASLO w Secrets – ustaw je w ustawieniach aplikacji.")
+        return False
     if not haslo or st.session_state.get("_zalogowany"):
         return True
     try:
