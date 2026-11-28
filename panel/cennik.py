@@ -243,6 +243,7 @@ NO_WEEK = "zmiana_7d" not in df or df.zmiana_7d.isna().all()   # brak tygodnia h
 
 def editor(frame: pd.DataFrame, cols: list, key: str, rows: int = 22):
     cols = [c for c in cols if not (c == "zmiana_7d" and NO_WEEK)]
+    cols = C.kolumny(cols, ["klucz", "pozycja", "cena", "sprzedanych", "med_ofert", "cena_reczna", "notatka"])  # telefon
     shown = frame[cols].reset_index(drop=True)
     for c in shown.columns:                         # liczby jako liczby (puste = puste, nie „None”), tekst bez „None”
         if c in ("cena", "sprzedanych", "n_sprzedazy", "p25_ofert", "med_ofert", "n_ofert", "zmiana_7d", "cena_reczna"):
