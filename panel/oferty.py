@@ -10,8 +10,14 @@ from src import jakosc, katalog
 
 C.setup()
 NOWE_H = globals().get("NOWE_H")            # 🆕 Nowe na rynku (panel/nowe.py): tylko wystawione w ostatnich NOWE_H godz.
-KP = "nw_" if NOWE_H else "of_"             # osobne klucze widżetów dla obu stron
+SWIEZE = globals().get("SWIEZE")            # 🔥 Świeże ogłoszenia (panel/swieze.py): okno czasu do wyboru, sort po zarobku
+KP = "sw_" if SWIEZE else "nw_" if NOWE_H else "of_"     # osobne klucze widżetów dla każdej strony
 head = st.container()
+OKNA = {"6 h": 6, "24 h": 24, "48 h": 48, "7 dni": 168}
+if SWIEZE:
+    okno = st.segmented_control("Wystawione", list(OKNA), default="48 h", key=KP + "okno",
+                                label_visibility="collapsed") or "48 h"
+    NOWE_H = OKNA[okno]
 df = C.load_offers()
 act = df[df.active == 1]
 if NOWE_H:
@@ -33,8 +39,9 @@ zestaw = ZESTAWY[sb.radio("Zestaw", list(ZESTAWY), help="Gotowe zestawy – resz
 oceny = sb.multiselect("Ocena ceny", list(C.SCORE_LABELS.values()), placeholder="wszystkie")
 kto = sb.radio("Sprzedawca", ["wszyscy", "👤 prywatni", "🏢 firmy"], horizontal=True)
 
-SORT = {**({"Sortuj: najświeższe": (["wystawiono_ts"], [False])} if NOWE_H else {}),
-        "Sortuj: największy zysk": (["zysk"], [False]), "najtaniej vs wartość": (["vs_market_pct"], [True]),
+SORT = {**({"Sortuj: najświeższe": (["wystawiono_ts"], [False])} if NOWE_H and not SWIEZE else {}),
+        "Sortuj: największy zysk": (["zysk"], [False]),
+        **({"najświeższe": (["wystawiono_ts"], [False])} if SWIEZE else {}), "najtaniej vs wartość": (["vs_market_pct"], [True]),
         "najnowsze na OLX": (["na_olx_ts"], [False]), "najtańsze": (["price"], [True]),
         "najtańsze za TB (dyski)": (["pln_per_tb"], [True])}
 f = st.columns([2.4, 1.3, 1.4, 0.9, 0.9, 1], vertical_alignment="center")
@@ -44,7 +51,12 @@ dostawa = f[1].selectbox("Odbiór", ["Odbiór: wszystkie", "📦 lub 📍", "�
 sort = f[2].selectbox("Sortuj", list(SORT), label_visibility="collapsed")
 cena_od = f[3].number_input("Cena od", 0, 100000, value=None, step=50, placeholder="cena od", label_visibility="collapsed")
 cena_do = f[4].number_input("Cena do", 0, 100000, value=None, step=50, placeholder="cena do", label_visibility="collapsed")
-nowe = f[5].checkbox("🆕 nowe", help="Tylko z ostatniej aktualizacji", key=KP + "nowe")
+if SWIEZE:
+    nowe = False
+    tylko_zysk = f[5].toggle("Tylko z zarobkiem", key=KP + "zysk", help="Ukryj ogłoszenia bez wyceny i bez zarobku")
+else:
+    tylko_zysk = False
+    nowe = f[5].checkbox("🆕 nowe", help="Tylko z ostatniej aktualizacji", key=KP + "nowe")
 
 ODRZUCAJ = {"uszkodzony", "uszkodzony_opis", "podejrzana", "podrobka", "podrobka_wg_zdjec", "zuzyty", "kilka_sztuk",
             "slaba_karta", "stary_tani", "karta_koparkowa", "karta_laptopowa", "handlarz"}
@@ -52,6 +64,8 @@ fl = pool.fl.map(set)
 m = pd.Series(True, index=pool.index)
 if zestaw == "domyslny":
     m &= fl.map(lambda x: not (x & ODRZUCAJ))
+    if SWIEZE:                                       # „RTX 4090 za 70 zł”: oszustwo/część – nie na górę listy
+        m &= ~(pool.vs_market_pct <= -65).fillna(False)
 elif zestaw == "ranking":
     rk = C.load_ranking(prof)
     m &= pool.id.isin(set(rk.id) if len(rk) else set())
@@ -78,11 +92,18 @@ if kto != "wszyscy":
     m &= pool.sprzedawca == ("👤 prywatny" if kto.startswith("👤") else "🏢 firma")
 if nowe:
     m &= pool.nowa
+if tylko_zysk:
+    m &= pool.zysk.fillna(0) > 0
 by, asc = SORT[sort]
 d = pool[m].sort_values(by, ascending=asc, na_position="last")
 with head:
-    C.header(f"Nowe na rynku · ostatnie {NOWE_H} h" if NOWE_H else "Wszystkie oferty", f"{len(pool)} aktywnych {'w dziale ' + C.dzial(prof) if prof else 'we wszystkich działach'}"
-                                 f" · {len(d)} po filtrach")
+    if SWIEZE:
+        C.header("Świeże ogłoszenia", f"{len(pool):,} ogłoszeń z {okno}".replace(",", " ")
+                 + f" · {int((pool.zysk.fillna(0) > 0).sum()):,} z zarobkiem".replace(",", " ")
+                 + (f" · w dziale {C.dzial(prof)}" if prof else "") + f" · {len(d):,} po filtrach".replace(",", " "))
+    else:
+        C.header(f"Nowe na rynku · ostatnie {NOWE_H} h" if NOWE_H else "Wszystkie oferty", f"{len(pool)} aktywnych {'w dziale ' + C.dzial(prof) if prof else 'we wszystkich działach'}"
+                 f" · {len(d)} po filtrach")
 
 cols = ["znaki", "status_ai", *(["wystawiono"] if NOWE_H else []), *(["dzial_short"] if prof is None else []), "title", "url", "price", "zysk", "wartosc",
         *(["ai_wartosc", "ai_zysk"] if prof == "komputery" else []), "vs_market_pct", "ocena", "fair_conf", "model_key", "typ", "capacity_gb"]
@@ -118,7 +139,8 @@ def ceny() -> dict:
                                   "(SELECT MAX(dzien) FROM cennik_dzienny) AND cena IS NOT NULL"))
         except Exception:      # noqa: BLE001
             return {}
-widok = (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📂 Grupami", key=KP + "widok",
+widok = (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📋 Lista" if SWIEZE else "📂 Grupami",
+                              key=KP + "widok",
                               label_visibility="collapsed") or "📂 Grupami") if prof else "📋 Lista"
 if widok == "📂 Grupami" and len(d):
     # ten sam układ co 💰 Cennik: GRUPA (przełącznik) -> zwijane SEKCJE (seria / generacja…) -> oferty
@@ -171,7 +193,7 @@ if widok == "📂 Grupami" and len(d):
                                    f"zobaczyć całą serię")
                     else:
                         st.caption("Kliknij model, żeby zobaczyć tylko jego oferty · niżej wszystkie oferty serii")
-                ev = st.dataframe(C.styled(g[cols]), hide_index=True, width="stretch",
+                ev = st.dataframe(C.styled(g[cols], wyroznij=bool(SWIEZE)), hide_index=True, width="stretch",
                                   height=C.table_height(len(g), 15), row_height=C.ROW_H, on_select="rerun",
                                   selection_mode="multi-row", column_config=CFG, key=key)
                 prev = set(st.session_state.get(key + "_sel", []))
@@ -185,7 +207,8 @@ if widok == "📂 Grupami" and len(d):
     shown = d
 else:
     shown = d.head(MAX_ROWS)
-    sel = st.dataframe(C.styled(shown[cols]), hide_index=True, width="stretch", height=C.table_height(len(shown)),
+    sel = st.dataframe(C.styled(shown[cols], wyroznij=bool(SWIEZE)), hide_index=True, width="stretch",
+                       height=C.table_height(len(shown), 30 if SWIEZE else 24),
                        row_height=C.ROW_H, on_select="rerun", selection_mode="multi-row", column_config=CFG,
                        key=KP + "tab")
     chosen, r = C.selected(shown, sel, KP + "sel")
@@ -198,9 +221,10 @@ if pcs:
     with a[1]:
         C.kosztorys_button(chosen, KP + "kz")
 with a[-2]:
-    C.check_button(d.id, f"panel: {'Nowe' if NOWE_H else 'Oferty'} – {C.dzial(prof) if prof else 'wszystkie'}", KP + "chk")
+    C.check_button(d.id, f"panel: {'Świeże' if SWIEZE else 'Nowe' if NOWE_H else 'Oferty'} – "
+                         f"{C.dzial(prof) if prof else 'wszystkie'}", KP + "chk")
 a[-1].download_button("⬇️ Excel", lambda: C.to_excel(d[[c for c in cols if c in C.EXCEL_NAMES]], C.EXCEL_NAMES),
-                     file_name=f"{'nowe' if NOWE_H else 'oferty'}_{prof or 'wszystkie'}_{pd.Timestamp.now():%Y-%m-%d_%H%M}.xlsx",
+                     file_name=f"{'swieze' if SWIEZE else 'nowe' if NOWE_H else 'oferty'}_{prof or 'wszystkie'}_{pd.Timestamp.now():%Y-%m-%d_%H%M}.xlsx",
                      mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch",
                      help="Plik powstaje po kliknięciu (przy tysiącach ofert kilka sekund)")
 if r is not None:

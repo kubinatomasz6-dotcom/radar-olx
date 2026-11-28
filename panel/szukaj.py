@@ -1,10 +1,19 @@
-"""🔎 Szukaj – wszystkie aktywne oferty z filtrami KAŻDEGO podzespołu (cechy: src/filtry.py).
+"""🔎 Szukaj (28.11, projekt Claude Design „Szukaj – wyszukiwarka”, poprawiony na naszych danych).
 
-Kafelek działu -> filtry właściwe dla niego (karty: układ/seria/model/VRAM, procesory: gniazdo/generacja, RAM: DDR/
-kości/MHz/ECC, dyski: typ/pojemność/kondycja, komputery: CPU/GPU/RAM/dyski/opłaca się rozebrać) + wspólne (cena,
-zarobek, dostawa, stan, świeżość). Filtry zapisują się w adresie strony – link można wysłać komuś z zespołu.
-Klik w wiersz = karta oferty z wyceną, zdjęciami i podobnymi.
+Jedno duże pole szuka po NASZYCH 5 działach (C.PROFILE_UI: karty, procesory, RAM, dyski, komputery) – w tytule
+i rozpoznanym modelu, odporne na spacje („rtx3060” = „RTX 3060”). Po Enter:
+  - modele z cennika (pozycje z największą liczbą trafień, z realną ceną) – klik zawęża do modelu,
+  - działy z liczbą trafień, szybkie filtry (Przesyłka OLX, moje miasto, 24 h, zarobek od 50 zł, ukryj wątpliwe),
+  - popover „Filtry: <dział>” z cechami TEGO działu (src/filtry.FILTRY – karty: układ/seria/model/VRAM/producent,
+    procesory: marka/generacja/gniazdo/model/box, RAM: typ/format/pojemność/kości/MHz/ECC, dyski: typ/pojemność/
+    marka/kondycja, komputery: CPU/GPU/RAM/typ RAM/dyski/opłaca się rozebrać) + cena do, stan,
+  - kafelki pasujących produktów (realna cena z cennika, ile ofert, najtaniej) -> profil produktu,
+  - tabela jak na 🔥 Świeżych (wiersze TOP wyróżnione kolorem). Klik w wiersz = karta oferty.
+Zapytanie i dział w adresie strony – link można wysłać komuś z zespołu.
 """
+import html
+import re
+
 import pandas as pd
 import streamlit as st
 
@@ -13,37 +22,54 @@ from panel import widok as W
 from src import agent_czat, filtry, okazje
 
 C.setup()
-C.header("Szukaj", "Wybierz dział i zawęź – zobaczysz oferty i to, za ile takie rzeczy naprawdę się sprzedają")
+C.header("Szukaj", "Wpisz model albo słowo – szukam we wszystkich działach")
 QP = st.query_params
+st.html("""<style>
+.st-key-sz_q [data-baseweb="input"]{border-width:2px !important;border-color:var(--acc) !important;
+  box-shadow:0 0 0 4px var(--acc-soft) !important;border-radius:14px !important}
+.st-key-sz_q input{font-size:18px !important;min-height:54px;font-weight:500}
+.sz-prod{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:2px 0 4px}
+.sz-prod a{display:flex;flex-direction:column;gap:6px;text-decoration:none !important;color:inherit !important;
+  background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
+.sz-prod a:hover{border-color:var(--acc)}
+.sz-prod .n{font-weight:700;font-size:14.5px}
+.sz-prod .c{font-family:var(--head);font-weight:700;font-size:21px;letter-spacing:-.01em}
+.sz-prod .c small{font-family:var(--body);font-weight:400;font-size:12px;color:var(--muted);margin-left:6px}
+.sz-prod .m{font-family:var(--mono);font-size:12px;color:var(--muted)}
+</style>""")
+
+
+def _norm(s: str) -> str:
+    return re.sub(r"[^0-9a-ząćęłńóśźż]+", " ", str(s or "").lower()).strip()
 
 
 @st.cache_data(ttl=120, show_spinner="Wczytuję oferty…")
 def _dane() -> pd.DataFrame:
     df = C.load_offers()
-    a = df[df.active == 1]
+    a = df[(df.active == 1) & df.profile.isin(list(C.PROFILE_UI))]          # tylko nasze działy
     with C.connect() as c:
         d = filtry.atrybuty(c, a)
     sold = d.profile == "komputery"
     ostr = d.wartosc * (1 - okazje.RABAT_SPRZEDAZY) * (1 - okazje.PROWIZJA) - d.total_cost.fillna(d.price)
     d["zarobek"] = ostr.where(~sold, d.zysk).round()
     d["wystawiono"] = pd.to_datetime(d.created_at, utc=True, errors="coerce", format="ISO8601")
+    nazwy = {k: C.pos_name(k) for k in d.pozycja_klucz.dropna().unique()}
+    hay = (d.title.fillna("") + " " + d.pozycja_klucz.map(nazwy).fillna("") + " " + d.model_key.fillna("")).map(_norm)
+    d["_hay"] = hay
+    d["_hay2"] = hay.str.replace(" ", "", regex=False)
     return d
 
 
 @st.cache_data(ttl=300, show_spinner=False)
-def _cena_pozycji(klucz: str) -> dict | None:
+def _ceny() -> dict:
+    """Pozycja cennika -> (nazwa, cena, sprzedanych w 60 dni) z ostatniego dnia."""
     with C.connect() as c:
-        r = c.execute("""SELECT nazwa, cena, zrodlo, n_sprzedazy, n_ofert, med_ofert FROM cennik_dzienny
-                         WHERE klucz = ? ORDER BY dzien DESC LIMIT 1""", (klucz,)).fetchone()
-    return dict(zip(("nazwa", "cena", "zrodlo", "n_sprzedazy", "n_ofert", "med_ofert"), r)) if r else None
-
-
-def _qp_list(name: str, options: list) -> list:
-    raw = QP.get(name)
-    if not raw:
-        return []
-    want = set(str(raw).split("|"))
-    return [o for o in options if str(o) in want]
+        try:
+            return {k: (n, cena, ns) for k, n, cena, ns in c.execute(
+                """SELECT klucz, nazwa, cena, n_sprzedazy FROM cennik_dzienny
+                   WHERE dzien = (SELECT MAX(dzien) FROM cennik_dzienny)""")}
+        except Exception:      # noqa: BLE001
+            return {}
 
 
 def _fmt(col):
@@ -56,124 +82,161 @@ def _fmt(col):
     return f
 
 
+def _rozpoznana(k) -> bool:
+    return isinstance(k, str) and not k.endswith("nierozpoznane")
+
+
 d = _dane()
-dzialy = list(C.PROFILE_UI)
-if "sz_dzial" not in st.session_state and QP.get("dzial") in dzialy:
-    st.session_state.sz_dzial = QP.get("dzial")
-cnt = d.profile.value_counts()
-prof = st.segmented_control("Dział", dzialy, key="sz_dzial", default=dzialy[1] if len(dzialy) > 1 else dzialy[0],
-                            format_func=lambda p: f"{C.dzial(p)} {cnt.get(p, 0):,}".replace(",", " "),
-                            label_visibility="collapsed") or dzialy[0]
-v = d[d.profile == prof]
-qp_out = {"dzial": prof}
+ceny = _ceny()
 
-# ---------------- filtry podzespołu ----------------
-wybory = {}
-spec = filtry.FILTRY.get(prof, [])
-cols = st.columns(3)
-for i, (col, lab, rodzaj) in enumerate(spec):
-    w = cols[i % 3]
-    key = f"sz_{prof}_{col}"
-    if rodzaj == "lista":
-        opts = sorted(v[col].dropna().unique().tolist(), key=lambda x: (str(type(x)), x))
-        if col == "model_key":                                   # modele: najczęstsze na górze
-            opts = v[col].value_counts().index.tolist()
-        if key not in st.session_state:
-            st.session_state[key] = _qp_list(col, opts)
-        wybory[col] = w.multiselect(lab, opts, key=key, format_func=_fmt(col), placeholder="wszystkie")
-        if wybory[col]:
-            qp_out[col] = "|".join(str(x) for x in wybory[col])
-    elif rodzaj == "od":
-        s = v[col].dropna()
-        if s.empty:
-            continue
-        hi = int(s.quantile(.98)) if col != "f_kondycja" else 100
-        wybory[col] = w.number_input(lab, min_value=0, max_value=max(hi, 1), value=int(QP.get(col, 0) or 0),
-                                     step=max(1, hi // 20), key=key)
-        if wybory[col]:
-            qp_out[col] = str(wybory[col])
-    else:
-        wybory[col] = w.toggle(lab, value=QP.get(col) == "1", key=key)
-        if wybory[col]:
-            qp_out[col] = "1"
-niezn = st.toggle("Pokaż też oferty, w których bot nie rozpoznał wybranej cechy", key=f"sz_{prof}_niezn",
-                  help="Np. karta bez podanego VRAM w tytule. Wyłączone = tylko pewne dopasowania.")
-v = filtry.zastosuj(v, prof, wybory, niezn)
+# ---------------- pole wyszukiwania ----------------
+if "sz_q" not in st.session_state:
+    st.session_state.sz_q = QP.get("q", "")
+q = st.text_input("Szukaj", key="sz_q", label_visibility="collapsed",
+                  placeholder="Model albo słowo: RTX 3060, 5800X3D, DDR5 32GB, Dell Optiplex…  (Enter)")
+tokens = _norm(q).split()
+v = d
+if tokens:
+    m = pd.Series(True, index=d.index)
+    for t in tokens:
+        m &= d._hay.str.contains(t, regex=False) | d._hay2.str.contains(t, regex=False)
+    v = d[m]
 
-# ---------------- filtry wspólne ----------------
-with st.container(border=True):
-    g = st.columns([2, 1.3, 1.3, 1.6, 1.4], vertical_alignment="bottom")
-    q = g[0].text_input("Szukaj w tytule", value=QP.get("q", ""), key=f"sz_{prof}_q", placeholder="np. gaming, OC, Dell…")
-    cena_do = g[1].number_input("Cena do [zł]", min_value=0, value=int(QP.get("cena_do", 0) or 0), step=50,
-                                key=f"sz_{prof}_cena_do", help="0 = bez limitu")
-    zar = g[2].number_input("Zarobek od [zł]", value=int(QP.get("zarobek", 0) or 0), step=20, key=f"sz_{prof}_zar",
-                            help=W.SLOWNICZEK["Zarobek"] + " 0 = pokaż wszystko.")
-    dost = g[3].segmented_control("Dostawa", ["wszystko", "📦 Przesyłka OLX", "📍 moje miasto"], default="wszystko",
-                                  key=f"sz_{prof}_dost") or "wszystko"
-    swiez = g[4].segmented_control("Wystawione", ["kiedykolwiek", "24 h", "7 dni"], default="kiedykolwiek",
-                                   key=f"sz_{prof}_swiez") or "kiedykolwiek"
-    h = st.columns([1, 1, 2])
-    stan = h[0].multiselect("Stan", sorted(v.stan.dropna().unique()), key=f"sz_{prof}_stan", placeholder="każdy")
-    ukryj = h[1].toggle("Ukryj wątpliwe", value=True, key=f"sz_{prof}_ukryj",
-                        help="Uszkodzone, z koparki, podróbki, kilka sztuk, handlarze, podejrzanie tanie.")
-    sort = h[2].segmented_control("Sortuj", ["największy zarobek", "najtańsze", "najnowsze"],
-                                  default="największy zarobek", key=f"sz_{prof}_sort") or "największy zarobek"
-if q.strip():
-    v = v[v.title.fillna("").str.lower().str.contains(q.strip().lower(), regex=False)]
-    qp_out["q"] = q.strip()
-if cena_do:
-    v = v[v.price <= cena_do]
-    qp_out["cena_do"] = str(cena_do)
-if zar:
-    v = v[v.zarobek >= zar]
-    qp_out["zarobek"] = str(zar)
-if dost.startswith("📦"):
+# modele z cennika (po Enter): pozycje z największą liczbą trafień – klik zawęża do modelu
+if tokens and len(v):
+    top_k = v[v.pozycja_klucz.map(_rozpoznana).astype(bool)].pozycja_klucz.value_counts().head(6)
+    if len(top_k) > 1:
+        def _lab(k):
+            c = ceny.get(k)
+            return f"{C.pos_name(k)} · " + (f"{W.zl(c[1])} · " if c and c[1] else "") + f"{top_k[k]} ofert"
+        model = st.pills("Modele z cennika", list(top_k.index), key="sz_model_" + "_".join(tokens)[:60],
+                         format_func=_lab)
+        if model:
+            v = v[v.pozycja_klucz == model]
+
+# ---------------- działy z liczbą trafień + szybkie filtry + sortowanie ----------------
+cnt = v.profile.value_counts()
+dzialy = ["wszystkie"] + [p for p in C.PROFILE_UI if cnt.get(p, 0)]
+if "sz_dzial" not in st.session_state:
+    st.session_state.sz_dzial = QP.get("dzial") if QP.get("dzial") in C.PROFILE_UI else "wszystkie"
+if st.session_state.sz_dzial not in dzialy:
+    st.session_state.sz_dzial = "wszystkie"
+MIASTO = f"📍 {C.pref_city()}"
+SZYBKIE = ["Przesyłka OLX", MIASTO, "Ostatnie 24 h", "Zarobek od 50 zł", "Ukryj wątpliwe"]
+r1 = st.columns([3.1, 3.1, 1.3], vertical_alignment="center")
+prof = r1[0].pills("Dział", dzialy, key="sz_dzial", label_visibility="collapsed",
+                   format_func=lambda p: (f"Wszystkie {len(v):,}" if p == "wszystkie"
+                                          else f"{C.dzial(p)} {cnt.get(p, 0):,}").replace(",", " ")) or "wszystkie"
+szybkie = r1[1].pills("Szybkie filtry", SZYBKIE, selection_mode="multi", default=["Ukryj wątpliwe"], key="sz_szybkie",
+                      label_visibility="collapsed")
+sort = r1[2].selectbox("Sortuj", ["największy zarobek", "najtańsze", "najnowsze", "najtaniej vs rynek"],
+                       key="sz_sort", label_visibility="collapsed")
+if prof != "wszystkie":
+    v = v[v.profile == prof]
+
+# ---------------- filtry działu (popover z cechami tego działu) ----------------
+if prof != "wszystkie":
+    spec = filtry.FILTRY.get(prof, [])
+    aktywne = sum(1 for col, _, _ in spec if st.session_state.get(f"sz_{prof}_{col}"))
+    aktywne += bool(st.session_state.get(f"sz_{prof}_cena_do")) + bool(st.session_state.get(f"sz_{prof}_stan"))
+    with st.popover(f"Filtry: {C.dzial(prof)}" + (f" ({aktywne})" if aktywne else ""), icon=":material/tune:"):
+        st.caption("Wartości z ofert pasujących do wyszukiwania.")
+        wybory = {}
+        cols = st.columns(3)
+        for i, (col, lab, rodzaj) in enumerate(spec):
+            w, key = cols[i % 3], f"sz_{prof}_{col}"
+            if rodzaj == "lista":
+                cn = v[col].value_counts()
+                opts = (cn.index.tolist() if col == "model_key"
+                        else sorted(v[col].dropna().unique().tolist(), key=lambda x: (str(type(x)), x)))
+                for x in st.session_state.get(key) or []:              # wybrane zostają, nawet gdy wypadły z trafień
+                    if x not in opts:
+                        opts.append(x)
+                wybory[col] = w.multiselect(lab, opts, key=key, placeholder="wszystkie",
+                                            format_func=lambda x, f=_fmt(col), cn=cn: f"{f(x)} · {cn.get(x, 0)}")
+            elif rodzaj == "od":
+                s = v[col].dropna()
+                if s.empty:
+                    continue
+                hi = int(s.quantile(.98)) if col != "f_kondycja" else 100
+                wybory[col] = w.number_input(lab, min_value=0, max_value=max(hi, 1), value=None, step=max(1, hi // 20),
+                                             key=key, placeholder="bez limitu")
+            else:
+                wybory[col] = w.toggle(lab, key=key)
+        g = st.columns(3)
+        cena_do = g[0].number_input("Cena do [zł]", min_value=0, value=None, step=50, key=f"sz_{prof}_cena_do",
+                                    placeholder="bez limitu")
+        stan = g[1].multiselect("Stan", sorted(v.stan.dropna().unique()), key=f"sz_{prof}_stan", placeholder="każdy")
+        niezn = g[2].toggle("Też nierozpoznane", key=f"sz_{prof}_niezn",
+                            help="Np. karta bez podanego VRAM w tytule. Wyłączone = tylko pewne dopasowania.")
+    v = filtry.zastosuj(v, prof, {k: x for k, x in wybory.items() if x}, niezn)
+    if cena_do:
+        v = v[v.price <= cena_do]
+    if stan:
+        v = v[v.stan.isin(stan)]
+
+if "Przesyłka OLX" in szybkie:
     v = v[v.przesylka]
-elif dost.startswith("📍"):
+if MIASTO in szybkie:
     v = v[v.lokalnie]
-if swiez != "kiedykolwiek":
-    v = v[v.wystawiono >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=24 if swiez == "24 h" else 168)]
-if stan:
-    v = v[v.stan.isin(stan)]
-if ukryj:
+if "Ostatnie 24 h" in szybkie:
+    v = v[v.wystawiono >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=24)]
+if "Zarobek od 50 zł" in szybkie:
+    v = v[v.zarobek >= 50]
+if "Ukryj wątpliwe" in szybkie:
     v = v[v.fl.map(lambda x: not (set(x) & agent_czat.WATPLIWE))
           & ~(v.vs_market_pct < agent_czat.PODEJRZANIE_TANIO).fillna(False)]
-QP.from_dict(qp_out)
+QP.from_dict({k: x for k, x in {"q": q.strip(), "dzial": prof if prof != "wszystkie" else ""}.items() if x})
 
-# ---------------- wynik ----------------
-by, asc = {"największy zarobek": ("zarobek", False), "najtańsze": ("price", True),
-           "najnowsze": ("wystawiono", False)}[sort]
+# ---------------- pasujące produkty (z cennika) ----------------
+if tokens and len(v):
+    poz = (v[v.pozycja_klucz.map(_rozpoznana).astype(bool)].groupby("pozycja_klucz")
+           .agg(n=("id", "size"), od=("price", lambda x: x[x > 1].min())).sort_values("n", ascending=False).head(4))
+    poz = poz[poz.index.map(lambda k: bool(ceny.get(k) and ceny[k][1]))]
+    if len(poz):
+        kafle = []
+        for k, r in poz.iterrows():
+            _, cena, ns = ceny[k]
+            sprz = f" · {ns:.0f} sprzedanych/60 dni" if ns else ""
+            kafle.append(f'<a href="{W.link_produktu(k)}" target="_blank" rel="noopener"><span class="n">'
+                         f'{html.escape(C.pos_name(k))}</span><span class="c">{W.zl(cena)}<small>realna cena sprzedaży'
+                         f'</small></span><span class="m">{r.n} ofert · najtaniej {W.zl(r.od)}{sprz}</span></a>')
+        st.markdown('<div class="sec" style="margin-top:6px">Pasujące produkty</div><div class="sz-prod">'
+                    + "".join(kafle) + "</div>", unsafe_allow_html=True)
+
+# ---------------- wyniki ----------------
+by, asc = {"największy zarobek": ("zarobek", False), "najtańsze": ("price", True), "najnowsze": ("wystawiono", False),
+           "najtaniej vs rynek": ("vs_market_pct", True)}[sort]
 v = v.sort_values(by, ascending=asc, na_position="last")
-klucze = v.pozycja_klucz.dropna().unique()
-top = st.columns([2, 3], vertical_alignment="center")
-top[0].markdown(f"### {len(v):,} ofert".replace(",", " "))
-if len(klucze) == 1 and not str(klucze[0]).endswith("nierozpoznane"):
-    cp = _cena_pozycji(klucze[0])
-    if cp and cp["cena"]:
-        top[1].info(f"**{cp['nazwa']}** sprzedaje się realnie za **{W.zl(cp['cena'])}** · "
-                    f"{cp['n_sprzedazy'] or 0:.0f} sprzedaży w 60 dni · {cp['n_ofert'] or 0} ofert teraz", icon="💰")
-        top[1].link_button(f"📦 Profil produktu: {cp['nazwa']}", W.link_produktu(klucze[0]), width="stretch")
-elif len(v):
-    top[1].caption("Wybierz jeden model w filtrach, żeby zobaczyć, za ile realnie się sprzedaje.")
-t = v.head(400)
-view = pd.DataFrame({"🔍": t.id.map(W.link_oferty), "foto": t.foto.map(lambda u: C.photo_url(u, "200x150")),
-                     "Oferta": t.title, "Cena": t.price,
-                     "Sprzedamy za": t.wartosc, "Zarobek": t.zarobek, "Dostawa": t.dost,
-                     "Na OLX (dni)": t.dni_olx, "OLX": t.url})
-ev = st.dataframe(view, hide_index=True, width="stretch", height=C.table_height(len(view), 16, 46), row_height=46,
-                  on_select="rerun", selection_mode="single-row", key=f"sz_tab_{prof}",
-                  column_config={"🔍": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
-                                                                   help="Nasz podgląd: analiza i porównanie z bazą"),
+opis = (f" dla „{q.strip()}”" if q.strip() else "") + (f" · {C.dzial(prof)}" if prof != "wszystkie" else "")
+st.markdown(f"### {len(v):,} ofert{opis}".replace(",", " "))
+if not len(v):
+    st.info("Nic nie pasuje. Usuń część słów albo filtrów (np. „Ukryj wątpliwe”, „Przesyłka OLX”).")
+    st.stop()
+t = v.head(500)
+view = pd.DataFrame({"podglad": t.id.map(W.link_oferty), "foto": t.foto.map(lambda u: C.photo_url(u, "200x150")),
+                     "title": t.title, "price": t.price, "wartosc": t.wartosc, "zysk": t.zarobek,
+                     "vs_market_pct": t.vs_market_pct, "city": t.city, "dost": t.dost, "dni_olx": t.dni_olx,
+                     "url": t.url}, index=t.index)
+ev = st.dataframe(C.styled(view, wyroznij=True), hide_index=True, width="stretch",
+                  height=C.table_height(len(view), 18, 46), row_height=46, on_select="rerun",
+                  selection_mode="single-row", key=f"sz_tab_{prof}",
+                  column_config={"podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
+                                                                        help="Nasz podgląd: analiza i porównanie z bazą"),
                                  "foto": st.column_config.ImageColumn("", width=60),
-                                 "Oferta": st.column_config.TextColumn(width="large"),
-                                 "Cena": st.column_config.NumberColumn(format="%.0f zł"),
-                                 "Sprzedamy za": st.column_config.NumberColumn(format="%.0f zł",
-                                                                               help=W.SLOWNICZEK["Za ile sprzedamy"]),
-                                 "Zarobek": st.column_config.NumberColumn(format="%.0f zł", help=W.SLOWNICZEK["Zarobek"]),
-                                 "Na OLX (dni)": st.column_config.NumberColumn(format="%.0f"),
-                                 "OLX": st.column_config.LinkColumn(display_text="↗", width=40)})
-if len(v) > 400:
-    st.caption(f"Pokazano 400 z {len(v)} – zawęź filtry.")
+                                 "title": st.column_config.TextColumn("Oferta", width="large"),
+                                 "price": st.column_config.NumberColumn("Cena", format="%.0f zł"),
+                                 "wartosc": st.column_config.NumberColumn("Sprzedamy za", format="%.0f zł",
+                                                                          help=W.SLOWNICZEK["Za ile sprzedamy"]),
+                                 "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł",
+                                                                       help=W.SLOWNICZEK["Zarobek"]),
+                                 "vs_market_pct": st.column_config.NumberColumn("Vs rynek", format="%+.0f%%"),
+                                 "city": st.column_config.TextColumn("Miasto"),
+                                 "dost": st.column_config.TextColumn("Dostawa"),
+                                 "dni_olx": st.column_config.NumberColumn("Dni na OLX", format="%.0f"),
+                                 "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
+if len(v) > 500:
+    st.caption(f"Pokazano 500 z {len(v)} – zawęź wyszukiwanie albo filtry.")
 rows = ev.selection.rows
 if rows:
     st.divider()

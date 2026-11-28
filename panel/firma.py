@@ -18,7 +18,7 @@ from src import magazyn as M
 from src import online
 
 C.setup()
-C.header("Firma – magazyn", "Nasz towar: co kupiliśmy, co wystawione, co sprzedane i ile zarobiliśmy")
+C.header("Nasz Ekwipunek", "Nasz towar: co kupiliśmy, co wystawione, co sprzedane i ile zarobiliśmy")
 
 # Gdzie żyje magazyn: z GitHubem (GITHUB_TOKEN + GITHUB_REPO_DANE) – plik magazyn.json w prywatnym repo, wspólny dla
 # strony online i panelu lokalnego (lokalna tabela = kopia robocza); bez GitHuba – tylko baza na tym komputerze.

@@ -102,7 +102,7 @@ except (sqlite3.Error, pd.errors.DatabaseError):
     df, day, reg = pd.DataFrame(), None, pd.DataFrame()
 if df.empty:
     with head:
-        C.header("Cennik", "jeszcze pusty")
+        C.header("Wyceny OLX", "jeszcze pusto")
     st.info("Cennik powstaje przy wycenie (najbliższa aktualizacja z OLX albo przycisk niżej).")
     df = pd.DataFrame(columns=["klucz", "profile", "nazwa", "n_ofert"])
 
@@ -197,7 +197,7 @@ with head:
     n_s = int((df.zrodlo == "sprzedaz").sum()) if len(df) else 0
     n_r = int((df.zrodlo == "reczna").sum()) if len(df) else 0
     n_o = int((df.zrodlo == "oferty").sum()) if len(df) else 0
-    C.header("Cennik – ceny sprzedaży", f"{len(df)} pozycji · 🟢 {n_s} z cen sprzedaży · 👤 {n_r} ustalonych · "
+    C.header("Wyceny OLX – ceny sprzedaży", f"{len(df)} pozycji · 🟢 {n_s} z cen sprzedaży · 👤 {n_r} ustalonych · "
                                         f"🟡 {n_o} tymczasowo z ofert · stan z {day or '—'}")
 
 if prof == "komputery":

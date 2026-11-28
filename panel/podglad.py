@@ -21,7 +21,7 @@ def _dane(i):
 
 
 d = _dane(oid) if oid else None
-st.page_link("panel/dzis.py", label="← Okazje", icon="🏠")
+st.page_link("panel/swieze.py", label="← Świeże ogłoszenia", icon=":material/local_fire_department:")
 if not d:
     st.error("Nie ma takiej oferty w naszej bazie.")
     st.stop()

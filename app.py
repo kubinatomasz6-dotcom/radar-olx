@@ -5,6 +5,7 @@ Motyw jasny / ciemny: przełącznik w menu bocznym (kolory: .streamlit/config.to
 Poprzednie wersje panelu: backup/.
 """
 import hmac
+import json
 import os
 import time
 
@@ -65,6 +66,27 @@ def _lokalnie(h: dict | None = None) -> bool:
     return not (h.get("cf-connecting-ip") or h.get("x-forwarded-for"))
 
 
+def _pamiec_js(znak: str | None) -> None:
+    """Zapamiętanie logowania w przeglądarce. znak=None: odczytaj z localStorage i doklej ?rk=… do adresu (jeśli jest),
+    "" = wyczyść, inaczej zapisz (ciasteczko + localStorage, rok). Komponent działa w ramce z dostępem do strony
+    (allow-same-origin) – zwykły <script> w st.html potrafił nie zapisać ciasteczka."""
+    import streamlit.components.v1 as components  # noqa: F401 – starsze wersje Streamlit (bez st.iframe)
+    if znak is None:
+        js = ("var w=window.parent;try{var t=w.localStorage.getItem('radar_auth');if(t){var u=new URL(w.location.href);"
+              "if(!u.searchParams.get('rk')){u.searchParams.set('rk',t);w.location.replace(u.toString());}}}catch(e){}")
+    else:
+        wiek = 31536000 if znak else 0
+        js = ("var w=window.parent,v=%s,c='radar_auth='+v+';path=/;max-age=%d;SameSite=Lax'"
+              "+(w.location.protocol==='https:'?';Secure':'');try{w.document.cookie=c}catch(e){}"
+              "try{document.cookie=c}catch(e){}try{if(v){w.localStorage.setItem('radar_auth',v)}"
+              "else{w.localStorage.removeItem('radar_auth')}}catch(e){}") % (json.dumps(znak), wiek)
+    kod = f"<script>(function(){{{js}}})();</script>"
+    if hasattr(st, "iframe"):                            # następca components.html (ramka z dostępem do strony)
+        st.iframe(kod, height=1)
+    else:
+        components.html(kod, height=0)
+
+
 def _haslo_ok() -> bool:
     """Hasło zespołu (PANEL_HASLO) – online zawsze, lokalnie tylko dla wejść z internetu (np. tunel)."""
     haslo = os.getenv("PANEL_HASLO", "").strip()
@@ -74,28 +96,41 @@ def _haslo_ok() -> bool:
     if not haslo or st.session_state.get("_zalogowany"):
         return True
     wylogowany = st.session_state.get("_wyloguj")
-    if wylogowany:                                       # po „Wyloguj”: ciasteczko kasujemy, nie wpuszczamy z niego
-        st.html("<script>document.cookie='radar_auth=;path=/;max-age=0;SameSite=Lax;Secure';</script>",
-                unsafe_allow_javascript=True)
+    if wylogowany:                                       # po „Wyloguj”: zapamiętanie kasujemy, nie wpuszczamy z niego
+        _pamiec_js("")
     try:
         h = {k.lower(): v for k, v in st.context.headers.items()}
     except Exception:                                    # noqa: BLE001
         h = {}
     if _lokalnie(h):
         return True                                      # komputer z botem, localhost
-    # zapamiętane logowanie (ciasteczko = podpis hasła, nie hasło) – lupa 🔍 otwiera nowe karty bez pytania
+    # zapamiętane logowanie (podpis hasła, nie hasło) – raz na urządzenie, lupa 🔍 otwiera nowe karty bez pytania.
+    # 1) ciasteczko radar_auth (przychodzi z połączeniem), 2) zapas: ten sam podpis z localStorage przeglądarki,
+    #    który skrypt dokleja do adresu jako ?rk=… (gdy ciasteczko nie dotarło, np. przez ramkę Streamlit Cloud).
     znak = hmac.new(haslo.encode(), b"radar-zalogowany", "sha256").hexdigest()
+    rk = st.query_params.get("rk")
+    if rk is not None:
+        st.query_params.pop("rk", None)
     try:
-        if not wylogowany and hmac.compare_digest(st.context.cookies.get("radar_auth", ""), znak):
-            st.session_state["_zalogowany"] = True
-            return True
+        cookie = st.context.cookies.get("radar_auth", "")
     except Exception:                                    # noqa: BLE001
-        pass
+        cookie = ""
+    cookie = cookie if isinstance(cookie, str) else ""
+    rk = rk if isinstance(rk, str) else ""
+    if not wylogowany and (hmac.compare_digest(cookie, znak) or (rk and hmac.compare_digest(rk, znak))):
+        st.session_state["_zalogowany"] = True
+        st.session_state["_ciastko"] = znak              # odśwież zapamiętanie (rok od ostatniej wizyty)
+        return True
+    if rk and not wylogowany:                            # stary podpis (hasło zmienione) – wyczyść, nie zapętlaj
+        _pamiec_js("")
+    elif not wylogowany:
+        _pamiec_js(None)                                 # zajrzyj do localStorage i zaloguj, jeśli jest podpis
     st.html(LOGOWANIE_CSS)
     with st.form("logowanie", border=False):
         st.html(LOGOWANIE_GLOWA)
         podane = st.text_input("Hasło zespołu", type="password", placeholder="••••••••••")
-        pamietaj = st.checkbox("Zapamiętaj na tym urządzeniu (30 dni)", value=True)
+        pamietaj = st.checkbox("Zapamiętaj na tym urządzeniu", value=True,
+                               help="Hasło wpisujesz raz – przeglądarka pamięta logowanie przez rok od ostatniej wizyty.")
         if st.form_submit_button("Wejdź  →", type="primary", width="stretch"):
             if hmac.compare_digest(podane.strip(), haslo):
                 st.session_state["_zalogowany"] = True
@@ -156,9 +191,8 @@ LOGOWANIE_CSS = """
 
 if not _haslo_ok():
     st.stop()
-if st.session_state.get("_ciastko"):                     # po zalogowaniu: zapamiętaj w przeglądarce na 30 dni
-    st.html("<script>document.cookie='radar_auth=%s;path=/;max-age=2592000;SameSite=Lax;Secure';</script>"
-            % st.session_state.pop("_ciastko"), unsafe_allow_javascript=True)
+if st.session_state.get("_ciastko"):                     # po zalogowaniu: zapamiętaj w przeglądarce (rok)
+    _pamiec_js(st.session_state.pop("_ciastko"))
 
 from panel import common as C  # noqa: E402  (po set_page_config)
 
@@ -167,19 +201,23 @@ from panel import common as C  # noqa: E402  (po set_page_config)
 # panel/obserwowane.py i tabela watchlist zostają), Architektura bez zakładki – tylko z linku /architektura.
 # 27.11 nowy układ dla zespołu: na górze 4 strony do codziennej pracy, niżej „Więcej” (wszystkie dane jak dotąd).
 PAGES = {
-    "Na co dzień": [
-        st.Page("panel/dzis.py", title="Dziś – okazje", icon=":material/bolt:", default=True),
+    "Główne": [
+        st.Page("panel/swieze.py", title="Świeże ogłoszenia", icon=":material/local_fire_department:", default=True),
+        st.Page("panel/oferty.py", title="Wszystkie oferty", icon=":material/table_rows:", url_path="oferty"),
         st.Page("panel/szukaj.py", title="Szukaj", icon=":material/search:", url_path="szukaj"),
-        st.Page("panel/firma.py", title="Firma – magazyn", icon=":material/inventory_2:", url_path="firma"),
-        st.Page("panel/agent.py", title="Zapytaj agenta", icon=":material/forum:", url_path="agent"),
-        st.Page("panel/update.py", title="Update danych", icon=":material/sync:", url_path="update"),
     ],
     "Więcej": [
-        st.Page("panel/cennik.py", title="Cennik (ceny sprzedaży)", icon=":material/sell:"),
-        st.Page("panel/statystyki.py", title="Statystyki", icon=":material/bar_chart:"),
-        st.Page("panel/nowe.py", title="Nowe na rynku (48 h)", icon=":material/fiber_new:"),
-        st.Page("panel/oferty.py", title="Wszystkie oferty", icon=":material/table_rows:"),
-        st.Page("panel/administracja.py", title="Administracja", icon=":material/settings:"),
+        st.Page("panel/firma.py", title="Nasz Ekwipunek", icon=":material/inventory_2:", url_path="ekwipunek"),
+        st.Page("panel/statystyki.py", title="Statystyki", icon=":material/bar_chart:", url_path="statystyki"),
+        st.Page("panel/cennik.py", title="Wyceny OLX", icon=":material/sell:", url_path="wyceny"),
+        st.Page("panel/administracja.py", title="Strefa dodatkowa (testowa)", icon=":material/science:",
+                url_path="strefa"),
+        # bez pozycji w menu – dostępne z linków (Strefa dodatkowa, kafelek świeżości danych, lupa 🔍)
+        st.Page("panel/dzis.py", title="Dziś – okazje", icon=":material/bolt:", url_path="dzis", visibility="hidden"),
+        st.Page("panel/nowe.py", title="Nowe na rynku (48 h)", icon=":material/fiber_new:", url_path="nowe",
+                visibility="hidden"),
+        st.Page("panel/agent.py", title="Zapytaj agenta", icon=":material/forum:", url_path="agent", visibility="hidden"),
+        st.Page("panel/update.py", title="Update danych", icon=":material/sync:", url_path="update", visibility="hidden"),
         st.Page("panel/architektura.py", title="Architektura", icon="🗺️", url_path="architektura",
                 visibility="hidden"),
         st.Page("panel/podglad.py", title="Podgląd oferty", icon="🔍", url_path="oferta", visibility="hidden"),

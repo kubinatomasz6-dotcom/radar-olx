@@ -116,8 +116,8 @@ def dark() -> bool:
 def colors() -> dict:
     """Kolory dla tabel (pandas Styler nie zna zmiennych CSS) – te same co w config.toml."""
     if dark():
-        return {"good": "#3DDC84", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF"}
-    return {"good": "#0E7A3E", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8"}
+        return {"good": "#34D399", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF", "muted": "#98A2B3"}
+    return {"good": "#047857", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8", "muted": "#5B6472"}
 
 
 # ---------------- MOTYW (jeden dla całej strony, projekt Claude Design „Radar OLX – nowe menu”, 28.11) ----------------
@@ -403,7 +403,8 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
         sb.html(_theme_script(mode, pages), unsafe_allow_javascript=True)
 
 
-UKRYTE = {"Architektura", "Podgląd oferty", "Profil produktu"}
+UKRYTE = {"Architektura", "Podgląd oferty", "Profil produktu", "Dziś – okazje", "Nowe na rynku (48 h)",
+          "Zapytaj agenta", "Update danych"}
 
 
 # ---------------- nagłówek i wybór działu ----------------
@@ -915,11 +916,20 @@ _NUM = lambda v: "—" if pd.isna(v) else f"{v:,.0f}".replace(",", " ")
 _TXT = lambda v: "—" if v is None or (isinstance(v, float) and pd.isna(v)) or v == "None" else str(v)
 
 
-def styled(frame: pd.DataFrame):
+TOP_ZYSK, TOP_ZWROT = 150, 0.25          # wiersz „TOP” (🔥 Świeże): zarobek ≥ 150 zł albo zwrot ≥ 25% (i ≥ 40 zł)
+
+
+def styled(frame: pd.DataFrame, wyroznij: bool = False):
     """Kolory i formaty liczb w tabeli (zysk na zielono, tanio vs wartość, niska pewność). Duże tabele bez stylu
-    (Styler jest wolny) – wtedy formaty z column_config."""
-    if frame.size > 40000:
+    (Styler jest wolny) – wtedy formaty z column_config. wyroznij=True: wiersze TOP z delikatnym bursztynowym tłem."""
+    if frame.size > (90000 if wyroznij else 40000):
         return frame
+    top = None
+    if wyroznij and "zysk" in frame and "price" in frame:
+        z, p = frame.zysk.astype(float), frame.price.astype(float)
+        top = ((z >= TOP_ZYSK) | ((z >= 40) & (z / p.where(p > 0) >= TOP_ZWROT))).fillna(False)
+        if "vs_market_pct" in frame:                 # ≥ 65% poniżej rynku = zwykle oszustwo albo część, nie TOP
+            top &= ~(frame.vs_market_pct.astype(float) <= -65).fillna(False)
     c = colors()
     frame = frame.copy()
     for col in frame.columns:                        # puste pola tekstowe: „—” zamiast szarego „None”
@@ -936,10 +946,15 @@ def styled(frame: pd.DataFrame):
         elif frame[col].dtype == object and col != "url":
             fmt[col] = _TXT
     s = frame.style.format(fmt)
+    if top is not None and top.any():
+        tlo = "background-color:rgba(245,158,11,.10)" if dark() else "background-color:rgba(245,158,11,.09)"
+        s = s.apply(lambda row: [tlo if top.get(row.name, False) else "" for _ in row], axis=1)
     for col in ("zysk", "ai_zysk"):
         if col in frame:
-            s = s.map(lambda v: (f"color:{c['good']};font-weight:600" if v > 0 else f"color:{c['bad']}")
+            s = s.map(lambda v: (f"color:{c['good']};font-weight:600" if v > 0 else f"color:{c['muted']}")
                       if pd.notna(v) and v else "", subset=[col])
+    if top is not None and top.any() and "zysk" in frame:
+        s = s.apply(lambda col: ["font-weight:800" if top.get(i, False) else "" for i in col.index], subset=["zysk"])
     if "vs_market_pct" in frame:
         s = s.map(lambda v: f"color:{c['good']}" if pd.notna(v) and v <= -25 else "", subset=["vs_market_pct"])
     if "zmiana" in frame:

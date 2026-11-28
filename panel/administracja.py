@@ -20,8 +20,13 @@ from src import db as dbmod
 from src import admin, discord_info, llm, powiadomienia
 
 C.setup()
-C.header("Administracja", "Zdrowie systemu, koszty AI, Discord, jakość danych i poprawki klasyfikacji – dla osoby, "
-                          "która opiekuje się botem")
+C.header("Strefa dodatkowa (testowa)", "Narzędzia poza codzienną pracą: agent, update danych, stare widoki, "
+         "zdrowie systemu, koszty AI, jakość danych")
+_l = st.columns(4)
+_l[0].page_link("panel/agent.py", label="Zapytaj agenta", icon=":material/forum:")
+_l[1].page_link("panel/update.py", label="Update danych", icon=":material/sync:")
+_l[2].page_link("panel/dzis.py", label="Dziś – okazje (stary widok)", icon=":material/bolt:")
+_l[3].page_link("panel/nowe.py", label="Nowe na rynku 48 h (stary widok)", icon=":material/fiber_new:")
 
 LOCAL = os.access(C.DB, os.W_OK) and os.access(C.DB.parent, os.W_OK)    # wersja www: baza tylko do odczytu
 RO_HELP = "Tylko w panelu na komputerze z bazą (ta wersja jest tylko do odczytu)."
