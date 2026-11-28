@@ -506,7 +506,7 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
 
 
 UKRYTE = {"Architektura", "Podgląd oferty", "Profil produktu", "Dziś – okazje", "Nowe na rynku (48 h)",
-          "Zapytaj agenta", "Update danych"}
+          "Zapytaj agenta"}
 
 
 # ---------------- nagłówek i wybór działu ----------------

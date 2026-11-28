@@ -254,6 +254,7 @@ PAGES = {
         st.Page("panel/swieze.py", title="Świeże ogłoszenia", icon=":material/local_fire_department:", default=True),
         st.Page("panel/oferty.py", title="Wszystkie oferty", icon=":material/table_rows:", url_path="oferty"),
         st.Page("panel/szukaj.py", title="Szukaj", icon=":material/search:", url_path="szukaj"),
+        st.Page("panel/update.py", title="Update danych", icon=":material/sync:", url_path="update"),
     ],
     "Więcej": [
         st.Page("panel/firma.py", title="Nasz Ekwipunek", icon=":material/inventory_2:", url_path="ekwipunek"),
@@ -263,7 +264,6 @@ PAGES = {
                 url_path="strefa"),
         # bez pozycji w menu – dostępne z linków (Strefa dodatkowa, kafelek świeżości danych, lupa 🔍)
         st.Page("panel/agent.py", title="Zapytaj agenta", icon=":material/forum:", url_path="agent", visibility="hidden"),
-        st.Page("panel/update.py", title="Update danych", icon=":material/sync:", url_path="update", visibility="hidden"),
         st.Page("panel/architektura.py", title="Architektura", icon="🗺️", url_path="architektura",
                 visibility="hidden"),
         st.Page("panel/podglad.py", title="Podgląd oferty", icon="🔍", url_path="oferta", visibility="hidden"),
