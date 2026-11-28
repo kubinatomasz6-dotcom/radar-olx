@@ -13,13 +13,12 @@ import threading
 import time
 from html import escape as esc
 from pathlib import Path
-from urllib.parse import unquote
 
 import numpy as np
 import pandas as pd
 import streamlit as st
 
-from src import aktualnosc, lokalizacja
+from src import lokalizacja
 from src import db as dbmod
 from src import llm
 from src.score import load_config
@@ -61,7 +60,6 @@ FLAG_LABELS = {
     "podejrzana_recznie": "podejrzana (oznaczona ręcznie)",
     **{k: v for k, v in AI_STATUS.items()},
 }
-WATCH_STATUSES = ["obserwuję", "napisałem", "czekam na odpowiedź", "umówione", "kupione", "odpuszczone"]
 COND_SHORT = {"Nowe": "nowy", "Używane": "używany", "Uszkodzone": "uszkodzony"}
 ROW_H = 30                                   # wysokość wiersza w tabelach (gęsto, ale czytelnie)
 
@@ -424,10 +422,6 @@ def _on_theme() -> None:
         st.session_state["_motyw_zmien"] = THEMES[v]
 
 
-def _on_name() -> None:
-    st.session_state["_ja_cookie"] = (st.session_state.get("ja") or "").strip()
-
-
 @st.cache_data(ttl=60)
 def ai_spent_today() -> float | None:
     from src import sprawdzanie
@@ -694,28 +688,6 @@ def load_ranking(profile: str | None) -> pd.DataFrame:
     return rk if profile is None or rk.empty else rk[rk.prof == profile]
 
 
-def _patch_watch(offer_id: int, status, note, kto, price) -> None:
-    """Zmiana obserwowania widoczna od razu (podmiana kopii ramki); pełne odświeżenie i tak idzie w tle."""
-    s = _store()
-    if s.df is None:
-        return
-    df = s.df.copy()
-    m = df.id == offer_id
-    if not m.any():
-        return
-    if status is None:
-        df.loc[m, ["obs_status", "obs_note", "obs_kto"]] = None
-        df.loc[m, "obs"] = ""
-    else:
-        df.loc[m, ["obs_status", "obs_note", "obs_kto"]] = [status, note or None, kto or None]
-        if df.loc[m, "price_when_added"].isna().all():
-            df.loc[m, "price_when_added"] = price
-            df.loc[m, "obs_added"] = dbmod.now_iso()
-        df.loc[m, "obs"] = "⭐"
-    df.loc[m, "znaki"] = df.loc[m, "obs"] + df.loc[m, "nowosc"]
-    s.df = df
-
-
 def _patch_kosztorys(wyniki: dict) -> None:
     """Wynik kosztorysu widoczny od razu w tabelach (podmiana kopii ramki); pełne odświeżenie idzie w tle."""
     s = _store()
@@ -834,14 +806,6 @@ def _build_ranking() -> pd.DataFrame:
     return pd.DataFrame(rows, columns=None if rows else ["id", "prof", "zysk", "ai"])
 
 
-def load_skipped() -> dict:
-    try:
-        with connect() as c:
-            return dict(c.execute("SELECT offer_id, price FROM skipped"))
-    except sqlite3.Error:
-        return {}
-
-
 def save_skip(offer_id: int, price) -> bool:
     try:
         c = dbmod.connect(DB)
@@ -852,40 +816,6 @@ def save_skip(offer_id: int, price) -> bool:
         return True
     except sqlite3.Error:
         return False
-
-
-def save_watch(offer_id: int, status: str | None, note: str = "", price=None, kto: str = "") -> bool:
-    """status None = usuń z obserwowanych. False, gdy baza jest tylko do odczytu (wersja www)."""
-    try:
-        c = dbmod.connect(DB)
-        with c:
-            if status is None:
-                c.execute("DELETE FROM watchlist WHERE offer_id = ?", (offer_id,))
-            else:
-                c.execute("""INSERT INTO watchlist (offer_id, added_at, status, note, kto, price_when_added)
-                             VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT(offer_id) DO UPDATE SET
-                             status = excluded.status, note = excluded.note, kto = excluded.kto""",
-                          (offer_id, dbmod.now_iso(), status, note, kto or None, price))
-        c.close()
-        invalidate()
-        _patch_watch(offer_id, status, note, kto, price)
-        return True
-    except sqlite3.Error:
-        return False
-
-
-def to_excel(frame: pd.DataFrame, names: dict, sheet: str = "Oferty") -> bytes:
-    import io
-    buf = io.BytesIO()
-    out = frame.rename(columns=names)
-    with pd.ExcelWriter(buf, engine="openpyxl") as xw:
-        out.to_excel(xw, index=False, sheet_name=sheet)
-        ws = xw.sheets[sheet]
-        ws.freeze_panes = "A2"
-        ws.auto_filter.ref = ws.dimensions
-        for i, col in enumerate(out.columns, start=1):
-            ws.column_dimensions[ws.cell(1, i).column_letter].width = 60 if col == "Tytuł" else 30 if col == "Link" else 15
-    return buf.getvalue()
 
 
 def selected(frame: pd.DataFrame, event, key: str):
@@ -900,66 +830,6 @@ def selected(frame: pd.DataFrame, event, key: str):
         cur = ids[-1] if ids else None
     st.session_state[key], st.session_state[key + "_cur"] = ids, cur
     return sel, (sel[sel.id == cur].iloc[0] if cur is not None else None)
-
-
-@st.cache_data(ttl=300, show_spinner=False)
-def kosztorys_cost_est() -> float:
-    """Koszt kosztorysu na komputer: średnia z dotychczasowych (od 5 sztuk), wcześniej szacunek z llm.py."""
-    try:
-        with connect() as c:
-            r = c.execute("SELECT AVG(koszt_usd), COUNT(*) FROM ai_kosztorys").fetchone()
-        return float(r[0]) if r and r[1] >= 5 and r[0] else llm.KOSZTORYS_EST_USD
-    except sqlite3.Error:
-        return llm.KOSZTORYS_EST_USD
-
-
-def run_kosztorys(ids: list[int]) -> None:
-    """Kosztorys AI (płatne zapytania) – tylko po sprawdzeniu, że baza przyjmie wynik (wersja www jest tylko do odczytu)."""
-    try:
-        conn = dbmod.connect(DB)
-        conn.execute("BEGIN IMMEDIATE")
-        conn.rollback()
-    except sqlite3.Error:
-        st.warning("Ta wersja panelu jest tylko do odczytu.")
-        return
-    try:
-        with st.spinner(f"Agent AI liczy kosztorys {len(ids)} komp. (paczki po {llm.KOSZTORYS_BATCH}, "
-                        f"zwykle 30–90 s)…"):
-            res = llm.kosztorys(conn, ids)
-    except RuntimeError as e:
-        st.error(str(e))
-        return
-    except sqlite3.Error as e:
-        st.error(f"Kosztorys policzony, ale nie udało się go zapisać ({e.__class__.__name__}).")
-        return
-    finally:
-        conn.close()
-    invalidate()
-    _patch_kosztorys(res["wyniki"])
-    msg = f"🧮 Kosztorys: {len(res['wyniki'])} z {len(ids)} komp. · {res['koszt_usd']:.4f} $"
-    if res["bledy"]:
-        msg += f" · problemy: {len(res['bledy'])} ({res['bledy'][0][:120]})"
-    st.session_state["_kz_msg"] = msg
-    st.rerun()
-
-
-def kosztorys_button(sel: pd.DataFrame, key: str) -> None:
-    """🧮 Kosztorys AI dla zaznaczonych komputerów (z tytułu i opisu, bez zdjęć). Inne działy są pomijane."""
-    msg = st.session_state.pop("_kz_msg", None)
-    if msg:
-        st.toast(msg)
-    ids = [int(i) for i in sel[sel.profile == "komputery"].id]
-    ok, why = llm.available()
-    est = kosztorys_cost_est()
-    over = len(ids) > llm.KOSZTORYS_MAX
-    tip = (f"Zaznacz komputery w tabeli (pola wyboru z lewej). Agent AI wycenia części z tytułu i opisu, bez zdjęć – "
-           f"ok. {est:.4f} $ za komputer, najwyżej {llm.KOSZTORYS_MAX} naraz. Wynik: kolumny Wartość AI i Zysk AI oraz "
-           f"karta oferty." + ("" if ok else f" {why}"))
-    label = (f"🧮 Kosztorys AI ({len(ids)}) · ~{len(ids) * est:.3f} $" if ids else "🧮 Kosztorys AI (zaznacz)")
-    if st.button(label, key=key, disabled=not ids or not ok or over, width="stretch", help=tip):
-        run_kosztorys(ids)
-    if over:
-        st.caption(f"Najwyżej {llm.KOSZTORYS_MAX} naraz – odznacz część.")
 
 
 def _kz_section(r) -> None:
@@ -979,31 +849,7 @@ def _kz_section(r) -> None:
         pew = {"wysoka": "wysoka", "srednia": "średnia", "niska": "niska"}.get(d.get("pewnosc"), "—")
         html += (f'<div class="meta">pewność {pew} · {esc(last["created_at"][:16].replace("T", " "))} UTC · '
                  f'{esc(last["model"] or "")} · {(last["cost_usd"] or 0):.4f} $</div>')
-    else:
-        html += ('<div class="note m">Jeszcze nie liczony. Zaznacz komputery w tabeli i kliknij „🧮 Kosztorys AI” '
-                 'albo policz tylko ten.</div>')
     st.html(html)
-    ok, why = llm.available()
-    if st.button("🔁 Przelicz kosztorys" if last else "🧮 Kosztorys AI tej oferty", key=f"kz_{int(r.id)}",
-                 disabled=not ok, width="stretch", help=f"~{kosztorys_cost_est():.4f} $" + ("" if ok else f" · {why}")):
-        run_kosztorys([int(r.id)])
-
-
-def check_button(ids, source: str, key: str) -> None:
-    """🔄 Sprawdź aktualność: kolejka dla skryptu na karcie OLX (sprawdza, czy ogłoszenia są i w jakiej cenie)."""
-    ids = [int(i) for i in ids][:300]
-    on = aktualnosc.wlaczone()
-    if st.button(f"🔄 Sprawdź aktualność ({len(ids)})", key=key, disabled=not (ids and on), width="stretch",
-                 help="Skrypt na karcie OLX sprawdzi, czy te ogłoszenia jeszcze są i w jakiej cenie (~2 s każde)."
-                 if on else "Wyłączone: OLX odmawia sprawdzania pojedynczych ogłoszeń (403). Zniknięte ogłoszenia "
-                            "wykrywa pełny skan co 12 h (config.yaml → aktualnosc.sprawdzanie_pojedynczych)."):
-        try:
-            c = dbmod.connect(DB)
-            n = aktualnosc.enqueue(c, ids, source)
-            c.close()
-            st.toast(f"Dodano {n} ogłoszeń do sprawdzenia.")
-        except sqlite3.Error:
-            st.warning("Ta wersja panelu jest tylko do odczytu.")
 
 
 # ---------------- tabele ----------------
@@ -1054,13 +900,6 @@ COLS = {
     "km": st.column_config.NumberColumn("km", format="%d km"),
     "sprzedawca": "Sprzedawca", "flagi": "Flagi", "na_olx": "Data na OLX",
 }
-EXCEL_NAMES = {"dzial": "Dział", "dzial_short": "Dział", "title": "Tytuł", "url": "Link", "price": "Cena [zł]",
-               "zysk": "Zarobek [zł]", "wartosc": "Sprzedamy za [zł]", "vs_market_pct": "Vs rynek [%]",
-               "market_median": "Wartość rynkowa [zł]", "total_cost": "Koszt z dostawą [zł]",
-               "target_price": "Cena docelowa [zł]", "fair_conf": "Pewność", "status_ai": "Agent AI", "ocena": "Ocena",
-               "model": "Model", "model_key": "Model / grupa", "city": "Miasto", "dost": "Dostawa", "stan": "Stan",
-               "na_olx": "Data na OLX", "dni_olx": "Dni na OLX", "obnizki": "Obniżki", "schodzi": "Schodzi [dni]",
-               "pln_per_tb": "zł/TB", "flagi": "Flagi", "ai_wartosc": "Wartość AI [zł]", "ai_zysk": "Zysk AI [zł]"}
 _FMT = {"price": zl, "wartosc": zl, "market_median": zl, "total_cost": zl, "target_price": zl, "ai_wartosc": zl,
         "zysk": zl_signed, "ai_zysk": zl_signed, "zmiana": zl_signed, "vs_market_pct": pct, "dni_olx": days,
         "schodzi": days,
@@ -1397,27 +1236,6 @@ def _ai_section(r) -> None:
                 conn.close()
     if not ok:
         st.caption(msg)
-
-
-def _watch_form(r) -> None:
-    watched = isinstance(r.obs_status, str)
-    with st.form(f"obs_{int(r.id)}", border=True):
-        st.html('<div class="sec">⭐ Prowadzenie</div><div class="meta">Alert na Discordzie, gdy stanieje albo '
-                'zniknie.</div>')
-        cur = r.obs_status if watched else "obserwuję"
-        a, b = st.columns([1.3, 1])
-        stt = a.selectbox("Etap", WATCH_STATUSES, index=WATCH_STATUSES.index(cur) if cur in WATCH_STATUSES else 0)
-        kto = b.text_input("Kto prowadzi", r.obs_kto if isinstance(r.obs_kto, str) else st.session_state.get("ja", ""),
-                           placeholder="imię")
-        note = st.text_input("Notatka", r.obs_note if isinstance(r.obs_note, str) else "",
-                             placeholder="np. pytałem o SMART, odbiór w sobotę")
-        f1, f2 = st.columns(2)
-        save = f1.form_submit_button("Zapisz" if watched else "⭐ Obserwuj", type="primary", width="stretch")
-        drop = f2.form_submit_button("Usuń z obserwowanych", disabled=not watched, width="stretch")
-    if save or drop:
-        if save_watch(int(r.id), None if drop else stt, note, float(r.price) if pd.notna(r.price) else None, kto):
-            st.rerun()
-        st.warning("Ta wersja panelu jest tylko do odczytu.")
 
 
 def _similar(r, df: pd.DataFrame) -> None:

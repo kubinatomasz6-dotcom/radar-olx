@@ -5,5 +5,4 @@ Design „Radar OLX – nowe menu”, prompt v2). Silnik: panel/oferty.py w tryb
 from pathlib import Path
 
 SWIEZE = True
-NOWE_H = 48
 exec(compile((Path(__file__).parent / "oferty.py").read_text(encoding="utf-8"), "panel/oferty.py", "exec"))

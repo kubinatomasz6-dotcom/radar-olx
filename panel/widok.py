@@ -25,24 +25,6 @@ def zl(v) -> str:
     return "—" if v is None or (isinstance(v, float) and pd.isna(v)) else f"{v:,.0f} zł".replace(",", " ")
 
 
-def swiezosc(dane_z: dict) -> float | None:
-    """Pasek u góry: z kiedy są dane. Zwraca wiek najstarszego działu w godzinach."""
-    ts = [pd.Timestamp(t) for p, t in dane_z.items() if p in C.PROFILE_UI and t]
-    if not ts:
-        st.error("Brak danych – otwórz kartę olx.pl ze skryptem Tampermonkey.", icon="❌")
-        return None
-    h = (pd.Timestamp.now(tz="UTC") - min(ts)).total_seconds() / 3600
-    kiedy = "mniej niż godzinę" if h < 1 else f"{h:.0f} h" if h < 48 else f"{h / 24:.0f} dni"
-    if h <= 2:
-        st.success(f"Dane aktualne – sprzed {kiedy}.", icon="✅")
-    elif h <= 12:
-        st.warning(f"Dane sprzed {kiedy}. Część okazji mogła już zniknąć – przed zakupem kliknij w ogłoszenie.", icon="⏳")
-    else:
-        st.error(f"Dane sprzed **{kiedy}** – to za stare na okazje. Otwórz kartę olx.pl ze skryptem Tampermonkey "
-                 "(bot sam pobierze nowe ogłoszenia).", icon="❌")
-    return h
-
-
 def karta(o: dict, foto: str | None, key: str, negocjuj: bool = False, opis: str | None = None) -> None:
     """Jedna oferta jako karta. o: rekord z src/okazje.lista."""
     with st.container(border=True):
@@ -284,17 +266,3 @@ def tabela_ofert(oferty: list, z_zarobkiem: bool = False) -> None:
                                 "dost": "Dostawa", "link": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
 
 
-def jak_to_dziala() -> None:
-    with st.expander("❓ Pierwszy raz? Jak to działa (30 sekund)"):
-        st.markdown("""
-1. **Bot co godzinę przegląda OLX** (karty, procesory, RAM, dyski, komputery) i sprawdza, po ile takie rzeczy
-   **naprawdę się sprzedają** – nie po ile są wystawione.
-2. **🟢 Kup teraz** – oferty tańsze niż realna cena sprzedaży. *Zarobek* to ile zostanie po odsprzedaży, po
-   rabacie i prowizji. Zawsze kliknij „Otwórz na OLX” i przeczytaj opis przed zakupem.
-3. **🤝 Do negocjacji** – za drogie teraz, ale opłacalne po zbiciu ceny. Gotowa wiadomość do sprzedawcy jest pod
-   przyciskiem ✉️.
-4. Szukasz czegoś konkretnego (np. „RTX 3060 do 1000 zł”)? → **🔎 Szukaj**. Kupiłeś coś? → wpisz w **💼 Firma**.
-""")
-        st.markdown("**Słowniczek**")
-        for k, v in SLOWNICZEK.items():
-            st.markdown(f"- **{k}** – {v}")

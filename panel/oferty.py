@@ -1,5 +1,10 @@
-"""🔎 Wszystkie oferty – wyszukiwarka po całej bazie: gotowe zestawy, proste filtry, Excel, karta oferty.
-Widok „Grupami” (domyślny w dziale) = ten sam układ co 💰 Cennik: grupa -> zwijane sekcje -> oferty; „Lista” = jedna tabela."""
+"""Oferty: 🔥 Świeże ogłoszenia (panel/swieze.py, SWIEZE=True – okno 6 h–7 dni) i Wszystkie oferty (cała baza).
+
+Filtry zawsze widoczne (szukaj, odbiór, sortowanie, cena od–do, tylko z zarobkiem); stałe: aktywne bez wątpliwych.
+Kolejność: Warszawa / Przesyłka OLX zawsze na górze, potem wybrane sortowanie; duplikaty scalone (C.bez_duplikatow).
+Widok „Grupami” (w dziale): grupa -> zwijane serie -> modele -> oferty; „Lista”: jedna tabela. Telefon: lista ofert.
+Klik w wiersz (komputer) = karta oferty pod tabelą; lupa 🔍 = nasz podgląd w nowej karcie.
+"""
 import re
 
 import pandas as pd
@@ -7,83 +12,84 @@ import streamlit as st
 
 from panel import common as C
 from panel import widok as W
-from src import jakosc, katalog
+from src import katalog
 
 C.setup()
-NOWE_H = globals().get("NOWE_H")            # okno „wystawione w ostatnich NOWE_H godz.” (ustawia panel/swieze.py)
-SWIEZE = globals().get("SWIEZE")            # 🔥 Świeże ogłoszenia (panel/swieze.py): okno czasu do wyboru, sort po zarobku
-KP = "sw_" if SWIEZE else "nw_" if NOWE_H else "of_"     # osobne klucze widżetów dla każdej strony
-head = st.container()
+SWIEZE = bool(globals().get("SWIEZE"))
+KP = "sw_" if SWIEZE else "of_"                 # osobne klucze widżetów dla obu stron
+MOB = C.telefon()
+MAX_ROWS = 5000                                 # tyle wierszy maks. do przeglądarki (więcej = wolno przy każdym filtrze)
 OKNA = {"6 h": 6, "24 h": 24, "48 h": 48, "7 dni": 168}
+# oszustwa, uszkodzone, podróbki, koparki, kilka sztuk, handlarze… – ukryte zawsze (jak dawny zestaw „bez wątpliwych”)
+WATPLIWE = {"uszkodzony", "uszkodzony_opis", "podejrzana", "podrobka", "podrobka_wg_zdjec", "zuzyty", "kilka_sztuk",
+            "slaba_karta", "stary_tani", "karta_koparkowa", "karta_laptopowa", "handlarz"}
+
+
+def ile_ofert(n: int) -> str:
+    if n == 1:
+        return "1 oferta"
+    return f"{n} oferty" if n % 10 in (2, 3, 4) and n % 100 not in (12, 13, 14) else f"{n} ofert"
+
+
+@st.cache_data(ttl=120, max_entries=1, show_spinner=False)
+def ceny_cennika() -> dict:
+    """Cena sprzedaży pozycji z Wycen (ostatni dzień)."""
+    with C.connect() as c:
+        try:
+            return dict(c.execute("SELECT klucz, cena FROM cennik_dzienny WHERE dzien = "
+                                  "(SELECT MAX(dzien) FROM cennik_dzienny) AND cena IS NOT NULL"))
+        except Exception:      # noqa: BLE001
+            return {}
+
+
+def model_of(k: str) -> str:
+    """Model do grupowania: pozycja cennika; komputery bez wariantu RAM."""
+    p = k.split("|")
+    return f"komputery|model|{p[2]}" if p[0] == "komputery" and len(p) > 3 and p[1] == "pelna" else k
+
+
+# ---------------- zakres: okno czasu (Świeże) i dział ----------------
+head = st.container()
+okno = None
 if SWIEZE:
     okno = st.segmented_control("Wystawione", list(OKNA), default="48 h", key=KP + "okno",
                                 label_visibility="collapsed") or "48 h"
-    NOWE_H = OKNA[okno]
 df = C.load_offers()
 act = df[df.active == 1]
-if NOWE_H:
-    act = act.assign(wystawiono_ts=pd.to_datetime(act.created_at, errors="coerce", utc=True, format="ISO8601"))
-    act = act[act.wystawiono_ts >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=NOWE_H)]
+if SWIEZE:
+    ts = pd.to_datetime(act.created_at, errors="coerce", utc=True, format="ISO8601")
+    act = act.assign(wystawiono_ts=ts)[ts >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=OKNA[okno])]
     act = act.assign(wystawiono=act.wystawiono_ts.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"))
 prof = C.profile_bar({"wszystkie": len(act), **act.profile.value_counts().to_dict()})
 pool = act[act.profile == prof] if prof else act
 
-ZESTAWY = {
-    "Wszystkie aktywne (bez wątpliwych)": "domyslny",
-    "Możliwie opłacalne (jak ranking)": "ranking",
-    "🛠️ Uszkodzone / do serwisu": "serwis",
-    "🔴 Handlarze i gotowce (komputery)": "handlarz",
-    "Bez filtrowania flag": "wszystko",
-}
-
-SORT = {**({"Sortuj: najświeższe": (["wystawiono_ts"], [False])} if NOWE_H and not SWIEZE else {}),
-        "Sortuj: największy zysk": (["zysk"], [False]),
-        **({"najświeższe": (["wystawiono_ts"], [False])} if SWIEZE else {}), "najtaniej vs wartość": (["vs_market_pct"], [True]),
-        "najnowsze na OLX": (["na_olx_ts"], [False]), "najtańsze": (["price"], [True]),
-        "najtańsze za TB (dyski)": (["pln_per_tb"], [True])}
-MOB = C.telefon()
-if MOB:                                     # telefon (28.11): filtry zawsze widoczne, po dwa w rzędzie – bez menu „Filtry”
+# ---------------- filtry (zawsze widoczne; telefon: po dwa w rzędzie) ----------------
+SORT = {"Największy zarobek": (["zysk"], [False]),
+        "Najnowsze": (["wystawiono_ts" if SWIEZE else "na_olx_ts"], [False]),
+        "Najtaniej vs rynek": (["vs_market_pct"], [True]),
+        "Najtańsze": (["price"], [True]),
+        **({"Zł za TB": (["pln_per_tb"], [True])} if prof == "dyski" else {})}
+DOSTAWA = ["Każda dostawa", "Przesyłka lub " + C.pref_city(), "Przesyłka OLX", C.pref_city()]
+if MOB:
     with st.container(key="flt_m"):
-        _szuk = st.container()
-        _c1 = st.columns(2)
-        _c2 = st.columns(2)
-        _dol = st.container()
-    f = [_szuk, _c1[0], _c1[1], _c2[0], _c2[1], _dol, None]
+        f = [st.container(), *st.columns(2), *st.columns(2), st.container()]
     st.html("<style>.st-key-flt_m [data-testid='stHorizontalBlock']{flex-wrap:nowrap !important;gap:8px !important}"
             ".st-key-flt_m [data-testid='stColumn']{min-width:0 !important;width:auto !important;flex:1 1 0 !important}"
             ".st-key-flt_m [data-testid='stVerticalBlock']{gap:.5rem !important}</style>")
 else:
-    f = [*st.columns([2.6, 1.4, 1.5, 0.9, 0.9, 1.2], vertical_alignment="center"), None]
-# 28.11: bez „Zestaw / Ocena ceny / Sprzedawca” (na prośbę) – stałe: aktywne bez wątpliwych, wszystkie
-zestaw, oceny, kto = "domyslny", [], "wszyscy"
-szukaj = f[0].text_input("Szukaj", placeholder="🔍 Szukaj: tytuł, model, miasto", label_visibility="collapsed")
-dostawa = f[1].selectbox("Odbiór", ["Odbiór: wszystkie", "📦 lub 📍", "📦 Przesyłka OLX", f"📍 {C.pref_city()}"],
-                         label_visibility="collapsed")
-sort = f[2].selectbox("Sortuj", list(SORT), label_visibility="collapsed")
-cena_od = f[3].number_input("Cena od", 0, 100000, value=None, step=50, placeholder="cena od", label_visibility="collapsed")
-cena_do = f[4].number_input("Cena do", 0, 100000, value=None, step=50, placeholder="cena do", label_visibility="collapsed")
-if SWIEZE:
-    nowe = False
-    tylko_zysk = f[5].toggle("Tylko z zarobkiem", key=KP + "zysk", help="Ukryj ogłoszenia bez wyceny i bez zarobku")
-else:
-    tylko_zysk = False
-    nowe = f[5].checkbox("🆕 nowe", help="Tylko z ostatniej aktualizacji", key=KP + "nowe")
+    f = st.columns([2.6, 1.5, 1.5, 0.9, 0.9, 1.3], vertical_alignment="center")
+szukaj = f[0].text_input("Szukaj", placeholder="🔍 Szukaj: tytuł, model, miasto", label_visibility="collapsed",
+                         key=KP + "q")
+dostawa = f[1].selectbox("Dostawa", DOSTAWA, label_visibility="collapsed", key=KP + "dost")
+sort = f[2].selectbox("Sortuj", list(SORT), label_visibility="collapsed", key=KP + "sort")
+cena_od = f[3].number_input("Cena od", 0, 100000, value=None, step=50, placeholder="cena od",
+                            label_visibility="collapsed", key=KP + "od")
+cena_do = f[4].number_input("Cena do", 0, 100000, value=None, step=50, placeholder="cena do",
+                            label_visibility="collapsed", key=KP + "do")
+tylko_zysk = f[5].toggle("Tylko z zarobkiem", key=KP + "zysk", help="Ukryj ogłoszenia bez wyceny i bez zarobku")
 
-ODRZUCAJ = {"uszkodzony", "uszkodzony_opis", "podejrzana", "podrobka", "podrobka_wg_zdjec", "zuzyty", "kilka_sztuk",
-            "slaba_karta", "stary_tani", "karta_koparkowa", "karta_laptopowa", "handlarz"}
-fl = pool.fl.map(set)
-m = pd.Series(True, index=pool.index)
-if zestaw == "domyslny":
-    m &= fl.map(lambda x: not (x & ODRZUCAJ))
-    if SWIEZE:                                       # „RTX 4090 za 70 zł”: oszustwo/część – nie na górę listy
-        m &= ~(pool.vs_market_pct <= -65).fillna(False)
-elif zestaw == "ranking":
-    rk = C.load_ranking(prof)
-    m &= pool.id.isin(set(rk.id) if len(rk) else set())
-elif zestaw == "serwis":
-    m &= fl.map(lambda x: bool(x & {"uszkodzony", "uszkodzony_opis"}))
-elif zestaw == "handlarz":
-    m &= fl.map(lambda x: "handlarz" in x)
+m = pool.fl.map(lambda x: not (set(x) & WATPLIWE))
+m &= ~(pool.vs_market_pct <= -65).fillna(False)            # „RTX 4090 za 70 zł”: oszustwo albo część
 if szukaj:
     hay = pool.title.fillna("") + " " + pool.model.fillna("") + " " + pool.model_key.fillna("") + " " + pool.city.fillna("")
     m &= hay.str.contains(szukaj, case=False, regex=False)
@@ -91,79 +97,58 @@ if cena_od:
     m &= pool.price >= cena_od
 if cena_do:
     m &= pool.price <= cena_do
-if oceny:
-    m &= pool.ocena.isin(oceny)
-if dostawa == "📦 lub 📍":
+if dostawa == DOSTAWA[1]:
     m &= pool.przesylka | pool.lokalnie
-elif dostawa.startswith("📦"):
+elif dostawa == DOSTAWA[2]:
     m &= pool.przesylka
-elif dostawa.startswith("📍"):
+elif dostawa == DOSTAWA[3]:
     m &= pool.lokalnie
-if kto != "wszyscy":
-    m &= pool.sprzedawca == ("👤 prywatny" if kto.startswith("👤") else "🏢 firma")
-if nowe:
-    m &= pool.nowa
 if tylko_zysk:
     m &= pool.zysk.fillna(0) > 0
-pool = pool.assign(podglad=pool.id.map(W.link_oferty))
 by, asc = SORT[sort]
-# priorytet (28.11): Warszawa i Przesyłka OLX zawsze na górze, „tylko odbiór” z innych miast niżej – w każdej grupie
-# zostaje wybrane sortowanie
-d = (pool[m].assign(_daleko=~(pool[m].przesylka | pool[m].lokalnie))
-     .sort_values(["_daleko", *by], ascending=[True, *asc], na_position="last").drop(columns="_daleko"))
-d = C.bez_duplikatow(d)                     # 28.11: ta sama oferta wystawiona kilka razy (np. w 4 miastach) -> jedna
-with head:
-    if SWIEZE:
-        C.header("Świeże ogłoszenia", f"{len(pool):,} ogłoszeń z {okno}".replace(",", " ")
-                 + f" · {int((pool.zysk.fillna(0) > 0).sum()):,} z zarobkiem".replace(",", " ")
-                 + (f" · w dziale {C.dzial(prof)}" if prof else "") + f" · {len(d):,} po filtrach".replace(",", " "))
-    else:
-        C.header(f"Nowe na rynku · ostatnie {NOWE_H} h" if NOWE_H else "Wszystkie oferty", f"{len(pool)} aktywnych {'w dziale ' + C.dzial(prof) if prof else 'we wszystkich działach'}"
-                 f" · {len(d)} po filtrach")
+d = pool[m].assign(podglad=pool.id[m].map(W.link_oferty), _daleko=~(pool.przesylka[m] | pool.lokalnie[m]))
+d = d.sort_values(["_daleko", *by], ascending=[True, *asc], na_position="last").drop(columns="_daleko")
+d = C.bez_duplikatow(d)                         # ta sama oferta wystawiona kilka razy -> jedna
 
-# kolumny (28.11): lupa 🔍 = nasz podgląd; bez Agenta AI, 🆕, pewności, km, sprzedawcy i flag; cechy dysków tylko w Dyskach
-cols = ["podglad", "foto", *(["wystawiono"] if NOWE_H else []), *(["dzial_short"] if prof is None else []), "title", "price",
-        "zysk", "wartosc", "vs_market_pct", "ocena", "model_key"]
+with head:
+    n_zysk = int((pool.zysk.fillna(0) > 0).sum())
+    C.header("Świeże ogłoszenia" if SWIEZE else "Wszystkie oferty",
+             (f"{len(pool):,} ogłoszeń z {okno}" if SWIEZE else f"{len(pool):,} aktywnych").replace(",", " ")
+             + f" · {n_zysk:,} z zarobkiem".replace(",", " ") + (f" · {C.dzial(prof)}" if prof else "")
+             + f" · {len(d):,} po filtrach".replace(",", " "))
+
+# ---------------- kolumny tabeli ----------------
+cols = ["podglad", "foto", *(["wystawiono"] if SWIEZE else []), *(["dzial_short"] if prof is None else []),
+        "title", "price", "zysk", "wartosc", "vs_market_pct", "ocena", "model_key"]
 if prof == "dyski":
     cols += ["typ", "capacity_gb", "pln_per_tb", "health_pct"]
 elif prof in ("ram", "karty_graficzne"):
     cols += ["capacity_gb"]
 cols += ["city", "dost", "dni_olx", "url"]
-if zestaw == "serwis":
-    cols.insert(cols.index("title") + 1, "reason")
-cols = C.kolumny(cols, ["podglad", "foto", "title", "price", "zysk", "dost"])          # telefon: najważniejsze
-# 30 tys. wierszy to ~11 MB do przeglądarki przy każdej zmianie filtra – w tabeli czołówka wg sortowania, w Excelu wszystko
-MAX_ROWS = 5000
-CFG = {**C.COLS, "reason": "Dlaczego",
-       "wystawiono": st.column_config.TextColumn("Wystawiono", width=90, help="Data wystawienia na OLX")}
+CFG = {**C.COLS, "wystawiono": st.column_config.TextColumn("Wystawiono", width=90, help="Data wystawienia na OLX")}
 MODEL_CFG = {"nazwa": st.column_config.TextColumn("Model", width=280),
              "ofert": st.column_config.NumberColumn("Ofert", format="%d", width=70),
              "od": st.column_config.NumberColumn("Najtaniej", format="%.0f zł", width=90),
              "mediana": st.column_config.NumberColumn("Mediana wystawionych", format="%.0f zł", width=150),
-             "cena": st.column_config.NumberColumn("Cena sprzedaży (cennik)", format="%.0f zł", width=170),
-             "zysk": st.column_config.NumberColumn("Najlepszy zysk", format="%+.0f zł", width=120)}
+             "cena": st.column_config.NumberColumn("Realna cena", format="%.0f zł", width=110),
+             "zysk": st.column_config.NumberColumn("Najlepszy zarobek", format="%+.0f zł", width=130)}
 
 
-def model_of(k: str) -> str:
-    """Model oferty do grupowania: pozycja cennika; komputery bez wariantu RAM (konfiguracja)."""
-    p = k.split("|")
-    return f"komputery|model|{p[2]}" if p[0] == "komputery" and len(p) > 3 and p[1] == "pelna" else k
+def tabela(frame: pd.DataFrame, key: str, wiersze: int) -> tuple:
+    ev = st.dataframe(C.styled(frame[cols], wyroznij=True), hide_index=True, width="stretch",
+                      height=C.table_height(len(frame), wiersze, 44), row_height=44, on_select="rerun",
+                      selection_mode="single-row", column_config=CFG, key=key)
+    rows = ev.selection.rows if ev and ev.selection else []
+    return frame.iloc[rows[0]] if rows else None
 
 
-@st.cache_data(ttl=120, show_spinner=False)
-def ceny() -> dict:
-    """Cena sprzedaży pozycji z 💰 Cennika (ostatnie zdjęcie)."""
-    with C.connect() as c:
-        try:
-            return dict(c.execute("SELECT klucz, cena FROM cennik_dzienny WHERE dzien = "
-                                  "(SELECT MAX(dzien) FROM cennik_dzienny) AND cena IS NOT NULL"))
-        except Exception:      # noqa: BLE001
-            return {}
-widok = (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📂 Grupami",     # 28.11: też Świeże i telefon
-                              key=KP + "widok",
+# ---------------- widok: Grupami (seria -> modele -> oferty) albo Lista ----------------
+widok = (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📂 Grupami", key=KP + "widok",
                               label_visibility="collapsed") or "📂 Grupami") if prof else "📋 Lista"
-if widok == "📂 Grupami" and len(d):
-    # ten sam układ co 💰 Cennik: GRUPA (przełącznik) -> zwijane SEKCJE (seria / generacja…) -> oferty
+wybrana = None
+if not len(d):
+    st.info("Nic nie pasuje do filtrów – zmień okno czasu, dział albo wyczyść cenę i szukaj.")
+elif widok == "📂 Grupami":
     kk = d[["grupa", "sekcja", "pozycja_klucz"]].drop_duplicates("pozycja_klucz").copy()
     kk["s"] = kk.pozycja_klucz.map(lambda k: (1,) if k.endswith("|nierozpoznane") else (0, *katalog.describe(k)[2]))
     kk = kk.sort_values("s")
@@ -178,7 +163,6 @@ if widok == "📂 Grupami" and len(d):
         st.segmented_control("Grupa", grupy, key=gkey, label_visibility="collapsed", width="stretch",
                              format_func=lambda x: f"{x} · {n_g.get(x, 0)}")
         wybrane = [st.session_state.get(gkey) or grupy[0]]
-    events, chosen_parts = [], []
     for grp in wybrane:
         if len(wybrane) > 1:
             st.html(f'<div class="sec" style="margin:14px 0 4px">{grp}</div>')
@@ -186,23 +170,20 @@ if widok == "📂 Grupami" and len(d):
         for sek in sekcje:
             g = d[(d.grupa == grp) & (d.sekcja == sek)].head(2000)
             best = g.zysk.max()
-            label = (f"**{sek or 'inne'}** · {len(g)} ofert · od {C.zl(g.price[g.price > 1].min())}"
-                     + (f" · najlepszy zysk {C.zl_signed(best)}" if pd.notna(best) else ""))
+            label = (f"**{sek or 'inne'}** · {ile_ofert(len(g))} · od {C.zl(g.price[g.price > 1].min())}"
+                     + (f" · max zarobek {C.zl_signed(best)}" if pd.notna(best) else ""))
             with st.expander(label, expanded=bool(szukaj) or len(sekcje) == 1):
                 key = KP + "t_" + re.sub(r"\W", "_", f"{prof}_{grp}_{sek}")
-                if MOB:                              # telefon: w serii lista ofert zamiast tabel
-                    W.lista_telefon(g.assign(foto=g.foto if "foto" in g else None), key + "_mb", n=20)
-                    chosen_parts.append(g.head(0))
+                if MOB:
+                    W.lista_telefon(g, key + "_mb", n=20)
                     continue
-                # dodatkowy szczebel jak w Cenniku: modele serii (klik = tylko jego oferty niżej)
-                mk = g.pozycja_klucz.map(model_of)
+                mk = g.pozycja_klucz.map(model_of)                # modele serii: klik = tylko jego oferty niżej
                 mt = (g.assign(model=mk).groupby("model")
                       .agg(ofert=("id", "size"), od=("price", lambda x: x[x > 1].min()), mediana=("price", "median"),
                            zysk=("zysk", "max")).reset_index())
                 mt["s"] = mt.model.map(lambda k: (1,) if k.endswith("|nierozpoznane") else (0, *katalog.describe(k)[2]))
                 mt = mt.sort_values("s").reset_index(drop=True)
-                mt["nazwa"] = mt.model.map(C.pos_name)
-                mt["cena"] = mt.model.map(ceny())
+                mt["nazwa"], mt["cena"] = mt.model.map(C.pos_name), mt.model.map(ceny_cennika())
                 if len(mt) > 1:
                     evm = st.dataframe(mt[["nazwa", "ofert", "od", "mediana", "cena", "zysk"]], hide_index=True,
                                        width="stretch", height=C.table_height(len(mt), 8), row_height=C.ROW_H,
@@ -211,54 +192,18 @@ if widok == "📂 Grupami" and len(d):
                     mrows = evm.selection.rows if evm and evm.selection else []
                     if mrows:
                         wybrany = mt.model.iloc[mrows[0]]
-                        g = g[mk == wybrany]
-                        key += "_" + re.sub(r"\W", "_", wybrany)
-                        st.caption(f"Oferty modelu **{C.pos_name(wybrany)}** ({len(g)}) · odznacz model, żeby "
-                                   f"zobaczyć całą serię")
-                    else:
-                        st.caption("Kliknij model, żeby zobaczyć tylko jego oferty · niżej wszystkie oferty serii")
-                ev = st.dataframe(C.styled(g[cols], wyroznij=bool(SWIEZE)), hide_index=True, width="stretch",
-                                  height=C.table_height(len(g), 15, 44), row_height=44, on_select="rerun",
-                                  selection_mode="multi-row", column_config=CFG, key=key)
-                prev = set(st.session_state.get(key + "_sel", []))
-                part, r_g = C.selected(g, ev, key + "_sel")
-                chosen_parts.append(part)
-                if r_g is not None and set(part.id) - prev:          # ostatnio kliknięta oferta – do karty
-                    st.session_state[KP + "cur"] = int(r_g.id)
-    chosen = pd.concat(chosen_parts) if chosen_parts else d.head(0)
-    cur = st.session_state.get(KP + "cur")
-    r = chosen[chosen.id == cur].iloc[0] if cur in set(chosen.id) else (chosen.iloc[-1] if len(chosen) else None)
-    shown = d
-elif MOB:                                        # telefon: lista ofert zamiast szerokiej tabeli
-    W.lista_telefon(d.assign(foto=d.foto if "foto" in d else None), KP + "mb")
-    shown, chosen, r = d, d.head(0), None
+                        g, key = g[mk == wybrany], key + "_" + re.sub(r"\W", "_", wybrany)
+                        st.caption(f"Oferty modelu **{C.pos_name(wybrany)}** · odznacz model, żeby zobaczyć całą serię")
+                r_g = tabela(g, key, 15)
+                if r_g is not None:
+                    wybrana = r_g
+elif MOB:
+    W.lista_telefon(d, KP + "mb")
 else:
-    shown = d.head(MAX_ROWS)
-    sel = st.dataframe(C.styled(shown[cols], wyroznij=bool(SWIEZE)), hide_index=True, width="stretch",
-                       height=C.table_height(len(shown), 30 if SWIEZE else 24, 44),
-                       row_height=44, on_select="rerun", selection_mode="multi-row", column_config=CFG,
-                       key=KP + "tab")
-    chosen, r = C.selected(shown, sel, KP + "sel")
-pcs = prof in (None, "komputery")                         # kosztorys AI na żądanie – tylko komputery
-a = st.columns([2.6, 1.6, 1.3, 1.1] if pcs else [3, 1.3, 1.3], vertical_alignment="center")
-a[0].caption(f"{len(d)} ofert" + (f" · w tabeli pierwsze {MAX_ROWS} wg sortowania – zawęź filtry (Excel ma wszystkie)"
-                                  if len(d) > MAX_ROWS else "") + f" · zaznaczone {len(chosen)} · karta ostatnio "
-                                                                  f"zaznaczonej pod tabelą")
-if pcs:
-    with a[1]:
-        C.kosztorys_button(chosen, KP + "kz")
-with a[-2]:
-    C.check_button(d.id, f"panel: {'Świeże' if SWIEZE else 'Nowe' if NOWE_H else 'Oferty'} – "
-                         f"{C.dzial(prof) if prof else 'wszystkie'}", KP + "chk")
-a[-1].download_button("⬇️ Excel", lambda: C.to_excel(d[[c for c in cols if c in C.EXCEL_NAMES]], C.EXCEL_NAMES),
-                     file_name=f"{'swieze' if SWIEZE else 'nowe' if NOWE_H else 'oferty'}_{prof or 'wszystkie'}_{pd.Timestamp.now():%Y-%m-%d_%H%M}.xlsx",
-                     mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", width="stretch",
-                     help="Plik powstaje po kliknięciu (przy tysiącach ofert kilka sekund)")
-if r is not None:
-    if zestaw == "serwis":
-        with C.connect() as c:
-            t, desc = c.execute("SELECT title, description FROM offers WHERE id = ?", (int(r.id),)).fetchone()
-        why = jakosc.damage_reason(t) or jakosc.damage_reason(desc)
-        if why:
-            st.warning(f"Dlaczego „do serwisu”: {why}")
-    C.offer_detail(r, df)
+    wybrana = tabela(d.head(MAX_ROWS), KP + "tab", 30)
+    if len(d) > MAX_ROWS:
+        st.caption(f"W tabeli pierwsze {MAX_ROWS} z {len(d)} wg sortowania – zawęź filtry.")
+
+if wybrana is not None:                          # komputer: karta zaznaczonej oferty pod tabelą
+    st.divider()
+    C.offer_detail(wybrana, df)
