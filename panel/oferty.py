@@ -18,7 +18,7 @@ C.setup()
 SWIEZE = bool(globals().get("SWIEZE"))
 KP = "sw_" if SWIEZE else "of_"                 # osobne klucze widżetów dla obu stron
 MOB = C.telefon()
-MAX_ROWS = 5000                                 # tyle wierszy maks. do przeglądarki (więcej = wolno przy każdym filtrze)
+MAX_ROWS = 1000                                 # tyle wierszy naraz do przeglądarki (5000 = ~5 MB przy każdym kliknięciu)
 OKNA = {"6 h": 6, "24 h": 24, "48 h": 48, "7 dni": 168}
 # oszustwa, uszkodzone, podróbki, koparki, kilka sztuk, handlarze… – ukryte zawsze (jak dawny zestaw „bez wątpliwych”)
 WATPLIWE = {"uszkodzony", "uszkodzony_opis", "podejrzana", "podrobka", "podrobka_wg_zdjec", "zuzyty", "kilka_sztuk",
@@ -182,8 +182,11 @@ elif widok == "📂 Grupami":
             best = g.zysk.max()
             label = (f"**{sek or 'inne'}** · {ile_ofert(len(g))} · od {C.zl(g.price[g.price > 1].min())}"
                      + (f" · max zarobek {C.zl_signed(best)}" if pd.notna(best) else ""))
-            with st.expander(label, expanded=bool(szukaj) or len(sekcje) == 1):
-                key = KP + "t_" + re.sub(r"\W", "_", f"{prof}_{grp}_{sek}")
+            key = KP + "t_" + re.sub(r"\W", "_", f"{prof}_{grp}_{sek}")
+            ex = st.expander(label, expanded=bool(szukaj) or len(sekcje) == 1, key=key + "_ex", on_change="rerun")
+            with ex:
+                if ex.open is False:                              # zwinięta seria nic nie wysyła do przeglądarki
+                    continue
                 mk = g.pozycja_klucz.map(model_of)                # modele serii: klik = tylko jego oferty niżej
                 mt = (g.assign(model=mk).groupby("model")
                       .agg(ofert=("id", "size"), od=("price", lambda x: x[x > 1].min()), mediana=("price", "median"),
@@ -216,9 +219,14 @@ elif widok == "📂 Grupami":
 elif MOB:
     W.lista_telefon(d, KP + "mb")
 else:
-    wybrana = tabela(d.head(MAX_ROWS), KP + "tab", 30)
-    if len(d) > MAX_ROWS:
-        st.caption(f"W tabeli pierwsze {MAX_ROWS} z {len(d)} wg sortowania – zawęź filtry.")
+    ile = st.session_state.get(KP + "ile", MAX_ROWS)
+    wybrana = tabela(d.head(ile), KP + "tab", 30)
+    if len(d) > ile:
+        k1, k2 = st.columns([3, 1], vertical_alignment="center")
+        k1.caption(f"Pokazano {ile} z {len(d)} wg sortowania – zawęź filtry albo dociągnij kolejne.")
+        if k2.button(f"Pokaż {min(MAX_ROWS, len(d) - ile)} więcej", key=KP + "wiecej", width="stretch"):
+            st.session_state[KP + "ile"] = ile + MAX_ROWS
+            st.rerun()
 
 if wybrana is not None:                          # komputer: karta zaznaczonej oferty pod tabelą
     st.divider()
