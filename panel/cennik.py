@@ -51,7 +51,8 @@ def load() -> tuple[pd.DataFrame, str | None, pd.DataFrame]:
     keys = pd.Series([(kz if isinstance(kz, str) and kz else f";{k};").strip(";").split(";")
                       for kz, k in zip(sold.klucze, sold.klucz)], dtype=object)
     per_key = keys.explode().value_counts() if len(keys) else pd.Series(dtype=int)
-    missing = [k for k in per_key.index if k not in set(df.klucz)]      # sprzedaże bez wiersza w cenniku – dokładamy
+    jest = set(df.klucz)
+    missing = [k for k in per_key.index if k not in jest]               # sprzedaże bez wiersza w cenniku – dokładamy
     if missing:
         extra = []
         for k in missing:
@@ -89,8 +90,10 @@ def load() -> tuple[pd.DataFrame, str | None, pd.DataFrame]:
     lay = [katalog.layout(k) for k in df.klucz]
     df["grupa"], df["sekcja"] = [x[0] for x in lay], [x[1] for x in lay]
     df.loc[df.profile == "dyski", "sekcja"] = df.sekcja.map(C.TYPE_LABELS).fillna(df.sekcja)
-    reg["kategoria"] = [katalog.UNKNOWN if k.endswith("|nierozpoznane") else katalog.describe(k)[0] for k in reg.klucz]
-    reg["seria"] = ["bez modelu" if k.endswith("|nierozpoznane") else katalog.describe(k)[1] for k in reg.klucz]
+    opis = {k: ((katalog.UNKNOWN, "bez modelu") if k.endswith("|nierozpoznane") else katalog.describe(k)[:2])
+            for k in reg.klucz.unique()}                   # raz na model, nie na każdą z ~20 tys. sprzedaży
+    reg["kategoria"] = reg.klucz.map(lambda k: opis[k][0])
+    reg["seria"] = reg.klucz.map(lambda k: opis[k][1])
     reg.loc[reg.profile == "dyski", "seria"] = reg.seria.map(C.TYPE_LABELS).fillna(reg.seria)   # jak w tabeli
     reg["p_order"] = reg.profile.map({p: i for i, p in enumerate(C.PROFILE_UI)}).fillna(99)
     return df, day, reg
