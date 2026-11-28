@@ -6,6 +6,7 @@ import pandas as pd
 import streamlit as st
 
 from panel import common as C
+from panel import widok as W
 from src import jakosc, katalog
 
 C.setup()
@@ -95,6 +96,7 @@ if nowe:
     m &= pool.nowa
 if tylko_zysk:
     m &= pool.zysk.fillna(0) > 0
+pool = pool.assign(podglad=pool.id.map(W.link_oferty))
 by, asc = SORT[sort]
 # priorytet (28.11): Warszawa i Przesyłka OLX zawsze na górze, „tylko odbiór” z innych miast niżej – w każdej grupie
 # zostaje wybrane sortowanie
@@ -109,13 +111,17 @@ with head:
         C.header(f"Nowe na rynku · ostatnie {NOWE_H} h" if NOWE_H else "Wszystkie oferty", f"{len(pool)} aktywnych {'w dziale ' + C.dzial(prof) if prof else 'we wszystkich działach'}"
                  f" · {len(d)} po filtrach")
 
-cols = ["znaki", "status_ai", *(["wystawiono"] if NOWE_H else []), *(["dzial_short"] if prof is None else []), "title", "url", "price", "zysk", "wartosc",
-        *(["ai_wartosc", "ai_zysk"] if prof == "komputery" else []), "vs_market_pct", "ocena", "fair_conf", "model_key", "typ", "capacity_gb"]
-if prof in (None, "dyski"):
-    cols += ["pln_per_tb", "health_pct"]
-cols += ["city", "dost", "km", "sprzedawca", "dni_olx", "flagi"]
+# kolumny (28.11): lupa 🔍 = nasz podgląd; bez Agenta AI, 🆕, pewności, km, sprzedawcy i flag; cechy dysków tylko w Dyskach
+cols = ["podglad", *(["wystawiono"] if NOWE_H else []), *(["dzial_short"] if prof is None else []), "title", "price",
+        "zysk", "wartosc", "vs_market_pct", "ocena", "model_key"]
+if prof == "dyski":
+    cols += ["typ", "capacity_gb", "pln_per_tb", "health_pct"]
+elif prof in ("ram", "karty_graficzne"):
+    cols += ["capacity_gb"]
+cols += ["city", "dost", "dni_olx", "url"]
 if zestaw == "serwis":
     cols.insert(cols.index("title") + 1, "reason")
+cols = C.kolumny(cols, ["podglad", "title", "price", "zysk", "dost"])          # telefon: najważniejsze
 # 30 tys. wierszy to ~11 MB do przeglądarki przy każdej zmianie filtra – w tabeli czołówka wg sortowania, w Excelu wszystko
 MAX_ROWS = 5000
 CFG = {**C.COLS, "reason": "Dlaczego",

@@ -262,12 +262,19 @@ if wb is None:
 c = C.colors()
 kol_st = {"w magazynie": c["muted"], "wystawione": c["blue"], "zarezerwowane": c["warn"], "sprzedane": c["good"],
           "zwrot / strata": c["bad"]}
+tab = tab[C.kolumny(list(tab.columns), ["nazwa", "status", "cena_zakupu", "cena_sprzedazy", "zysk"])]
 sty = (tab.style
+       .format({k: C.zl for k in ("cena_zakupu", "cena_wystawienia", "cena_sprzedazy", "bot") if k in tab}
+               | {"zysk": C.zl_signed, "ilosc": lambda x: "—" if pd.isna(x) else f"{x:.0f}",
+                  "dni": lambda x: "—" if pd.isna(x) else f"{x:.0f}",
+                  "data_zakupu": lambda x: "—" if pd.isna(x) else f"{x:%d.%m.%Y}"}, na_rep="—")
        .map(lambda x: f"color:{kol_st.get(x, '')};font-weight:600" if x in kol_st else "", subset=["status"])
        .map(lambda x: (f"color:{c['good']};font-weight:600" if x > 0 else f"color:{c['muted']}")
             if pd.notna(x) and x else "", subset=["zysk"])
        .apply(lambda col: ["font-style:italic" if st_ != "sprzedane" and pd.notna(z) else ""
-                           for st_, z in zip(v.status, col)], subset=["zysk"]))
+                           for st_, z in zip(v.status, col)], subset=["zysk"])
+       .set_properties(subset=[k for k in ("cena_zakupu", "cena_wystawienia", "cena_sprzedazy", "zysk", "bot", "ilosc",
+                                           "dni") if k in tab], **{"text-align": "right"}))
 zl_ = lambda lab, h=None: st.column_config.NumberColumn(lab, format="%.0f zł", help=h)  # noqa: E731
 ev = st.dataframe(sty, hide_index=True, width="stretch", height=C.table_height(len(tab), 18), row_height=C.ROW_H,
                   on_select="rerun", selection_mode="single-row", key=f"ek_tab_{zak}",

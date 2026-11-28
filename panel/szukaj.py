@@ -219,6 +219,7 @@ view = pd.DataFrame({"podglad": t.id.map(W.link_oferty), "foto": t.foto.map(lamb
                      "title": t.title, "price": t.price, "wartosc": t.wartosc, "zysk": t.zarobek,
                      "vs_market_pct": t.vs_market_pct, "city": t.city, "dost": t.dost, "dni_olx": t.dni_olx,
                      "url": t.url}, index=t.index)
+view = view[C.kolumny(list(view.columns), ["podglad", "title", "price", "zysk", "dost", "url"])]
 ev = st.dataframe(C.styled(view, wyroznij=True), hide_index=True, width="stretch",
                   height=C.table_height(len(view), 18, 46), row_height=46, on_select="rerun",
                   selection_mode="single-row", key=f"sz_tab_{prof}",

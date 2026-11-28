@@ -252,8 +252,80 @@ def _ensure_schema() -> None:
         pass                                        # baza tylko do odczytu (wersja www) – ma już schemat
 
 
+def telefon() -> bool:
+    """Wąski ekran (telefon) – po nagłówku przeglądarki; tabele pokazują wtedy tylko najważniejsze kolumny."""
+    try:
+        ua = (st.context.headers.get("user-agent") or "").lower()
+    except Exception:                                # noqa: BLE001
+        return False
+    return any(x in ua for x in ("iphone", "android", "mobile", "ipod")) and "ipad" not in ua
+
+
+def kolumny(pelne: list, telefon_: list) -> list:
+    """Zestaw kolumn tabeli: na telefonie skrócony (tylko te z pełnej listy)."""
+    return [c for c in telefon_ if c in pelne] if telefon() else pelne
+
+
+# Wszystkie tabele (44 miejsca): puste pola „—” zamiast „None”/„nan” – Styler globalnie, zwykłe tabele przez nakładkę
+pd.set_option("styler.format.na_rep", "—")
+
+
+def _bez_none(data):
+    if not isinstance(data, pd.DataFrame) or data.empty:
+        return data
+    obj = [c for c in data.columns if data[c].dtype == object and data[c].isna().any()]
+    if not obj:
+        return data
+    data = data.copy()
+    for c in obj:
+        v = data[c].dropna().astype(str)
+        if len(v) and v.str.match(r"^(https?:|/|data:)").any():     # linki i obrazki zostają puste
+            continue
+        data[c] = data[c].where(data[c].notna(), "—")
+    return data
+
+
+def _nakladka_tabel() -> None:
+    from streamlit.delta_generator import DeltaGenerator
+    if getattr(DeltaGenerator.dataframe, "_radar", False):
+        return
+    org = DeltaGenerator.dataframe
+
+    def dataframe(self, data=None, *a, **k):
+        return org(self, _bez_none(data), *a, **k)
+    dataframe._radar = True
+    DeltaGenerator.dataframe = dataframe
+    st.dataframe = lambda *a, **k: dataframe(st._main, *a, **k)
+
+
+_nakladka_tabel()
+
+MOBILE_CSS = """<style>
+@media (max-width: 640px){
+  [data-testid="stMainBlockContainer"]{padding:3.2rem .8rem 2rem !important}
+  .rh .t{font-size:19px}.rh .s{font-size:12px;width:100%}.rh .u{margin-left:0}
+  h2,[data-testid="stMarkdownContainer"] h2{font-size:1.2rem !important}
+  h3,[data-testid="stMarkdownContainer"] h3{font-size:1.05rem !important}
+  [data-testid="stMetric"]{padding:8px 10px}
+  [data-testid="stMetricValue"]{font-size:1.15rem}
+  [data-testid="stHorizontalBlock"]{gap:.5rem !important}
+  [data-testid="stButtonGroup"]{flex-wrap:wrap}
+  [data-testid="stTabs"] [role="tablist"]{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
+  [data-testid="stTabs"] button[role="tab"]{padding:6px 9px;white-space:nowrap}
+  [data-testid="stTabs"] button[role="tab"] p{font-size:13px}
+  [data-testid="stDataFrame"],[data-testid="stDataFrameResizable"]{border-radius:10px}
+  [data-testid="stExpander"] summary{padding:10px 12px}
+  [data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-tertiary"]){min-height:42px}
+  [data-testid="stPopoverBody"]{max-width:calc(100vw - 24px)}
+  .ek-strip{gap:6px 14px;padding:10px 12px}.ek-strip b{font-size:15px}
+  .sz-prod{grid-template-columns:1fr}
+  .st-key-sz_q input{font-size:16px !important;min-height:48px}
+}
+</style>"""
+
+
 def setup() -> None:
-    st.html(CSS + _tokeny_css())                    # same style -> bez miejsca na stronie
+    st.html(CSS + _tokeny_css() + MOBILE_CSS)       # same style -> bez miejsca na stronie
     if not DB.exists():
         st.error("Brak bazy data/olx.db. Uruchom odbiornik (odbiornik.bat) i pobieranie w przeglądarce.")
         st.stop()
@@ -874,40 +946,43 @@ COLS = {
     "dzial": "Dział", "dzial_short": st.column_config.TextColumn("Dział", width=84),
     "title": st.column_config.TextColumn("Oferta", width=330),
     "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40),
-    "model_key": st.column_config.TextColumn("Model / grupa", width=170, help="Grupa, z którą bot porównuje cenę"),
+    "model_key": st.column_config.TextColumn("Model", width=170, help="Model, z którym bot porównuje cenę"),
     "city": st.column_config.TextColumn("Miasto", width=104),
     "dost": st.column_config.TextColumn("Dostawa", width=92,
                                         help="📦 Przesyłka OLX · 📍 moje miasto · odbiór = tylko odbiór osobisty"),
     "stan": st.column_config.TextColumn("Stan", width=74),
     "price": st.column_config.NumberColumn("Cena", format="%.0f zł", width=80),
-    "zysk": st.column_config.NumberColumn("Zysk", format="%+.0f zł", width=80,
+    "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł", width=84,
                                           help="Komputery: zysk ze sprzedaży części. Reszta: wartość rynkowa − koszt z dostawą"),
-    "wartosc": st.column_config.NumberColumn("Wartość", format="%.0f zł", width=84,
-                                             help="Wartość rynkowa wg bota (komputery: suma części)"),
+    "wartosc": st.column_config.NumberColumn("Sprzedamy za", format="%.0f zł", width=100,
+                                             help="Za ile realnie się to sprzedaje (komputery: suma części)"),
     "ai_wartosc": st.column_config.NumberColumn("Wartość AI", format="%.0f zł", width=88,
                                                 help="Suma części wg kosztorysu AI (na żądanie, z opisu, bez zdjęć)"),
     "ai_zysk": st.column_config.NumberColumn("Zysk AI", format="%+.0f zł", width=80,
                                              help="Zysk wg kosztorysu AI – liczony od dzisiejszej ceny, te same progi"),
-    "vs_market_pct": st.column_config.NumberColumn("vs", format="%+.0f%%", width=58,
+    "vs_market_pct": st.column_config.NumberColumn("Vs rynek", format="%+.0f%%", width=76,
                                                    help="Koszt z dostawą względem wartości rynkowej (minus = taniej)"),
     "market_median": st.column_config.NumberColumn("Wartość rynkowa", format="%.0f zł"),
     "total_cost": st.column_config.NumberColumn("Koszt z dostawą", format="%.0f zł"),
     "target_price": st.column_config.NumberColumn("Cena docelowa", format="%.0f zł",
                                                   help="Przy tej cenie oferta byłaby dobra – kwota do negocjacji"),
     "fair_conf": st.column_config.TextColumn("Pewność", width=72, help="Pewność wyceny: wysoka / średnia / niska"),
-    "dni_olx": st.column_config.NumberColumn("Na OLX", format="%d d", width=66, help="Ile dni ogłoszenie wisi na OLX"),
+    "dni_olx": st.column_config.NumberColumn("Dni na OLX", format="%d", width=78, help="Ile dni ogłoszenie wisi na OLX"),
     "obnizki": st.column_config.NumberColumn("Obn.", format="%d", width=50, help="Ile razy sprzedawca obniżał cenę"),
     "schodzi": st.column_config.NumberColumn("Schodzi", format="%.1f d", width=72,
                                              help="Ile dni średnio sprzedają się podobne (znikają z OLX)"),
-    "pln_per_tb": st.column_config.NumberColumn("zł/TB", format="%.0f"),
-    "ocena": "Ocena", "ai": "Werdykt AI", "model": "Model", "typ": "Typ",
-    "capacity_gb": st.column_config.NumberColumn("GB", format="%d"),
-    "health_pct": st.column_config.NumberColumn("Kondycja", format="%d%%"),
+    "pln_per_tb": st.column_config.NumberColumn("Zł za TB", format="%.0f zł", width=84),
+    "ocena": st.column_config.TextColumn("Ocena ceny", width=92), "ai": "Werdykt AI", "model": "Model",
+    "typ": st.column_config.TextColumn("Typ", width=96),
+    "capacity_gb": st.column_config.NumberColumn("Pojemność", format="%d GB", width=88),
+    "health_pct": st.column_config.NumberColumn("Kondycja", format="%d%%", width=78),
+    "podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
+                                           help="Nasz podgląd: analiza i porównanie z bazą (nowa karta)"),
     "km": st.column_config.NumberColumn("km", format="%d km"),
     "sprzedawca": "Sprzedawca", "flagi": "Flagi", "na_olx": "Data na OLX",
 }
 EXCEL_NAMES = {"dzial": "Dział", "dzial_short": "Dział", "title": "Tytuł", "url": "Link", "price": "Cena [zł]",
-               "zysk": "Zysk [zł]", "wartosc": "Wartość [zł]", "vs_market_pct": "vs wartość [%]",
+               "zysk": "Zarobek [zł]", "wartosc": "Sprzedamy za [zł]", "vs_market_pct": "Vs rynek [%]",
                "market_median": "Wartość rynkowa [zł]", "total_cost": "Koszt z dostawą [zł]",
                "target_price": "Cena docelowa [zł]", "fair_conf": "Pewność", "status_ai": "Agent AI", "ocena": "Ocena",
                "model": "Model", "model_key": "Model / grupa", "city": "Miasto", "dost": "Dostawa", "stan": "Stan",
@@ -940,7 +1015,7 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
     c = colors()
     frame = frame.copy()
     for col in frame.columns:                        # puste pola tekstowe: „—” zamiast szarego „None”
-        if frame[col].dtype == object and col != "url":
+        if frame[col].dtype == object and col not in ("url", "podglad"):
             frame[col] = frame[col].where(frame[col].notna(), "—")
     if "fair_conf" in frame:
         frame["fair_conf"] = frame.fair_conf.replace({"srednia": "średnia"})
@@ -950,7 +1025,7 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
             fmt[col] = _FMT[col]
         elif pd.api.types.is_float_dtype(frame[col]):
             fmt[col] = _NUM                          # bez tego Styler pokazałby 8000.000000
-        elif frame[col].dtype == object and col != "url":
+        elif frame[col].dtype == object and col not in ("url", "podglad"):
             fmt[col] = _TXT
     s = frame.style.format(fmt)
     if top is not None and top.any():
