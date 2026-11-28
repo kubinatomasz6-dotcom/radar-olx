@@ -347,7 +347,8 @@ _nakladka_tabel()
 MOBILE_CSS = """<style>
 @media (max-width: 640px){
   /* układ: mniej marginesów, niższy pasek u góry */
-  [data-testid="stMainBlockContainer"]{padding:2.8rem .65rem 1.6rem !important}
+  /* góra: miejsce na pasek Streamlit (Fork/GitHub), dół: na pływające ikonki Streamlit Cloud */
+  [data-testid="stMainBlockContainer"]{padding:4.2rem .75rem 7rem !important}
   [data-testid="stVerticalBlock"]{gap:.5rem !important}
   .rh{gap:0 10px}.rh .t{font-size:20px}.rh .s{font-size:12px;width:100%;line-height:1.4}.rh .u{margin-left:0;font-size:11.5px}
   h2,[data-testid="stMarkdownContainer"] h2{font-size:1.15rem !important}
@@ -359,7 +360,8 @@ MOBILE_CSS = """<style>
     -webkit-overflow-scrolling:touch;padding-bottom:2px}
   [data-testid="stButtonGroup"]>div::-webkit-scrollbar{display:none}
   [data-testid="stButtonGroup"] button{flex:0 0 auto !important;min-height:34px !important;padding:0 11px !important;
-    white-space:nowrap}
+    white-space:nowrap;max-width:78vw}
+  [data-testid="stButtonGroup"] button p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   [data-testid="stButtonGroup"] button p{font-size:13px !important}
   /* pola: niższe, bez −/+ przy liczbach */
   [data-baseweb="select"]>div,[data-baseweb="input"],[data-testid="stNumberInputContainer"]{min-height:40px !important}
@@ -378,8 +380,23 @@ MOBILE_CSS = """<style>
   [data-testid="stTabs"] [role="tablist"]{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
   [data-testid="stTabs"] button[role="tab"]{padding:6px 9px;white-space:nowrap}
   [data-testid="stTabs"] button[role="tab"] p{font-size:13px}
-  [data-testid="stExpander"] summary{padding:9px 12px}
-  [data-testid="stExpander"] summary p{font-size:13.5px}
+  [data-testid="stExpander"] summary{padding:9px 10px;gap:6px}
+  [data-testid="stExpander"] summary p{font-size:13.5px;line-height:1.35}
+  [data-testid="stExpanderDetails"]{padding:.4rem .4rem .6rem !important}
+  [data-testid="stExpanderDetails"] .mb-l{border-radius:10px}
+  [data-testid="stExpander"]+[data-testid="stExpander"]{margin-top:2px}
+  /* lista ofert: cena i zarobek nigdy nie wchodzą na tytuł */
+  .mb-r{gap:8px !important;padding:9px 10px !important}
+  .mb-p{min-width:72px}
+  .mb-p .c{font-size:13.5px !important}.mb-p .z{font-size:12px !important}
+  /* nagłówek strony: nie chowa się pod paskiem, długi opis zawija się */
+  .rh{margin-top:.2rem;row-gap:4px}
+  .rh .s{overflow-wrap:anywhere}
+  /* toggle / checkbox z etykietą: bez nachodzenia na ikonę pomocy */
+  [data-testid="stCheckbox"] label,[data-testid="stToggle"] label{gap:8px;flex-wrap:wrap}
+  /* podgląd oferty: rachunek i kafelki ciaśniej */
+  .pg-wh{flex-wrap:wrap;padding:12px 14px}.pg-r .a{font-size:11px}.pg-r .b{font-size:10.5px}
+  .pg-sec{padding:14px}.pg-leg{gap:4px 12px;font-size:12px}
   [data-testid="stDataFrame"],[data-testid="stDataFrameResizable"]{border-radius:10px}
   [data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-tertiary"]){min-height:40px}
   [data-testid="stPopoverBody"]{max-width:calc(100vw - 24px)}
