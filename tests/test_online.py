@@ -100,6 +100,7 @@ def test_online_site_downloads_slim_read_only_copy(conn, gh, tmp_path, monkeypat
 
 
 def test_publish_is_throttled_and_needs_github(monkeypatch):
+    monkeypatch.setenv("GITHUB_REPO_KOD", "")
     monkeypatch.setenv("GITHUB_TOKEN", "")
     assert publikacja.wyslij_jesli_pora() is False           # bez GitHuba nic nie robi
     monkeypatch.setenv("GITHUB_TOKEN", "x")
@@ -112,3 +113,5 @@ def test_publish_is_throttled_and_needs_github(monkeypatch):
         pass
     assert publikacja.wyslij_jesli_pora(now=10_060.0) is False   # minutę później – za wcześnie
     assert calls == [1]
+    monkeypatch.setenv("GITHUB_REPO_KOD", "a/kod")                 # tryb chmury: kopię robi automat, nie ten komputer
+    assert publikacja.wyslij_jesli_pora(now=99_999.0) is False and calls == [1]

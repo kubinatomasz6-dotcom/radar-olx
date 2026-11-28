@@ -1,32 +1,32 @@
-"""🔄 Update – stan danych (każdy dział: kiedy ostatnia aktualizacja i pełny skan) + tutorial dla nowej osoby, jak zrobić
-update. Dane z OLX pobiera WYŁĄCZNIE skrypt Tampermonkey w przeglądarce na komputerze z botem (OLX blokuje inne
-programy) – strona online pokazuje ostatnią kopię, którą ten komputer wysłał.
+"""🔄 Update – stan danych (każdy dział: kiedy ostatnia aktualizacja i pełny skan), stan automatu w chmurze
+i tutorial dla nowej osoby. Dane z OLX pobiera WYŁĄCZNIE skrypt Tampermonkey w przeglądarce (OLX blokuje inne
+programy). Skrypt v3.0 wysyła paczki do prywatnego repo z danymi, automat w chmurze (GitHub Actions) przelicza bazę
+i podmienia kopię dla strony – update może zrobić każdy z zespołu, z dowolnego komputera (src/chmura.py).
 """
-import json
 import os
-import urllib.request
-from pathlib import Path
 
 import pandas as pd
 import streamlit as st
 
 from panel import common as C
-from src import admin, online
+from src import admin, chmura, github_dane as GH, online
 
 C.setup()
 C.header("Update", "Jak świeże są dane i jak je odświeżyć – krok po kroku")
 
-SKRYPT = Path(__file__).resolve().parent.parent / "pobieranie" / "OLX_BOT_v2.3_WKLEJ_DO_TAMPERMONKEY.js"
 ONLINE = online.wlaczone()
+SKRYPT = chmura.skrypt()          # gotowy skrypt v3.0 z kluczem – None, gdy chmura nie jest skonfigurowana
 
 
-@st.cache_data(ttl=15, show_spinner=False)
-def _odbiornik() -> dict | None:
-    port = int((C.cfg().get("receiver") or {}).get("port", 8765))
+@st.cache_data(ttl=60, show_spinner=False)
+def _chmura() -> dict | None:
+    """Skrzynka (paczki czekające na automat) + ostatnie uruchomienie automatu. None = brak połączenia."""
     try:
-        with urllib.request.urlopen(f"http://127.0.0.1:{port}/status?panel=1", timeout=2) as r:
-            return json.loads(r.read() or b"{}")
-    except Exception:          # noqa: BLE001
+        czeka = len(GH.pliki(chmura.SKRZYNKA))
+        kod = os.getenv("GITHUB_REPO_KOD", "").strip()
+        runs = (GH._json("GET", f"/repos/{kod}/actions/runs?per_page=1") or {}).get("workflow_runs") or []
+        return {"czeka": czeka, "run": runs[0] if runs else None}
+    except Exception:          # noqa: BLE001 – brak internetu / klucza: kafelki pokażą „–”
         return None
 
 
@@ -34,7 +34,7 @@ def kiedy(d) -> str:
     return "–" if d is None else pd.Timestamp(d).tz_convert("Europe/Warsaw").strftime("%d.%m %H:%M")
 
 
-# ---------------- stan ----------------
+# ---------------- stan danych ----------------
 now = pd.Timestamp.now(tz="UTC").to_pydatetime()
 with C.connect() as c:
     dz = admin.dzialy(c, now)
@@ -56,99 +56,90 @@ st.dataframe(pd.DataFrame([{
 st.caption("🟢 do 2 h · 🟡 do 12 h · 🔴 starsze. „Aktualizacja” = nowe ogłoszenia (szybka, co godzinę). „Pełny skan” = "
            "całe działy, wykrywa sprzedane i obniżki (co 12 h).")
 
-if ONLINE:
-    w = online.wiek_kopii_h()
-    st.info("To strona online: pokazuje kopię danych wysłaną przez komputer z botem"
-            + (f" sprzed {w:.1f} h" if w is not None else "") + ". Update robi się na tamtym komputerze (instrukcja niżej) – "
-            "kopia trafia tu sama najpóźniej 30 min po aktualizacji.", icon="🌐")
+if not SKRYPT:
+    st.warning("Chmura nie jest skonfigurowana (brak GITHUB_TOKEN / GITHUB_REPO_DANE / GITHUB_REPO_KOD) – "
+               "nie ma skąd pobrać skryptu. Ustawia to administrator.", icon="⚠️")
+    st.stop()
+
+# ---------------- automat w chmurze ----------------
+ch = _chmura()
+a = st.columns(3)
+if ch is None:
+    a[0].metric("Chmura", "🔴 brak połączenia", help="Brak internetu albo nieważny klucz – daj znać administratorowi.")
 else:
-    rx = _odbiornik()
-    a = st.columns(3)
-    if rx is None:
-        a[0].metric("Odbiornik", "🔴 wyłączony", help="Uruchom odbiornik.bat (krok 1 niżej)")
+    r = ch["run"]
+    if r is None:
+        a[0].metric("Automat", "⚪ jeszcze nie działał")
     else:
-        a[0].metric("Odbiornik", "🟢 działa")
-    k = admin.parse_ts(((rx or {}).get("kontakt") or {}).get("at"))
-    a[1].metric("Skrypt w przeglądarce", "–" if rx is None else ("⚪ nie odezwał się" if k is None else
-                                                                 f"{'🟢' if (now - k).total_seconds() < 1200 else '🟡'} "
-                                                                 f"{admin.ago(k, now)}"),
-                help="Skrypt pyta odbiornik co minutę, gdy karta olx.pl jest otwarta.")
-    wt = (rx or {}).get("w_tle") or {}
-    a[2].metric("Przetwarzanie", "trwa: " + wt["teraz"] if wt.get("teraz") else
-                (f"w kolejce {wt.get('w_kolejce')}" if wt.get("w_kolejce") else "nic nie czeka"),
-                help="Po wysłaniu paczki bot przelicza bazę w tle (kilka minut przy pełnym skanie).")
-    for s in (rx or {}).get("w_toku") or []:
-        st.caption(f"⏳ Pełny skan w toku: {s.get('scan_id', '').split('_')[0]} – {s.get('zapisane', 0)} ofert zapisanych")
+        t = admin.parse_ts(r.get("updated_at"))
+        ikona = {"success": "🟢", "failure": "🔴", "cancelled": "⚪"}.get(r.get("conclusion"), "⏳")
+        a[0].metric("Automat", f"{ikona} {'pracuje' if r.get('status') != 'completed' else admin.ago(t, now)}",
+                    help="Ostatnie uruchomienie automatu, który wciąga paczki do bazy (sam, co godzinę i po każdej paczce). "
+                         "🔴 = błąd – daj znać administratorowi.")
+    a[1].metric("Paczki w kolejce", ch["czeka"],
+                help="Paczki od skryptów czekające na automat. Kawałki trwającego pełnego skanu czekają do jego końca.")
+w = online.wiek_kopii_h() if ONLINE else None
+a[2].metric("Dane na stronie", "–" if w is None else f"sprzed {w:.1f} h" if w >= 1 else f"sprzed {w * 60:.0f} min",
+            help="Strona pobiera nową kopię bazy najpóźniej 10 min po tym, jak automat ją przeliczy.")
 
 # ---------------- tutorial ----------------
 st.divider()
 st.subheader("📘 Jak zrobić update – dla nowej osoby")
-from src import chmura  # noqa: E402
-
-SKRYPT_CHMURA = chmura.skrypt()          # gotowy skrypt v3.0 z kluczem – tylko gdy chmura skonfigurowana
-if SKRYPT_CHMURA:
-    st.markdown("""
-Update może zrobić **każdy z zespołu na swoim komputerze** – wystarczy przeglądarka z Tampermonkey i otwarta karta
-olx.pl. Skrypt wysyła ogłoszenia do naszej chmury, a automat sam przelicza bazę (dane widać tu po kilku–kilkunastu
-minutach). Kilka osób naraz niczego nie psuje.
-""")
-else:
-    st.markdown("""
-Update robi się na **komputerze z botem** (tym, na którym jest folder `olx-ssd-bot`). Zajmuje to chwilę pracy
-i potem dzieje się samo, dopóki karta OLX jest otwarta.
-""")
-    with st.expander("**Krok 1 – uruchom bota na komputerze**", expanded=True):
-        st.markdown("""
-1. Otwórz folder **`olx-ssd-bot`** i kliknij dwa razy **`START_RADAR.bat`**.
-2. Otworzą się dwa czarne okna (odbiornik i panel) – **nie zamykaj ich** – oraz ta strona i karta **olx.pl**.
-3. Gotowe do kroku 3. (Ręcznie to samo: `odbiornik.bat`, a kilka sekund później `panel.bat`.)
+st.markdown("""
+Update może zrobić **każdy z zespołu, na dowolnym komputerze** – potrzebna jest tylko przeglądarka z Tampermonkey
+i otwarta karta olx.pl. Skrypt zbiera ogłoszenia i wysyła je do naszej chmury, a automat sam przelicza bazę:
+nowe dane są na tej stronie **po ok. 10–15 minutach**. Kilka osób naraz niczego nie psuje – skrypty same się
+dogadują, kto robi pełny skan.
 """)
 
-with st.expander("**Krok 2 – zainstaluj Tampermonkey i skrypt bota** (tylko pierwszy raz)", expanded=najstarsza is None):
+with st.expander("**Krok 1 – zainstaluj Tampermonkey i skrypt bota** (tylko pierwszy raz)", expanded=najstarsza is None):
     st.markdown("""
 1. W Chrome / Edge zainstaluj rozszerzenie **Tampermonkey** (Chrome Web Store → „Tampermonkey” → *Dodaj do Chrome*).
-2. Pobierz skrypt bota przyciskiem poniżej.
-3. Kliknij ikonę Tampermonkey → **Panel sterowania** → zakładka **Narzędzia** → **Importuj z pliku** i wybierz pobrany plik
-   (albo: **+** nowy skrypt → wyczyść wszystko → wklej zawartość pliku → *Plik → Zapisz*).
-4. Sprawdź, że skrypt **„OLX Bot – automatyczne pobieranie ofert”** jest **włączony** (zielony przełącznik).
-5. Przy pierwszym połączeniu Tampermonkey może zapytać o zgodę (adres `127.0.0.1` albo `github.com`) – kliknij
-   **„Zawsze zezwalaj”** (*Always allow domain*).
+2. **Tylko Chrome:** wejdź w `chrome://extensions`, kliknij **Szczegóły** przy Tampermonkey i włącz
+   **„Zezwalaj na skrypty użytkownika”** (bez tego skrypt w ogóle nie ruszy).
+3. Pobierz skrypt przyciskiem poniżej.
+4. Kliknij ikonę Tampermonkey → **Panel sterowania** → zakładka **Narzędzia** → **Importuj z pliku** i wybierz pobrany plik
+   (albo: **+** nowy skrypt → wyczyść wszystko → wklej zawartość pliku → **Ctrl+S**).
+5. W **Panelu sterowania** ma być włączony (zielony przełącznik) **tylko jeden** skrypt
+   **„OLX Bot – automatyczne pobieranie ofert”** w wersji **3.0**. Starsze wersje (2.x) **wyłącz albo usuń**.
+6. Przy pierwszej wysyłce Tampermonkey zapyta o zgodę na połączenie z `github.com` – kliknij
+   **„Zawsze zezwalaj na domenę”** (*Always allow domain*).
 """)
-    if SKRYPT_CHMURA:
-        st.download_button("⬇️ Pobierz skrypt bota v3.0 (chmura)", SKRYPT_CHMURA.encode("utf-8"),
-                           file_name="OLX_BOT_v3.0_chmura.user.js", mime="text/javascript", type="primary")
-        st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu.")
-    elif SKRYPT.exists():
-        st.download_button("⬇️ Pobierz skrypt bota (Tampermonkey)", SKRYPT.read_bytes(), file_name=SKRYPT.name,
-                           mime="text/javascript", type="primary")
+    st.download_button("⬇️ Pobierz skrypt bota v3.0", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.0.user.js",
+                       mime="text/javascript", type="primary")
+    st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu. Nowa wersja skryptu? "
+               "Pobierz ponownie i zainstaluj tak samo (Tampermonkey podmieni starą).")
 
-with st.expander("**Krok 3 – otwórz OLX i uruchom pełny skan**", expanded=True):
+with st.expander("**Krok 2 – otwórz OLX i zrób update**", expanded=True):
     st.markdown("""
 1. Wejdź na **www.olx.pl** w tej samej przeglądarce.
-2. W rogu strony pojawi się pasek **🤖** z kropką: 🟢 = połączony. Jeśli 🔴 – sprawdź internet (albo, w wersji na komputerze z botem, czy działa odbiornik).
+2. W rogu strony pojawi się pasek **🤖** z kropką: 🟢 = połączony z chmurą.
 3. Kliknij **zębatkę ⚙** na pasku → otworzy się menu bota.
-4. Kliknij **„Pełny skan”** (na dole menu). Bot przejdzie kolejno wszystkie działy: dyski, karty, procesory, RAM,
-   komputery. **Trwa to kilkadziesiąt minut – zostaw kartę otwartą**, możesz w tym czasie pracować w innych kartach.
-5. Postęp widać na pasku 🤖 i w zakładce **„Działy”** w menu. Gdy przejdzie wszystkie – tabela na górze tej strony
-   zrobi się zielona (odśwież stronę).
+4. **„Aktualizuj”** = szybki update (nowe ogłoszenia ze wszystkich działów, kilka minut).
+   **„Pełny skan”** = całe działy, wykrywa sprzedane i obniżki – **trwa kilkadziesiąt minut, zostaw kartę otwartą**
+   (możesz w tym czasie pracować w innych kartach).
+5. Postęp widać na pasku 🤖 i w zakładce **„Działy”** w menu. Po zakończeniu odśwież tę stronę za ~10–15 min –
+   tabela na górze zrobi się zielona.
 """)
 
-with st.expander("**Krok 4 – na co dzień**"):
+with st.expander("**Na co dzień**"):
     st.markdown("""
-- Wystarczy **otwarta karta olx.pl** z działającym odbiornikiem: bot sam robi szybką aktualizację co godzinę
-  i pełny skan co 12 h. Przycisk **„Aktualizuj”** w menu ⚙ = szybka aktualizacja od razu.
-- **„Wstrzymaj”** w menu zatrzymuje automat (np. gdy chcesz spokojnie przeglądać OLX) – pamiętaj potem „Wznów”.
-- Wyłączenie komputera w trakcie skanu nic nie psuje: po ponownym otwarciu OLX skan **wznowi się** od miejsca,
-  w którym stanął.
+- Wystarczy **otwarta karta olx.pl**: bot sam robi szybki update co godzinę i pełny skan co 12 h.
+  Jeśli ktoś inny z zespołu niedawno zrobił pełny skan, Twój skrypt go pominie (widzi to w chmurze).
+- **„Wstrzymaj”** w menu zatrzymuje automat (np. gdy chcesz spokojnie przeglądać OLX) – pamiętaj potem **„Wznów”**.
+- Zamknięcie karty lub wyłączenie komputera w trakcie skanu nic nie psuje: po ponownym otwarciu OLX skan
+  **wznowi się** od miejsca, w którym stanął.
 """)
 
 with st.expander("**Coś nie działa?**"):
     st.markdown("""
 | Objaw | Co zrobić |
 |---|---|
-| Pasek 🤖 się nie pokazuje | Tampermonkey wyłączony albo skrypt wyłączony – włącz oba, odśwież olx.pl |
-| 🔴 „odbiornik nie odpowiada” | Uruchom `odbiornik.bat` (krok 1); okno musi zostać otwarte |
+| Pasek 🤖 się nie pokazuje | Tampermonkey albo skrypt wyłączony (krok 1, pkt 2 i 5) – włącz, odśwież olx.pl |
+| Dwa paski / dziwne zachowanie | Włączone dwie wersje skryptu – zostaw tylko 3.0 |
+| „chmura: brak dostępu” / „odmowa dostępu” | Klucz w skrypcie wygasł – pobierz skrypt ponownie z tej strony |
+| „nie udało się wysłać paczki” | Brak internetu – bot spróbuje ponownie sam |
 | „OLX odmówił (HTTP 403)” | OLX chwilowo blokuje – nic nie rób, bot spróbuje sam za godzinę |
-| Skan stoi długo na jednym dziale | Normalne przy komputerach (najwięcej ofert); patrz licznik ofert na pasku |
-| Tabela tu nadal czerwona po skanie | Odśwież stronę; bot przelicza bazę kilka minut po skanie (kafelek „Przetwarzanie”) |
+| Skan stoi długo na jednym dziale | Normalne przy komputerach (najwięcej ofert) – patrz licznik ofert na pasku |
+| Tabela nadal czerwona po update | Odczekaj 15 min i odśwież; kafelek „Automat” 🔴 = daj znać administratorowi |
 """)

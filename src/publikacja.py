@@ -73,11 +73,16 @@ def wyslij() -> dict:
 
 
 def wyslij_jesli_pora(now: float | None = None) -> bool:
-    """Po imporcie (odbiornik): w tle, najwyżej co CO_MIN minut, tylko gdy GitHub skonfigurowany. Nie rzuca."""
+    """Po imporcie (odbiornik): w tle, najwyżej co CO_MIN minut, tylko gdy GitHub skonfigurowany. Nie rzuca.
+    W trybie chmury (GITHUB_REPO_KOD ustawione) NIC nie wysyła: kopię dla strony robi wtedy automat w chmurze
+    z pełnej bazy w chmurze – lokalna (starsza) baza nadpisałaby świeże dane."""
+    import os
     import threading
 
     from . import github_dane as gh
     now = now or time.time()
+    if os.getenv("GITHUB_REPO_KOD", "").strip():
+        return False
     if not gh.wlaczone() or _STAN["trwa"] or now - _STAN["ostatnio"] < CO_MIN * 60:
         return False
     _STAN.update(trwa=True, ostatnio=now)
