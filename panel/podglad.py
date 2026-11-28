@@ -20,7 +20,7 @@ except ValueError:
     oid = 0
 
 
-@st.cache_data(ttl=60, show_spinner="Analizuję ofertę…")
+@st.cache_data(ttl=60, max_entries=30, show_spinner="Analizuję ofertę…")
 def _dane(i):
     with C.connect() as c:
         return podglad.dane(c, i)

@@ -125,7 +125,7 @@ def _zalataj(d: pd.DataFrame, pelne: list) -> pd.DataFrame:
     return out.reset_index(drop=True)
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_resource(ttl=600, max_entries=2, show_spinner=False)      # wspólne, bez kopii
 def daily(p: str) -> pd.DataFrame:
     with C.connect() as c:
         try:
@@ -138,7 +138,7 @@ def daily(p: str) -> pd.DataFrame:
     return _zalataj(_lay(d), _pelne_dni(p))
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_resource(ttl=600, max_entries=2, show_spinner=False)
 def sales(p: str) -> pd.DataFrame:
     with C.connect() as c:
         try:
@@ -164,7 +164,7 @@ def sales(p: str) -> pd.DataFrame:
     return _lay(s)
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=120, max_entries=2, show_spinner=False)
 def pricelist(p: str) -> pd.DataFrame:
     with C.connect() as c:
         try:
@@ -176,7 +176,7 @@ def pricelist(p: str) -> pd.DataFrame:
     return _lay(d) if len(d) else d
 
 
-@st.cache_data(ttl=120, show_spinner=False)
+@st.cache_data(ttl=120, max_entries=2, show_spinner=False)
 def drops(p: str) -> pd.DataFrame:
     with C.connect() as c:
         ev = pd.read_sql("""SELECT e.offer_id AS id, e.run_ts, e.old_price, e.new_price, o.first_seen

@@ -41,7 +41,7 @@ def _write(fn, ok_text: str) -> None:
     st.rerun()
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_data(ttl=60, max_entries=30, show_spinner=False)
 def _q(name: str, *args):
     with C.connect() as c:
         return getattr(admin, name)(c, *args)

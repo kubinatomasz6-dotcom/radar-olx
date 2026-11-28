@@ -43,7 +43,7 @@ def _norm(s: str) -> str:
     return re.sub(r"[^0-9a-ząćęłńóśźż]+", " ", str(s or "").lower()).strip()
 
 
-@st.cache_data(ttl=120, show_spinner="Wczytuję oferty…")
+@st.cache_resource(ttl=600, max_entries=1, show_spinner="Wczytuję oferty…")      # wspólne, bez kopii – nie zmieniać w miejscu
 def _dane() -> pd.DataFrame:
     df = C.load_offers()
     a = df[(df.active == 1) & df.profile.isin(list(C.PROFILE_UI))]          # tylko nasze działy

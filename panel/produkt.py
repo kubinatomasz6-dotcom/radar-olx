@@ -11,7 +11,7 @@ C.setup()
 klucz = st.query_params.get("klucz", "")
 
 
-@st.cache_data(ttl=120, show_spinner="Zbieram dane o produkcie…")
+@st.cache_data(ttl=120, max_entries=30, show_spinner="Zbieram dane o produkcie…")
 def _dane(k):
     with C.connect() as c:
         return podglad.produkt(c, k)

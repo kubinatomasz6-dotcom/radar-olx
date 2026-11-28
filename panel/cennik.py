@@ -15,6 +15,7 @@ import pandas as pd
 import streamlit as st
 
 from panel import common as C
+from panel import widok as W
 from src import db as dbmod
 from src import katalog, wycena
 
@@ -29,7 +30,7 @@ ZRODLA = {"nasza_sprzedaz": "💸 nasza sprzedaż", "nasz_zakup": "🛒 nasz zak
           "olx_znikniecie": "📉 zniknęło z OLX"}
 
 
-@st.cache_data(ttl=60, show_spinner=False)
+@st.cache_resource(ttl=300, max_entries=1, show_spinner=False)      # wspólne, bez kopii
 def load() -> tuple[pd.DataFrame, str | None, pd.DataFrame]:
     with C.connect() as c:
         day = c.execute("SELECT MAX(dzien) FROM cennik_dzienny").fetchone()[0]
@@ -243,9 +244,19 @@ NO_WEEK = "zmiana_7d" not in df or df.zmiana_7d.isna().all()   # brak tygodnia h
 def editor(frame: pd.DataFrame, cols: list, key: str, rows: int = 22):
     cols = [c for c in cols if not (c == "zmiana_7d" and NO_WEEK)]
     shown = frame[cols].reset_index(drop=True)
+    for c in shown.columns:                         # liczby jako liczby (puste = puste, nie „None”), tekst bez „None”
+        if c in ("cena", "sprzedanych", "n_sprzedazy", "p25_ofert", "med_ofert", "n_ofert", "zmiana_7d", "cena_reczna"):
+            shown[c] = pd.to_numeric(shown[c], errors="coerce")
+        elif c == "notatka":
+            shown[c] = shown[c].fillna("")
+    if "klucz" in shown:                            # 🔍 = profil produktu (podgląd modelu) – dla każdego podzespołu
+        shown.insert(0, "profil", shown.klucz.map(W.link_produktu))
     e = st.data_editor(shown, hide_index=True, width="stretch", key=key, row_height=C.ROW_H,
-                       height=C.table_height(len(shown), rows), disabled=[c for c in cols if c not in EDITABLE],
-                       column_config=COLCFG)
+                       height=C.table_height(len(shown), rows),
+                       disabled=[c for c in shown.columns if c not in EDITABLE],
+                       column_config={**COLCFG, "profil": st.column_config.LinkColumn(
+                           "🔍", display_text="🔍", width=40,
+                           help="Profil produktu: realna cena, sprzedaże, oferty i wykresy tego modelu (nowa karta)")})
     return e, shown
 
 
