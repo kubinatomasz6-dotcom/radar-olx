@@ -54,6 +54,65 @@ def _lay(frame: pd.DataFrame) -> pd.DataFrame:
     return frame
 
 
+def _przerwy(dni) -> dict:
+    """Dni bez skanów w środku historii: {pierwszy dzień PO przerwie: [dni przerwy]}."""
+    dni = sorted(pd.to_datetime(pd.Series(list(dni))).dt.normalize().unique())
+    out = {}
+    for a, b in zip(dni, dni[1:]):
+        if (b - a).days > 1:
+            out[pd.Timestamp(b)] = list(pd.date_range(a + pd.Timedelta(days=1), b - pd.Timedelta(days=1), freq="D"))
+    return out
+
+
+PLYNNE = ["n_aktywnych", "med_sprzedazy", "med_ofert", "p25_ofert"]      # stan na koniec dnia -> interpolacja
+ZDARZENIA = ["n_sprzedanych", "n_nowych", "n_obnizek"]                    # wykryte po przerwie -> rozłożenie
+
+
+def _pelne_dni(p: str) -> list:
+    """Dni pełnych skanów działu – tylko wtedy bot wykrywa zniknięte (= sprzedane) ogłoszenia."""
+    with C.connect() as c:
+        try:
+            return [r[0] for r in c.execute("""SELECT DISTINCT date(run_ts, 'localtime') FROM run_stats
+                                                WHERE profile = ? AND complete = 1""", (p,))]
+        except Exception:      # noqa: BLE001
+            return []
+
+
+def _zalataj(d: pd.DataFrame, pelne: list) -> pd.DataFrame:
+    """Dziury po dniach bez skanów (np. 21–25.11): stan (aktywne, mediany cen) interpolowany liniowo między dniem przed
+    i po przerwie; zdarzenia wykryte pierwszego dnia PO przerwie (zniknięte = „sprzedane”, nowe, obniżki – stały się
+    gdzieś w przerwie) rozłożone równo na dni przerwy + ten dzień. Sprzedaże (zniknięcia) wykrywa tylko PEŁNY skan, więc
+    je rozkładamy między kolejne pełne skany. Kolumna szacunek=True dla tych dni."""
+    przerwy = _przerwy(d.d.unique())
+    okresy = {D_: g for D_, g in _przerwy(pelne).items() if d.d.min() <= D_ <= d.d.max()}
+    d = d.assign(szacunek=False)
+    if not przerwy and not okresy:
+        return d
+    full = pd.date_range(d.d.min(), d.d.max(), freq="D")
+    szac = {x for D_, g in [*przerwy.items(), *okresy.items()] for x in [*g, D_]}
+    stale = [c for c in d.columns if c not in PLYNNE + ZDARZENIA + ["d", "dzien", "szacunek"]]
+    parts = []
+    for _, g in d.groupby("klucz", sort=False):
+        g = g.set_index("d").reindex(full)
+        g[stale] = g[stale].ffill().bfill()
+        for c in PLYNNE:
+            if c in g:
+                g[c] = g[c].interpolate(limit_area="inside")
+        for c in ZDARZENIA:
+            for D_, gaps in (okresy if c == "n_sprzedanych" else przerwy).items():
+                idx = [x for x in [*gaps, D_] if x in g.index]
+                if c in g and D_ in g.index and pd.notna(g.at[D_, c]):
+                    g.loc[idx, c] = g.at[D_, c] / len(idx)
+        g["szacunek"] = g.index.isin(szac)
+        g = g[g[PLYNNE[:1] + ZDARZENIA].notna().any(axis=1)]
+        parts.append(g.rename_axis("d").reset_index())
+    out = pd.concat(parts, ignore_index=True)
+    out["dzien"] = out.d.dt.strftime("%Y-%m-%d")
+    for c in ZDARZENIA:
+        out[c] = out[c].fillna(0)
+    return out
+
+
 @st.cache_data(ttl=120, show_spinner=False)
 def daily(p: str) -> pd.DataFrame:
     with C.connect() as c:
@@ -64,7 +123,7 @@ def daily(p: str) -> pd.DataFrame:
     if d.empty:
         return d
     d["d"] = pd.to_datetime(d.dzien)
-    return _lay(d)
+    return _zalataj(_lay(d), _pelne_dni(p))
 
 
 @st.cache_data(ttl=120, show_spinner=False)
@@ -80,6 +139,16 @@ def sales(p: str) -> pd.DataFrame:
         return s
     s["d"] = pd.to_datetime(s.sold_at, utc=True, errors="coerce", format="ISO8601").dt.tz_convert(
         "Europe/Warsaw").dt.tz_localize(None)
+    # sprzedaże wykryte pierwszego dnia po przerwie w skanach stały się gdzieś w przerwie -> rozłóż je równo na dni
+    # przerwy + ten dzień (te same dni co w statystyki_dzienne), oznacz jako szacunek
+    s["szacunek"] = False
+    for D_, gaps in _przerwy(_pelne_dni(p)).items():
+        m = s.d.dt.normalize() == D_
+        if m.any():
+            idx = [*gaps, D_]
+            pos = pd.Series(range(int(m.sum())), index=s.index[m]) % len(idx)
+            s.loc[m, "d"] = [idx[i] + (t - t.normalize()) for i, t in zip(pos, s.loc[m, "d"])]
+            s.loc[m, "szacunek"] = True
     return _lay(s)
 
 
@@ -218,6 +287,34 @@ def table(frame: pd.DataFrame, cfg: dict | None = None, label: str = "Tabela dan
                      height=C.table_height(len(frame), 14), column_config=cfg or {})
 
 
+def przerwa_info(frame: pd.DataFrame) -> None:
+    """Podpis pod wykresem, gdy w okresie są dni bez skanów (wartości oszacowane)."""
+    if frame is None or frame.empty or "szacunek" not in frame or not frame.szacunek.any():
+        return
+    dni = sorted(frame[frame.szacunek].d.dt.normalize().unique())
+    zakres = ", ".join(f"{pd.Timestamp(a):%d.%m}" if a == b else f"{pd.Timestamp(a):%d.%m}–{pd.Timestamp(b):%d.%m}"
+                       for a, b in _ciagi(dni))
+    st.caption(f"Dni {zakres}: przerwa w skanach – wartości oszacowane. Ceny i liczba ogłoszeń: linia między dniem "
+               "przed i po przerwie (bez kropek). Sprzedaże (wykrywane tylko przy pełnym skanie) rozłożone równo na dni "
+               "od poprzedniego pełnego skanu (bledsze słupki).")
+
+
+def _ciagi(dni):
+    out, start, prev = [], None, None
+    for x in dni:
+        x = pd.Timestamp(x)
+        if start is None:
+            start = prev = x
+        elif (x - prev).days == 1:
+            prev = x
+        else:
+            out.append((start, prev))
+            start = prev = x
+    if start is not None:
+        out.append((start, prev))
+    return out
+
+
 def xday():
     """Oś dni: podziałka co dzień (przy długim okresie co kilka dni), bez godzin."""
     n_days = max(1, min(N or span_days, span_days))
@@ -280,9 +377,10 @@ with T[0]:
                         x="d:T", y="price:Q", tooltip=[alt.Tooltip("model:N", title="Model"),
                                                        alt.Tooltip("price:Q", title="Sprzedaż", format=",.0f")]))
                 layers.append(alt.Chart(lines).mark_line(strokeWidth=2).encode(**enc))
-                layers.append(alt.Chart(lines).mark_point(size=60, filled=True, opacity=1).encode(
+                layers.append(alt.Chart(lines[~lines.szacunek]).mark_point(size=60, filled=True, opacity=1).encode(
                     **enc, shape=alt.Shape("model:N", scale=MSHP, legend=None), tooltip=tip))
                 st.altair_chart(alt.layer(*layers).properties(height=300), width="stretch")
+                przerwa_info(lines)
                 st.caption("Linia = mediana dnia, szare kropki = pojedyncze sprzedaże" if tryb == "Cena sprzedaży"
                            else "Mediana cen wystawienia aktywnych ogłoszeń na koniec dnia")
                 table(lines.pivot_table(index="d", columns="model", values="cena").reset_index()
@@ -311,19 +409,23 @@ with T[1]:
         y_a = alt.Y("n_aktywnych:Q", title=None, axis=alt.Axis(tickCount=4, format="d", domain=False))
         st.altair_chart(alt.layer(
             alt.Chart(sub).mark_line(strokeWidth=2).encode(x=xday(), y=y_a, color=enc_c),
-            alt.Chart(sub).mark_point(size=55, filled=True, opacity=1).encode(
+            alt.Chart(sub[~sub.szacunek]).mark_point(size=55, filled=True, opacity=1).encode(
                 x=xday(), y=y_a, color=enc_c, shape=alt.Shape("model:N", scale=MSHP, legend=None),
                 tooltip=[alt.Tooltip("model:N", title="Model"), alt.Tooltip("d:T", title="Dzień", format="%d.%m"),
                          alt.Tooltip("n_aktywnych:Q", title="Aktywnych")])).properties(height=240), width="stretch")
         st.markdown("**Ile sprzedało się dziennie** (ta sama oś czasu)")
-        st.altair_chart(alt.Chart(sub[sub.n_sprzedanych > 0]).mark_bar(size=18, stroke=V["bg"], strokeWidth=2)
+        st.altair_chart(alt.Chart(sub[sub.n_sprzedanych > 0].assign(szac=lambda x: x.szacunek.map(
+                            {True: "szacunek", False: "dane"}))).mark_bar(size=18, stroke=V["bg"], strokeWidth=2)
                         .encode(x=xday(), y=alt.Y("sum(n_sprzedanych):Q", title=None, stack="zero",
-                                                    axis=alt.Axis(tickCount=4, format="d", domain=False)),
+                                                    axis=alt.Axis(tickCount=4, format=".0f", domain=False)),
                                 color=alt.Color("model:N", scale=MCOL, legend=None),
+                                opacity=alt.Opacity("szac:N", scale=alt.Scale(domain=["dane", "szacunek"],
+                                                                              range=[1, 0.4]), legend=None),
                                 tooltip=[alt.Tooltip("model:N", title="Model"),
                                          alt.Tooltip("d:T", title="Dzień", format="%d.%m"),
                                          alt.Tooltip("sum(n_sprzedanych):Q", title="Sprzedanych")])
                         .properties(height=170), width="stretch")
+        przerwa_info(sub)
         table(sub.pivot_table(index="d", columns="model", values=["n_aktywnych", "n_sprzedanych"]).reset_index()
               .pipe(lambda x: x.set_axis([" ".join(c).strip() if isinstance(c, tuple) else c for c in x.columns], axis=1)))
 
