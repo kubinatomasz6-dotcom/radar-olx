@@ -201,8 +201,11 @@ def wykres_rynku(m: dict, cena: float | None = None) -> None:
         ld = pd.DataFrame(lines)
         layers.append(alt.Chart(ld).mark_rule(strokeWidth=2.5, strokeDash=[5, 3]).encode(
             x="x:Q", color=alt.Color("kolor:N", scale=None), tooltip=[alt.Tooltip("co:N", title="")]))
-        layers.append(alt.Chart(ld).mark_text(align="left", dx=4, dy=-58, fontSize=12, fontWeight="bold").encode(
-            x="x:Q", text="co:N", color=alt.Color("kolor:N", scale=None)))
+        # podpisy linii jako legenda pod wykresem (na wąskim ekranie tekst na wykresie nachodził na siebie)
+        st.html('<div style="display:flex;flex-wrap:wrap;gap:4px 16px;font-size:12.5px;color:var(--muted);margin:2px 0 4px">'
+                + "".join(f'<span style="display:inline-flex;align-items:center;gap:6px"><i style="display:inline-block;'
+                          f'width:14px;height:3px;background:{k}"></i>{html.escape(c)}</span>' for c, k in zip(ld.co, ld.kolor))
+                + "</div>")
     st.altair_chart(alt.layer(*layers).properties(height=170), width="stretch")
 
 

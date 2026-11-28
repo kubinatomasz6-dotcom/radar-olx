@@ -57,13 +57,16 @@ st.html("""<style>
 .pg-sec{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:18px 20px}
 .pg-h{font-family:var(--head);font-size:18px;font-weight:700;margin:0}
 .pg-hs{font-size:13px;color:var(--muted)}.pg-hs b{color:var(--ink)}
-.pg-bar{position:relative;height:66px;margin:14px 8px 0}
+.pg-bar{position:relative;height:56px;margin:12px 8px 0}
 .pg-bar .t{position:absolute;left:0;right:0;top:27px;height:10px;border-radius:99px;background:var(--soft)}
 .pg-bar .q{position:absolute;top:27px;height:10px;border-radius:99px;background:color-mix(in srgb,var(--acc) 30%,transparent)}
 .pg-bar .z{position:absolute;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:3px;white-space:nowrap}
 .pg-bar .z span{font-size:11.5px;font-weight:600}
 .pg-bar .z i{display:block;border-radius:99px}
 .pg-sk{display:flex;justify-content:space-between;font-family:var(--mono);font-size:11.5px;color:var(--muted)}
+.pg-leg{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:12.5px;color:var(--muted)}
+.pg-leg .lg{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.pg-leg .lg i{display:inline-block;width:10px;height:10px;border-radius:3px}.pg-leg b{color:var(--ink);font-weight:650}
 .pg-kaf{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
 .pg-kaf div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:12px 14px}
 .pg-kaf small{font-size:12px;color:var(--muted)}.pg-kaf b{display:block;font-family:var(--head);font-size:22px;margin-top:2px}
@@ -141,14 +144,30 @@ with right:
     b[0].link_button("Otwórz na OLX ↗", o["link"], type="primary", width="stretch")
     if m:
         b[1].link_button(f"Profil produktu: {W.nazwa_produktu(m)}", W.link_produktu(m["klucz"]), width="stretch")
-    with st.popover("Wiadomość do sprzedawcy" + (f" (propozycja {W.zl(docel)})" if docel and docel < cena else ""),
-                    icon=":material/mail:", width="stretch"):
-        from src import wiadomosci
-        tekst, _ = wiadomosci.generate({"id": o["id"], "profile": o["dzial"], "title": o["tytul"], "price": o["cena"],
-                                        "market_median": w.get("wartosc"), "przesylka": o["przesylka"],
-                                        "lokalnie": not o["przesylka"], "city": o.get("miasto")}, o["opis"],
-                                       target=docel if (docel or 0) < cena else None)
-        st.caption("Skopiuj (ikonka w rogu) i wklej sprzedawcy na OLX.")
+    # ✉️ wiadomość do sprzedawcy (28.11): pisze AI na podstawie opisu i wszystkich danych, zawsze celuje w niższą cenę
+    from src import negocjacje, wiadomosci
+    kw = negocjacje.kwota_startowa(cena, docel, (m or {}).get("cena_sprzedazy"))
+    with st.expander(f"Wiadomość do sprzedawcy – propozycja ok. {W.zl(kw)}", icon=":material/mail:",
+                     expanded=bool(st.session_state.get(f"msg_{oid}"))):
+        if st.button("Napisz wiadomość (AI)", key=f"msg_btn_{oid}", type="primary", icon=":material/auto_awesome:",
+                     help="AI czyta opis i dane z naszej bazy i pisze wiadomość, która zbija cenę"):
+            with st.spinner("AI pisze wiadomość…"):
+                try:
+                    st.session_state[f"msg_{oid}"] = ("ai", negocjacje.napisz(o, w, m))
+                except Exception as ex:                     # noqa: BLE001 – brak klucza / błąd API -> szablon
+                    st.session_state[f"msg_{oid}"] = ("blad", str(ex)[:200])
+        stan_msg = st.session_state.get(f"msg_{oid}")
+        if stan_msg and stan_msg[0] == "ai":
+            tekst = stan_msg[1]
+            st.caption("Napisane przez AI – przeczytaj przed wysłaniem. Kliknij ponownie, żeby dostać inną wersję.")
+        else:
+            if stan_msg and stan_msg[0] == "blad":
+                st.warning(f"AI niedostępne ({stan_msg[1]}) – poniżej gotowy szablon.", icon=":material/info:")
+            tekst, _ = wiadomosci.generate({"id": o["id"], "profile": o["dzial"], "title": o["tytul"], "price": o["cena"],
+                                            "market_median": w.get("wartosc"), "przesylka": o["przesylka"],
+                                            "lokalnie": not o["przesylka"], "city": o.get("miasto")}, o["opis"],
+                                           target=kw)
+            st.caption("Szablon (bez AI). „Napisz wiadomość (AI)” da wiadomość dopasowaną do opisu i rynku.")
         st.code(tekst, language=None, wrap_lines=True)
 
 # ---------------- ryzyka ----------------
@@ -170,9 +189,11 @@ if m and (m.get("ceny_sprzedazy") or m.get("ceny_ofert")):
     x = lambda v: max(0.0, min(100.0, (v - lo) / (hi - lo) * 100)) if hi > lo else 50.0   # noqa: E731
     pas = (f'<div class="q" style="left:{x(sp.quantile(.25)):.1f}%;width:{x(sp.quantile(.75)) - x(sp.quantile(.25)):.1f}%"'
            f' title="połowa sprzedaży mieściła się w tym przedziale"></div>' if len(sp) >= 4 else "")
-    zn = "".join(f'<div class="z" style="left:{x(v):.1f}%;top:{0 if gora else 24}px"><span style="color:{k};'
-                 f'font-weight:{800 if ta else 600}">{e(lab)} {W.zl(v)}</span><i style="width:{4 if ta else 3}px;'
-                 f'height:{34 if ta else 22}px;background:{k}"></i></div>' for lab, v, k, gora, ta in znaczniki)
+    # 28.11: na pasku same kreski, podpisy w legendzie pod spodem (na telefonie podpisy nachodziły na siebie)
+    zn = "".join(f'<div class="z" style="left:{x(v):.1f}%;top:{14 if ta else 20}px"><i style="width:{5 if ta else 3}px;'
+                 f'height:{36 if ta else 24}px;background:{k}"></i></div>' for lab, v, k, gora, ta in znaczniki)
+    leg = "".join(f'<span class="lg"><i style="background:{k}"></i>{e(lab)} <b>{W.zl(v)}</b></span>'
+                  for lab, v, k, gora, ta in znaczniki)
     zd = []
     if m.get("taniej_sprzedanych_proc") is not None:
         zd.append(f"taniej sprzedało się <b>{m['taniej_sprzedanych_proc']}%</b> egzemplarzy")
@@ -180,7 +201,8 @@ if m and (m.get("ceny_sprzedazy") or m.get("ceny_ofert")):
     st.html(f'<div class="pg-sec"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px">'
             f'<h2 class="pg-h">Gdzie jest ta cena na rynku</h2><span class="pg-hs">{" · ".join(zd)}</span></div>'
             f'<div class="pg-bar"><div class="t"></div>{pas}{zn}</div>'
-            f'<div class="pg-sk"><span>{W.zl(lo)}</span><span>{W.zl(hi)}</span></div></div>')
+            f'<div class="pg-sk"><span>{W.zl(lo)}</span><span>{W.zl(hi)}</span></div>'
+            f'<div class="pg-leg">{leg}</div></div>')
 
 # ---------------- rynek modelu ----------------
 if m:
