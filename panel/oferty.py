@@ -163,7 +163,7 @@ def ceny() -> dict:
                                   "(SELECT MAX(dzien) FROM cennik_dzienny) AND cena IS NOT NULL"))
         except Exception:      # noqa: BLE001
             return {}
-widok = "📋 Lista" if MOB else (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📋 Lista" if SWIEZE else "📂 Grupami",
+widok = (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📂 Grupami",     # 28.11: też Świeże i telefon
                               key=KP + "widok",
                               label_visibility="collapsed") or "📂 Grupami") if prof else "📋 Lista"
 if widok == "📂 Grupami" and len(d):
@@ -194,6 +194,10 @@ if widok == "📂 Grupami" and len(d):
                      + (f" · najlepszy zysk {C.zl_signed(best)}" if pd.notna(best) else ""))
             with st.expander(label, expanded=bool(szukaj) or len(sekcje) == 1):
                 key = KP + "t_" + re.sub(r"\W", "_", f"{prof}_{grp}_{sek}")
+                if MOB:                              # telefon: w serii lista ofert zamiast tabel
+                    W.lista_telefon(g.assign(foto=g.foto if "foto" in g else None), key + "_mb", n=20)
+                    chosen_parts.append(g.head(0))
+                    continue
                 # dodatkowy szczebel jak w Cenniku: modele serii (klik = tylko jego oferty niżej)
                 mk = g.pozycja_klucz.map(model_of)
                 mt = (g.assign(model=mk).groupby("model")

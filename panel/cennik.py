@@ -391,9 +391,20 @@ with left:
             color = alt.Color("typ:N", title=None, scale=alt.Scale(domain=TYP, range=[V["s1"], V["muted"], V["s2"]]),
                               legend=alt.Legend(orient="top", direction="horizontal", labelLimit=260))
             x = alt.X("d:T", title=None, axis=alt.Axis(format=xfmt, labelAngle=0, tickCount=6, domain=False))
-            y = alt.Y("price:Q", title=None, scale=alt.Scale(zero=False, nice=True),
-                      axis=alt.Axis(tickCount=5, labelExpr=PL_NUM + " + ' zł'", domain=False))
-            pts = alt.Chart(s).mark_circle(size=80, opacity=0.85).encode(
+            # czytelność (28.11): oś cen od 3. do 97. percentyla – pojedyncze skrajne ceny (np. 35 000 zł przy medianie
+            # 3 300 zł) nie spłaszczają reszty; kropki z jednego dnia rozsunięte w poziomie; linia = mediana dnia
+            q_lo, q_hi = s.price.quantile(.03), s.price.quantile(.97)
+            pad = max((q_hi - q_lo) * 0.08, 1)
+            dom = [max(0, q_lo - pad), q_hi + pad]
+            poza = int(((s.price < dom[0]) | (s.price > dom[1])).sum())
+            y = alt.Y("price:Q", title=None, scale=alt.Scale(domain=dom, zero=False, nice=True, clamp=True),
+                      axis=alt.Axis(tickCount=6, labelExpr=PL_NUM + " + ' zł'", domain=False))
+            rng = np.random.default_rng(0)
+            s["d0"] = s.d                                    # prawdziwy czas – wraca do tabeli po wykresie
+            s["d"] = s.d.dt.normalize() + pd.to_timedelta(rng.uniform(1, 23, len(s)), unit="h")
+            med = (s[s.do_ceny == 1].assign(dz=s.d.dt.normalize() + pd.Timedelta(hours=12)).groupby("dz").price.median()
+                   .reset_index().rename(columns={"dz": "d"}))
+            pts = alt.Chart(s).mark_circle(size=34, opacity=0.55).encode(
                 x=x, y=y, color=color,
                 tooltip=[alt.Tooltip("nazwa:N", title="Model"), alt.Tooltip("price:Q", title="Cena", format=",.0f"),
                          alt.Tooltip("d:T", title="Kiedy", format="%d.%m %H:%M"),
@@ -407,7 +418,15 @@ with left:
                 layers.append(alt.Chart(h).mark_line(strokeWidth=2, point=alt.OverlayMarkDef(size=45, filled=True)).encode(
                     x=x, y=y, color=color, tooltip=[alt.Tooltip("dzien:N", title="Dzień"),
                                                      alt.Tooltip("cena:Q", title="Cena w cenniku", format=",.0f")]))
-            st.altair_chart(alt.layer(*layers).properties(height=260), width="stretch")
+            if len(med) > 1:
+                layers.append(alt.Chart(med).mark_line(strokeWidth=2.5, color=V["text"]).encode(
+                    x=x, y=y, tooltip=[alt.Tooltip("d:T", title="Dzień", format="%d.%m"),
+                                       alt.Tooltip("price:Q", title="Mediana dnia", format=",.0f")]))
+            st.altair_chart(alt.layer(*layers).properties(height=320), width="stretch")
+            st.caption("Kropka = jedna sprzedaż (z jednego dnia rozsunięte w poziomie), ciemna linia = mediana dnia."
+                       + (f" Oś przycięta do typowych cen – {poza} skrajnych sprzedaży jest na krawędzi wykresu "
+                          f"(pełne ceny w tabeli niżej)." if poza else ""))
+            s["d"] = s.pop("d0")
             s["kiedy"] = s.d.dt.strftime("%d.%m %H:%M")
             s["skad"] = s.zrodlo.map(ZRODLA).fillna(s.zrodlo)
             s["w_cenie"] = s.do_ceny.map({1: "✅", 0: "—"}) + s.powod.fillna("").map(lambda t_: f" {t_}" if t_ else "")

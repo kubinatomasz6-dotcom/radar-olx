@@ -198,7 +198,7 @@ def model(conn, klucz: str, price: float | None, oid: int | None = None, klucz_w
     ceny_akt = [a["cena"] for a in akt if a["id"] != oid]
     return {"klucz": klucz, "nazwa": nazwa, "cena_sprzedazy": last.get("cena"), "sprzedazy_60d": last.get("n_sprzedazy"),
             "ofert_teraz": len(akt), "mediana_ofert": last.get("med_ofert"), "p25_ofert": last.get("p25_ofert"),
-            "sprzedaze": sales[:30], "ceny_sprzedazy": clean, "ceny_ofert": ceny_akt,
+            "sprzedaze": sales[:30], "sprzedaze_wszystkie": sales, "ceny_sprzedazy": clean, "ceny_ofert": ceny_akt,
             "mediana_dni_do_sprzedazy": dni[len(dni) // 2] if dni else None,
             "taniej_sprzedanych_proc": _pct_below(clean, price), "taniej_ofert": sum(1 for x in ceny_akt if x < (price or 0)),
             "konkurencja": [a for a in akt if a["id"] != oid][:limit], "trend": trend}
