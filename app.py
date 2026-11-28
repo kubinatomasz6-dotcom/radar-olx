@@ -151,10 +151,13 @@ def _haslo_ok() -> bool:
     from panel import logowanie as L
     pin = (os.getenv("PANEL_PIN", "").strip() or "".join(_re.findall(r"\d", haslo)) or haslo)
     blokada = _blokada_pin()
-    wpis = st.query_params.get("pin")
+    wpis = st.session_state.pop("_pin_proba", None)   # z ukrytego pola (klawiatura w ramce)
+    if wpis is None and st.query_params.get("pin") is not None:   # zapas: ?pin=…
+        wpis = st.query_params.get("pin")
+    st.query_params.pop("pin", None)
     blad = ""
     if wpis is not None:
-        st.query_params.pop("pin", None)
+        st.session_state["_pin_n"] = st.session_state.get("_pin_n", 0) + 1
         wpis = wpis if isinstance(wpis, str) else ""
         if not blokada and hmac.compare_digest(wpis, pin):
             st.session_state["_zalogowany"] = True
@@ -169,9 +172,14 @@ def _haslo_ok() -> bool:
             blokada = _blokada_pin()
     if blokada:
         blad = f"Za dużo prób – spróbuj za {blokada} min"
-    st.html(L.STRONA_CSS + "<style>.st-key-pinekran iframe{height:100vh !important;height:100dvh !important}</style>")
+    st.html(L.STRONA_CSS)
+    def _pin_wpisany() -> None:
+        st.session_state["_pin_proba"] = st.session_state.get("pin_wpis", "")
+        st.session_state["pin_wpis"] = ""
+
+    st.text_input("PIN", key="pin_wpis", on_change=_pin_wpisany, label_visibility="collapsed")
     with st.container(key="pinekran"):
-        st.iframe(L.strona(len(pin), blad, bool(blokada)), height=700)
+        st.iframe(L.strona(len(pin), blad, bool(blokada), st.session_state.get("_pin_n", 0)), height=700)
     return False
 
 

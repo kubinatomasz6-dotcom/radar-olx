@@ -14,7 +14,9 @@ STRONA_CSS = """<style>
 [data-testid="stApp"]{background:#090C11 !important}
 [data-testid="stMainBlockContainer"],.block-container{max-width:none !important;padding:0 !important}
 [data-testid="stVerticalBlock"]{gap:0 !important}
-iframe{display:block;width:100% !important;border:0}
+.st-key-pinekran iframe{position:fixed !important;inset:0 !important;width:100vw !important;height:100vh !important;
+  height:100dvh !important;max-width:none !important;border:0;z-index:999990;display:block}
+.st-key-pin_wpis{position:fixed !important;left:-9999px !important;top:0;opacity:0;pointer-events:none}
 </style>"""
 
 HTML = r"""<!doctype html><html lang="pl"><head><meta charset="utf-8">
@@ -80,7 +82,14 @@ keys.forEach(function(k){var b=document.createElement('button');b.type='button';
   b.dataset.k=k; if(ZABLOK&&k) b.disabled=true; pad.appendChild(b);});
 function draw(){Array.prototype.forEach.call(cells.children,function(c,i){c.classList.toggle('on',i<v.length);c.classList.toggle('cur',i===v.length);});}
 function go(){cells.classList.add('ok');sub.classList.remove('err');sub.textContent='Sprawdzam…';
-  try{var w=window.parent,u=new URL(w.location.href);u.searchParams.set('pin',v);w.location.replace(u.toString());}catch(e){}}
+  /* wpis do ukrytego pola Streamlit na stronie (ramka ma dostęp do strony) – bez przeładowania */
+  var ok=false;try{var w=window.parent,el=w.document.querySelector('.st-key-pin_wpis input');
+    if(el){var set=Object.getOwnPropertyDescriptor(w.HTMLInputElement.prototype,'value').set;
+      el.focus();set.call(el,v);el.dispatchEvent(new w.Event('input',{bubbles:true}));
+      el.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter',code:'Enter',keyCode:13,which:13,bubbles:true}));
+      el.blur();ok=true;}}catch(e){}
+  setTimeout(function(){if(document.body){v='';cells.classList.remove('ok');draw();sub.textContent=ok?
+    'Nie udało się sprawdzić – wpisz jeszcze raz':'Odśwież stronę i wpisz kod jeszcze raz';sub.classList.add('err');}},8000);}
 function press(k){if(ZABLOK||cells.classList.contains('ok'))return;
   if(cells.classList.contains('err')){cells.classList.remove('err');}
   if(k==='⌫'){v=v.slice(0,-1);}else if(/^\d$/.test(k)&&v.length<N){v+=k;}
@@ -95,6 +104,7 @@ draw();
 </script></body></html>"""
 
 
-def strona(n: int, blad: str = "", zablokowane: bool = False) -> str:
-    return (HTML.replace("__N__", str(int(n))).replace("__BLAD__", json.dumps(blad))
+def strona(n: int, blad: str = "", zablokowane: bool = False, proba: int = 0) -> str:
+    """proba – numer próby, żeby ramka odświeżyła się także przy tym samym komunikacie."""
+    return (f"<!-- {proba} -->" + HTML.replace("__N__", str(int(n))).replace("__BLAD__", json.dumps(blad))
             .replace("__ZABLOK__", "true" if zablokowane else "false"))
