@@ -34,21 +34,12 @@ ZAKLADKI = {"Na stanie": ["w magazynie", "wystawione", "zarezerwowane"], "Niewys
             "Sprzedane": ["sprzedane"], "Zwroty / straty": ["zwrot / strata"], "Wszystko": M.STATUSY}
 KOLOR = {"w magazynie": "#64748B", "wystawione": "#3B6BF5", "zarezerwowane": "#D97706", "sprzedane": "#059669",
          "zwrot / strata": "#DC2626"}
-NA_STRONE = 40
 
 st.html("""<style>
 .ek-strip{display:flex;flex-wrap:wrap;gap:8px 22px;align-items:baseline;padding:10px 14px;border:1px solid var(--line);
   border-radius:14px;background:var(--card);margin-bottom:4px}
 .ek-strip span{font-size:12.5px;color:var(--muted)}
 .ek-strip b{font-family:var(--head);font-size:17px;color:var(--ink);margin-left:6px;letter-spacing:-.01em}
-.ek-n{font-weight:650;font-size:14.5px;line-height:1.3}
-.ek-m{font-size:12.5px;color:var(--muted);margin-top:2px}
-.ek-p{font-family:var(--mono);font-size:13px;line-height:1.5}
-.ek-p small{font-family:var(--body);color:var(--muted);font-size:11.5px;margin-right:6px}
-.ek-b{display:inline-block;font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;border-radius:99px;
-  padding:2px 9px;border:1px solid currentColor}
-.ek-z{font-family:var(--mono);font-weight:700;font-size:13.5px;margin-top:4px}
-[class*="st-key-ek_it_"]{padding:2px 0}
 </style>""")
 
 
@@ -227,8 +218,8 @@ st.html('<div class="ek-strip">'
         f'<span>W towarze<b>{ZL(s["towar"])}</b> · {s["pozycji_w_towarze"]} poz.</span>'
         f'<span>Zarobione<b>{ZL(s["zysk"])}</b> · {s["sprzedanych"]} sprzedanych</span>'
         f'<span>Marża<b>{(str(round(s["marza_pct"])) + "%") if s["sprzedanych"] else "—"}</b></span>'
-        f'<span>Sprzedaż średnio po<b>{(str(round(s["srednio_dni"])) + " dniach") if s["srednio_dni"] is not None else "—"}</b></span>'
-        "</div>")
+        + (f'<span>Sprzedaż średnio po<b>{round(s["srednio_dni"])} dniach</b></span>' if s["srednio_dni"] is not None else "")
+        + "</div>")
 
 # ---------------- pasek akcji ----------------
 licz = d.status.value_counts()
@@ -255,82 +246,88 @@ if q.strip():
 by, asc = SORT[sort]
 v = v.sort_values(by, ascending=asc, na_position="last")
 
-# ---------------- lista towaru ----------------
+# ---------------- tabela towaru (jak reszta tabel w panelu) + akcje dla zaznaczonego wiersza ----------------
 if v.empty:
     st.info("Brak pozycji w tym widoku." + (" Kliknij „Dodaj towar”, żeby wpisać pierwszy zakup." if d.empty else ""))
-ile = st.session_state.get("ek_ile", NA_STRONE)
-for _, r in v.head(ile).iterrows():
+koszt_all = v.cena_zakupu.fillna(0) + v.koszty.fillna(0)
+tab = pd.DataFrame({
+    "nazwa": v.nazwa, "dzial": v.dzial.map(DZ).fillna("—"), "ilosc": v.ilosc, "status": v.status,
+    "cena_zakupu": v.cena_zakupu, "cena_wystawienia": v.cena_wystawienia, "cena_sprzedazy": v.cena_sprzedazy,
+    "zysk": v.zysk.where(v.status == "sprzedane", (v.cena_wystawienia - koszt_all).where(v.cena_wystawienia.notna())),
+    "bot": v.id.map(wb) if wb is not None else None,
+    "data_zakupu": pd.to_datetime(v.data_zakupu), "dni": v.dni_w_magazynie, "link": v.link, "notatka": v.notatka,
+}, index=v.index)
+if wb is None:
+    tab = tab.drop(columns="bot")
+c = C.colors()
+kol_st = {"w magazynie": c["muted"], "wystawione": c["blue"], "zarezerwowane": c["warn"], "sprzedane": c["good"],
+          "zwrot / strata": c["bad"]}
+sty = (tab.style
+       .map(lambda x: f"color:{kol_st.get(x, '')};font-weight:600" if x in kol_st else "", subset=["status"])
+       .map(lambda x: (f"color:{c['good']};font-weight:600" if x > 0 else f"color:{c['muted']}")
+            if pd.notna(x) and x else "", subset=["zysk"])
+       .apply(lambda col: ["font-style:italic" if st_ != "sprzedane" and pd.notna(z) else ""
+                           for st_, z in zip(v.status, col)], subset=["zysk"]))
+zl_ = lambda lab, h=None: st.column_config.NumberColumn(lab, format="%.0f zł", help=h)  # noqa: E731
+ev = st.dataframe(sty, hide_index=True, width="stretch", height=C.table_height(len(tab), 18), row_height=C.ROW_H,
+                  on_select="rerun", selection_mode="single-row", key=f"ek_tab_{zak}",
+                  column_config={
+                      "nazwa": st.column_config.TextColumn("Nazwa", width="large"),
+                      "dzial": st.column_config.TextColumn("Dział"),
+                      "ilosc": st.column_config.NumberColumn("Szt.", format="%d", width=50),
+                      "status": st.column_config.TextColumn("Status"),
+                      "cena_zakupu": zl_("Zakup", "Za wszystkie sztuki"),
+                      "cena_wystawienia": zl_("Wystawione za"),
+                      "cena_sprzedazy": zl_("Sprzedane za", "Za wszystkie sztuki"),
+                      "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł",
+                                                            help="Sprzedane: zarobek po kosztach i prowizji. Pozostałe "
+                                                                 "(kursywa): ile zarobimy, jeśli sprzedamy za cenę "
+                                                                 "wystawienia."),
+                      "bot": zl_("Bot: sprzedamy za", "Wycena z cennika bota (orientacyjnie)"),
+                      "data_zakupu": st.column_config.DateColumn("Kupione", format="DD.MM.YYYY"),
+                      "dni": st.column_config.NumberColumn("Dni", format="%d",
+                                                           help="Na stanie (albo do sprzedaży, jeśli sprzedane)"),
+                      "link": st.column_config.LinkColumn("Link", display_text="↗", width=50),
+                      "notatka": st.column_config.TextColumn("Notatka", width="medium"),
+                  })
+rows = ev.selection.rows if ev and ev.selection else []
+if rows:
+    r = v.iloc[rows[0]]
     rid = int(r["id"])
-    koszt = (r["cena_zakupu"] or 0) + (r["koszty"] or 0)
-    meta = [DZ.get(r["dzial"], r["dzial"] or "—")]
-    if (r["ilosc"] or 1) > 1:
-        meta.append(f"{int(r['ilosc'])} szt.")
-    if pd.notna(r["data_zakupu"]):
-        meta.append(f"kupione {r['data_zakupu']:%d.%m.%Y}")
-    if pd.notna(r["dni_w_magazynie"]):
-        meta.append(f"{int(r['dni_w_magazynie'])} dni" + (" do sprzedaży" if r["status"] == "sprzedane" else " na stanie"))
-    if r["notatka"]:
-        meta.append(html.escape(str(r["notatka"])))
-    ceny = f'<div class="ek-p"><small>zakup</small>{ZL(r["cena_zakupu"])}</div>'
-    if pd.notna(r["cena_wystawienia"]):
-        ceny += f'<div class="ek-p"><small>wystawione</small>{ZL(r["cena_wystawienia"])}</div>'
-    if r["status"] == "sprzedane":
-        ceny += f'<div class="ek-p"><small>sprzedane</small>{ZL(r["cena_sprzedazy"])}</div>'
-    elif wb is not None and rid in wb.index and pd.notna(wb[rid]):
-        ceny += f'<div class="ek-p"><small>bot: sprzedamy za</small>{ZL(wb[rid])}</div>'
-    kol = KOLOR.get(r["status"], "#64748B")
-    if r["status"] == "sprzedane":
-        z = r["zysk"]
-        wynik = f'<div class="ek-z" style="color:{"var(--good)" if z and z > 0 else "var(--bad)"}">{ZLS(z)}</div>'
-    elif pd.notna(r["cena_wystawienia"]):
-        wynik = f'<div class="ek-m">jeśli sprzedamy za tyle: {ZLS(r["cena_wystawienia"] - koszt)}</div>'
-    else:
-        wynik = ""
-    with st.container(border=True, key=f"ek_it_{rid}"):
-        c = st.columns([4.6, 2.1, 2.0, 2.3], vertical_alignment="center")
-        link = (f' <a href="{html.escape(r["link"])}" target="_blank" rel="noopener">↗</a>' if r["link"] else "")
-        c[0].html(f'<div class="ek-n">{html.escape(r["nazwa"])}{link}</div><div class="ek-m">{" · ".join(meta)}</div>')
-        c[1].html(ceny)
-        c[2].html(f'<span class="ek-b" style="color:{kol}">{r["status"]}</span>{wynik}')
-        with c[3]:
-            b = st.columns([3, 1], vertical_alignment="center")
-            if r["status"] == "w magazynie":
-                if b[0].button("Wystaw", key=f"ek_w_{rid}", icon=":material/sell:", width="stretch", disabled=not LOCAL):
-                    okno_wystaw(r)
-            elif r["status"] == "wystawione":
-                if b[0].button("Sprzedane", key=f"ek_s_{rid}", icon=":material/payments:", type="primary",
-                               width="stretch", disabled=not LOCAL):
-                    okno_sprzedaj(r)
-            elif r["status"] == "zarezerwowane":
-                if b[0].button("Sprzedane", key=f"ek_s_{rid}", icon=":material/payments:", type="primary",
-                               width="stretch", disabled=not LOCAL):
-                    okno_sprzedaj(r)
-            with b[1].popover("", icon=":material/more_horiz:", disabled=not LOCAL):
-                if st.button("Edytuj", key=f"ek_e_{rid}", icon=":material/edit:", width="stretch"):
-                    okno_edytuj(r)
-                if r["status"] == "wystawione" and st.button("Rezerwacja", key=f"ek_r_{rid}",
-                                                             icon=":material/bookmark:", width="stretch"):
-                    if _zapisz(_rekord(r) | {"status": "zarezerwowane"}, rid, f"Ekwipunek: rezerwacja „{r['nazwa']}”",
-                               f"„{r['nazwa']}” zarezerwowane."):
-                        st.rerun()
-                if r["status"] == "zarezerwowane" and st.button("Cofnij rezerwację", key=f"ek_cr_{rid}",
-                                                                icon=":material/undo:", width="stretch"):
-                    if _zapisz(_rekord(r) | {"status": "wystawione"}, rid, f"Ekwipunek: bez rezerwacji „{r['nazwa']}”",
-                               f"„{r['nazwa']}” znów wystawione."):
-                        st.rerun()
-                if r["status"] in ("w magazynie", "wystawione", "zarezerwowane") and st.button(
-                        "Zwrot / strata", key=f"ek_z_{rid}", icon=":material/report:", width="stretch"):
-                    if _zapisz(_rekord(r) | {"status": "zwrot / strata"}, rid, f"Ekwipunek: strata „{r['nazwa']}”",
-                               f"„{r['nazwa']}” oznaczone jako zwrot / strata."):
-                        st.rerun()
-                if st.toggle("Pokaż usuwanie", key=f"ek_du_{rid}"):
-                    if st.button("Usuń na zawsze", key=f"ek_d_{rid}", icon=":material/delete:", width="stretch"):
-                        _usun(rid, r["nazwa"])
-                        st.rerun()
-if len(v) > ile:
-    if st.button(f"Pokaż kolejne ({len(v) - ile} ukrytych)", width="stretch"):
-        st.session_state["ek_ile"] = ile + NA_STRONE
-        st.rerun()
+    with st.container(border=True, key="ek_akcje"):
+        st.markdown(f"**{html.escape(r['nazwa'])}** · {r['status']}")
+        b = st.columns(6)
+        if r["status"] == "w magazynie" and b[0].button("Wystaw", key="ek_w", icon=":material/sell:", type="primary",
+                                                         width="stretch", disabled=not LOCAL):
+            okno_wystaw(r)
+        if r["status"] in ("wystawione", "zarezerwowane") and b[0].button(
+                "Sprzedane", key="ek_s", icon=":material/payments:", type="primary", width="stretch",
+                disabled=not LOCAL):
+            okno_sprzedaj(r)
+        if b[1].button("Edytuj", key="ek_e", icon=":material/edit:", width="stretch", disabled=not LOCAL):
+            okno_edytuj(r)
+        if r["status"] == "wystawione" and b[2].button("Rezerwacja", key="ek_r", icon=":material/bookmark:",
+                                                        width="stretch", disabled=not LOCAL):
+            if _zapisz(_rekord(r) | {"status": "zarezerwowane"}, rid, f"Ekwipunek: rezerwacja „{r['nazwa']}”",
+                       f"„{r['nazwa']}” zarezerwowane."):
+                st.rerun()
+        if r["status"] == "zarezerwowane" and b[2].button("Cofnij rezerwację", key="ek_cr", icon=":material/undo:",
+                                                           width="stretch", disabled=not LOCAL):
+            if _zapisz(_rekord(r) | {"status": "wystawione"}, rid, f"Ekwipunek: bez rezerwacji „{r['nazwa']}”",
+                       f"„{r['nazwa']}” znów wystawione."):
+                st.rerun()
+        if r["status"] in ("w magazynie", "wystawione", "zarezerwowane") and b[3].button(
+                "Zwrot / strata", key="ek_z", icon=":material/report:", width="stretch", disabled=not LOCAL):
+            if _zapisz(_rekord(r) | {"status": "zwrot / strata"}, rid, f"Ekwipunek: strata „{r['nazwa']}”",
+                       f"„{r['nazwa']}” oznaczone jako zwrot / strata."):
+                st.rerun()
+        with b[5].popover("Usuń", icon=":material/delete:", width="stretch", disabled=not LOCAL):
+            st.write(f"Usunąć „{r['nazwa']}” na zawsze? Zostanie tylko wpis w historii zmian.")
+            if st.button("Tak, usuń", key="ek_d", type="primary"):
+                _usun(rid, r["nazwa"])
+                st.rerun()
+elif len(v):
+    st.caption("Kliknij wiersz, żeby go wystawić, oznaczyć jako sprzedany, edytować albo usunąć.")
 st.caption(f"{len(v)} z {len(d)} pozycji" + (" · tylko do odczytu" if not LOCAL else ""))
 
 # ---------------- więcej statystyk ----------------
