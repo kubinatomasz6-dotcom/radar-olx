@@ -236,15 +236,25 @@ def produkt_kafelki(m: dict) -> None:
     k[4].metric("Najtańsza teraz", zl(tanio))
 
 
+def _zdjecia() -> tuple[dict, dict]:
+    """Miniatury z głównej tabeli ofert (także nieaktywnych): po id i po linku OLX."""
+    df = C.load_offers()
+    if "foto" not in df:
+        return {}, {}
+    f = df[["id", "url", "foto"]].dropna(subset=["foto"])
+    return dict(zip(f.id, f.foto)), dict(zip(f.url, f.foto))
+
+
 def tabela_sprzedazy(m: dict) -> None:
     s = pd.DataFrame(m["sprzedaze"])
     if s.empty:
         st.caption("Brak zarejestrowanych sprzedaży tego produktu.")
         return
     s["kiedy"] = pd.to_datetime(s.kiedy, utc=True, errors="coerce").dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m")
-    st.dataframe(s[["kiedy", "cena", "dni_na_olx", "obnizki", "stan", "do_ceny", "link"]], hide_index=True,
-                 width="stretch", height=C.table_height(len(s), 10),
-                 column_config={"kiedy": "Sprzedane", "cena": st.column_config.NumberColumn("Cena", format="%.0f zł"),
+    s["foto"] = s.link.map(_zdjecia()[1])
+    st.dataframe(s[["foto", "kiedy", "cena", "dni_na_olx", "obnizki", "stan", "do_ceny", "link"]], hide_index=True,
+                 width="stretch", height=C.table_height(len(s), 10, 44), row_height=44,
+                 column_config={"foto": st.column_config.ImageColumn("", width=58), "kiedy": "Sprzedane", "cena": st.column_config.NumberColumn("Cena", format="%.0f zł"),
                                 "dni_na_olx": st.column_config.NumberColumn("Dni na OLX", format="%.0f"),
                                 "obnizki": st.column_config.NumberColumn("Obniżek", format="%d"), "stan": "Stan",
                                 "do_ceny": st.column_config.CheckboxColumn("Liczone do ceny",
@@ -258,10 +268,12 @@ def tabela_ofert(oferty: list, z_zarobkiem: bool = False) -> None:
         return
     d = pd.DataFrame(oferty)
     d["🔍"] = d.id.map(link_oferty)
+    d["foto"] = d.id.map(_zdjecia()[0])
     d["dost"] = d.przesylka.map(lambda p: "📦 Przesyłka OLX" if p else "odbiór") + " · " + d.miasto.fillna("")
-    cols = ["🔍", "tytul", "cena"] + (["zarobek"] if z_zarobkiem and "zarobek" in d else []) + ["dost", "link"]
-    st.dataframe(d[cols], hide_index=True, width="stretch", height=C.table_height(len(d), 14),
+    cols = ["🔍", "foto", "tytul", "cena"] + (["zarobek"] if z_zarobkiem and "zarobek" in d else []) + ["dost", "link"]
+    st.dataframe(d[cols], hide_index=True, width="stretch", height=C.table_height(len(d), 14, 44), row_height=44,
                  column_config={"🔍": st.column_config.LinkColumn("🔍", display_text="🔍", width=40),
+                                "foto": st.column_config.ImageColumn("", width=58),
                                 "tytul": st.column_config.TextColumn("Oferta", width="large"),
                                 "cena": st.column_config.NumberColumn("Cena", format="%.0f zł"),
                                 "zarobek": st.column_config.NumberColumn("Zarobek", format="%.0f zł",

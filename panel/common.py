@@ -726,8 +726,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
                FROM offers o JOIN classification c ON c.offer_id = o.id JOIN features f ON f.offer_id = o.id
                LEFT JOIN watchlist w ON w.offer_id = o.id
                WHERE c.is_target = 1""", c)
-        # miniatura zdjęcia (28.11) – tylko aktywne oferty (czytanie surowego JSON-a z OLX jest drogie)
-        foto = dict(c.execute("SELECT id, json_extract(raw_json, '$.photos[0].link') FROM offers WHERE active = 1"))
+        # miniatura zdjęcia (28.11) – wszystkie oferty, też nieaktywne (sprzedane – widać je w profilach i podglądzie)
+        foto = dict(c.execute("SELECT id, json_extract(raw_json, '$.photos[0].link') FROM offers"))
         new_ids = {r[0] for r in c.execute(
             """SELECT e.offer_id FROM offer_events e JOIN offers o ON o.id = e.offer_id WHERE e.event = 'nowa'
                AND e.run_ts = (SELECT MAX(s.run_ts) FROM run_stats s WHERE s.profile = o.profile)""")}
