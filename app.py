@@ -146,12 +146,15 @@ def _haslo_ok() -> bool:
     elif not wylogowany:
         _pamiec_js(None)                                 # zajrzyj do localStorage i zaloguj, jeśli jest podpis
     # ---- klawiatura PIN (28.11): jak w telefonie, sprawdza sama po wpisaniu wszystkich cyfr; urządzenie zapamiętane ----
+    # PIN = PANEL_PIN, a bez niego cyfry z PANEL_HASLO (np. „abc123” -> 123) – działa bez zmiany Secrets
+    import re as _re
+    pin = (os.getenv("PANEL_PIN", "").strip() or "".join(_re.findall(r"\d", haslo)) or haslo)
     blokada = _blokada_pin()
     wpis = st.session_state.get("_pin", "")
     blad = st.session_state.pop("_pin_blad", "")
-    if len(wpis) >= len(haslo) and not blokada:
+    if len(wpis) >= len(pin) and not blokada:
         st.session_state["_pin"] = ""
-        if hmac.compare_digest(wpis, haslo):
+        if hmac.compare_digest(wpis, pin):
             st.session_state["_zalogowany"] = True
             st.session_state["_rk"] = znak
             st.session_state["_ciastko"] = znak          # zapamiętaj urządzenie – PIN tylko za pierwszym razem
@@ -163,12 +166,12 @@ def _haslo_ok() -> bool:
         blokada = _blokada_pin()
     if blokada:
         blad = f"Za dużo prób – spróbuj za {blokada} min"
-    kropki = "".join(f'<span class="{"on" if i < len(wpis) else ""}"></span>' for i in range(len(haslo)))
+    kropki = "".join(f'<span class="{"on" if i < len(wpis) else ""}"></span>' for i in range(len(pin)))
     st.html(LOGOWANIE_CSS)
     st.html(LOGOWANIE_GLOWA.replace("{KROPKI}", kropki).replace("{BLAD}", blad))
 
     def _cyfra(c: str) -> None:
-        st.session_state["_pin"] = (st.session_state.get("_pin", "") + c)[:len(haslo)]
+        st.session_state["_pin"] = (st.session_state.get("_pin", "") + c)[:len(pin)]
 
     def _cofnij() -> None:
         st.session_state["_pin"] = st.session_state.get("_pin", "")[:-1]

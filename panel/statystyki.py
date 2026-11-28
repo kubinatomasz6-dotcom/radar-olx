@@ -80,9 +80,10 @@ def _pelne_dni(p: str) -> list:
 
 def _zalataj(d: pd.DataFrame, pelne: list) -> pd.DataFrame:
     """Dziury po dniach bez skanów (np. 21–25.11): stan (aktywne, mediany cen) interpolowany liniowo między dniem przed
-    i po przerwie; zdarzenia wykryte pierwszego dnia PO przerwie (zniknięte = „sprzedane”, nowe, obniżki – stały się
-    gdzieś w przerwie) rozłożone równo na dni przerwy + ten dzień. Sprzedaże (zniknięcia) wykrywa tylko PEŁNY skan, więc
-    je rozkładamy między kolejne pełne skany. Kolumna szacunek=True dla tych dni."""
+    i po przerwie; zdarzenia wykryte pierwszego dnia PO przerwie (nowe, obniżki) rozłożone równo na dni przerwy + ten
+    dzień. Sprzedaże (zniknięcia) wykrywa tylko PEŁNY skan, więc je rozkładamy między kolejne pełne skany.
+    Kolumna szacunek=True dla tych dni. Liczone całą tabelą naraz (dzień × model) – komputery mają ~7 tys. modeli."""
+    import numpy as np
     przerwy = _przerwy(d.d.unique())
     okresy = {D_: g for D_, g in _przerwy(pelne).items() if d.d.min() <= D_ <= d.d.max()}
     d = d.assign(szacunek=False)
@@ -90,27 +91,38 @@ def _zalataj(d: pd.DataFrame, pelne: list) -> pd.DataFrame:
         return d
     full = pd.date_range(d.d.min(), d.d.max(), freq="D")
     szac = {x for D_, g in [*przerwy.items(), *okresy.items()] for x in [*g, D_]}
-    stale = [c for c in d.columns if c not in PLYNNE + ZDARZENIA + ["d", "dzien", "szacunek"]]
-    parts = []
-    for _, g in d.groupby("klucz", sort=False):
-        g = g.set_index("d").reindex(full)
-        g[stale] = g[stale].ffill().bfill()
-        for c in PLYNNE:
-            if c in g:
-                g[c] = g[c].interpolate(limit_area="inside")
-        for c in ZDARZENIA:
+    kol = [c for c in PLYNNE + ZDARZENIA if c in d]
+    stale = [c for c in d.columns if c not in kol + ["d", "dzien", "szacunek", "klucz"]]
+    meta = d.drop_duplicates("klucz").set_index("klucz")[stale]
+    d1 = d.drop_duplicates(["d", "klucz"], keep="last")
+    klucze = d1.klucz.unique()
+    szer = {}
+    for c in kol:
+        w = d1.pivot(index="d", columns="klucz", values=c).reindex(index=full, columns=klucze).astype(float)
+        if c in PLYNNE:
+            w = w.interpolate(limit_area="inside")
+        else:
             for D_, gaps in (okresy if c == "n_sprzedanych" else przerwy).items():
-                idx = [x for x in [*gaps, D_] if x in g.index]
-                if c in g and D_ in g.index and pd.notna(g.at[D_, c]):
-                    g.loc[idx, c] = g.at[D_, c] / len(idx)
-        g["szacunek"] = g.index.isin(szac)
-        g = g[g[PLYNNE[:1] + ZDARZENIA].notna().any(axis=1)]
-        parts.append(g.rename_axis("d").reset_index())
-    out = pd.concat(parts, ignore_index=True)
+                if D_ not in w.index:
+                    continue
+                idx = [x for x in [*gaps, D_] if x in w.index]
+                row = w.loc[D_]
+                jest = row.notna().to_numpy()
+                if jest.any():
+                    vals = row.to_numpy()[jest] / len(idx)
+                    w.loc[idx, w.columns[jest]] = np.broadcast_to(vals, (len(idx), len(vals)))
+        szer[c] = w
+    n_d, n_k = len(full), len(klucze)                     # „rozwinięcie” tabeli numpy (stack na 7 tys. kolumn jest wolny)
+    out = pd.DataFrame({"d": np.repeat(full.values, n_k), "klucz": np.tile(klucze, n_d),
+                        **{c: szer[c].to_numpy().ravel() for c in kol}})
+    out = out[out[[c for c in ["n_aktywnych", *ZDARZENIA] if c in out]].notna().any(axis=1)]
+    out = out.join(meta, on="klucz")
+    out["szacunek"] = out.d.isin(szac)
     out["dzien"] = out.d.dt.strftime("%Y-%m-%d")
     for c in ZDARZENIA:
-        out[c] = out[c].fillna(0)
-    return out
+        if c in out:
+            out[c] = out[c].fillna(0)
+    return out.reset_index(drop=True)
 
 
 @st.cache_data(ttl=120, show_spinner=False)
