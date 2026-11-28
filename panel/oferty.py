@@ -41,8 +41,16 @@ SORT = {**({"Sortuj: najświeższe": (["wystawiono_ts"], [False])} if NOWE_H and
         **({"najświeższe": (["wystawiono_ts"], [False])} if SWIEZE else {}), "najtaniej vs wartość": (["vs_market_pct"], [True]),
         "najnowsze na OLX": (["na_olx_ts"], [False]), "najtańsze": (["price"], [True]),
         "najtańsze za TB (dyski)": (["pln_per_tb"], [True])}
-f = st.columns([2.4, 1.3, 1.4, 0.9, 0.9, 1, 1.1], vertical_alignment="center")
-with f[6].popover("Więcej filtrów", icon=":material/tune:", width="stretch"):   # 28.11: zamiast menu bocznego
+MOB = C.telefon()
+if MOB:                                     # telefon: widać tylko szukaj, reszta filtrów pod jednym przyciskiem
+    _r = st.columns([3, 1.3], vertical_alignment="center")
+    _pop = _r[1].popover("Filtry", icon=":material/tune:", width="stretch")
+    f = [_r[0], _pop, _pop, _pop, _pop, _pop, _pop]
+    _wiecej = _pop.container(border=True)
+else:
+    f = st.columns([2.4, 1.3, 1.4, 0.9, 0.9, 1, 1.1], vertical_alignment="center")
+    _wiecej = f[6].popover("Więcej filtrów", icon=":material/tune:", width="stretch")
+with _wiecej:                                    # 28.11: zamiast menu bocznego
     zestaw = ZESTAWY[st.radio("Zestaw", list(ZESTAWY), key=KP + "zestaw",
                               help="Gotowe zestawy – reszta filtrów działa dodatkowo")]
     oceny = st.multiselect("Ocena ceny", list(C.SCORE_LABELS.values()), placeholder="wszystkie", key=KP + "oceny")
@@ -149,7 +157,7 @@ def ceny() -> dict:
                                   "(SELECT MAX(dzien) FROM cennik_dzienny) AND cena IS NOT NULL"))
         except Exception:      # noqa: BLE001
             return {}
-widok = (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📋 Lista" if SWIEZE else "📂 Grupami",
+widok = "📋 Lista" if MOB else (st.segmented_control("Widok", ["📂 Grupami", "📋 Lista"], default="📋 Lista" if SWIEZE else "📂 Grupami",
                               key=KP + "widok",
                               label_visibility="collapsed") or "📂 Grupami") if prof else "📋 Lista"
 if widok == "📂 Grupami" and len(d):
@@ -215,6 +223,9 @@ if widok == "📂 Grupami" and len(d):
     cur = st.session_state.get(KP + "cur")
     r = chosen[chosen.id == cur].iloc[0] if cur in set(chosen.id) else (chosen.iloc[-1] if len(chosen) else None)
     shown = d
+elif MOB:                                        # telefon: lista ofert zamiast szerokiej tabeli
+    W.lista_telefon(d.assign(foto=d.foto if "foto" in d else None), KP + "mb")
+    shown, chosen, r = d, d.head(0), None
 else:
     shown = d.head(MAX_ROWS)
     sel = st.dataframe(C.styled(shown[cols], wyroznij=bool(SWIEZE)), hide_index=True, width="stretch",

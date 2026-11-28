@@ -252,13 +252,35 @@ def _ensure_schema() -> None:
         pass                                        # baza tylko do odczytu (wersja www) – ma już schemat
 
 
-def telefon() -> bool:
-    """Wąski ekran (telefon) – po nagłówku przeglądarki; tabele pokazują wtedy tylko najważniejsze kolumny."""
+def _ua_telefon() -> bool:
     try:
         ua = (st.context.headers.get("user-agent") or "").lower()
     except Exception:                                # noqa: BLE001
         return False
     return any(x in ua for x in ("iphone", "android", "mobile", "ipod")) and "ipad" not in ua
+
+
+def telefon() -> bool:
+    """Wąski ekran (telefon): nagłówek przeglądarki albo szerokość okna < 700 px (sprawdzana raz na sesję skryptem,
+    który dokleja ?tel=1 do adresu). Na telefonie oferty są listą zamiast tabeli, filtry pod jednym przyciskiem."""
+    return bool(st.session_state.get("_tel")) or _ua_telefon()
+
+
+def _sprawdz_szerokosc() -> None:
+    qp = st.query_params
+    if qp.get("tel") is not None:
+        st.session_state["_tel"] = qp.get("tel") == "1"
+        qp.pop("tel", None)
+    if "_tel" in st.session_state or _ua_telefon() or st.session_state.get("_tel_js"):
+        return
+    st.session_state["_tel_js"] = True
+    rk = st.session_state.get("_rk") or ""
+    js = ("var w=window.parent;try{if(w.innerWidth<700){var u=new URL(w.location.href);if(!u.searchParams.has('tel')){"
+          "u.searchParams.set('tel','1');%s w.location.replace(u.toString());}}}catch(e){}"
+          % (f"u.searchParams.set('rk','{rk}');" if rk else ""))
+    kod = f"<script>(function(){{{js}}})();</script>"
+    if hasattr(st, "iframe"):
+        st.iframe(kod, height=1)
 
 
 def kolumny(pelne: list, telefon_: list) -> list:
@@ -326,6 +348,7 @@ MOBILE_CSS = """<style>
 
 def setup() -> None:
     st.html(CSS + _tokeny_css() + MOBILE_CSS)       # same style -> bez miejsca na stronie
+    _sprawdz_szerokosc()
     if not DB.exists():
         st.error("Brak bazy danych. Online: poczekaj na pierwszą kopię z chmury (zakładka Update). Lokalnie: data/olx.db.")
         st.stop()

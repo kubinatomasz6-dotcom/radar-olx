@@ -106,6 +106,54 @@ def _rk() -> str:
     return f"&rk={t}" if t else ""
 
 
+LISTA_CSS = """<style>
+.mb-l{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
+.mb-r{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 10px;
+  border-top:1px solid var(--line);text-decoration:none !important;color:inherit !important}
+.mb-r:first-child{border-top:0}
+.mb-r.top{background:rgba(245,158,11,.09)}
+.mb-r img,.mb-r .ph{width:56px;height:44px;object-fit:cover;border-radius:8px;background:var(--soft);display:block}
+.mb-t{font-size:13.5px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+  overflow:hidden;color:var(--ink)}
+.mb-m{font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mb-p{text-align:right;white-space:nowrap}
+.mb-p .c{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
+.mb-p .z{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
+</style>"""
+
+
+def lista_telefon(frame: pd.DataFrame, klucz: str, n: int = 40) -> None:
+    """Oferty na telefonie: zwarta lista (miniatura · tytuł w 2 liniach · dostawa, miasto · cena i zarobek),
+    klik = nasz podgląd w nowej karcie. Najlepsze (jak TOP w tabeli) z bursztynowym tłem. Kolumny: id, title, price,
+    zysk|zarobek, dost, city, foto (opcjonalnie wystawiono)."""
+    from panel import common as C
+    if frame is None or frame.empty:
+        return
+    ile = st.session_state.get(klucz, n)
+    zyskc = "zysk" if "zysk" in frame else "zarobek"
+    rows = []
+    for r in frame.head(ile).itertuples():
+        z = getattr(r, zyskc, None)
+        p = r.price
+        top = pd.notna(z) and (z >= C.TOP_ZYSK or (z >= 40 and p and z / p >= C.TOP_ZWROT)) and not (
+            pd.notna(getattr(r, "vs_market_pct", None)) and r.vs_market_pct <= -65)
+        foto = C.photo_url(getattr(r, "foto", None), "200x150")
+        img = f'<img src="{html.escape(foto)}" alt="" loading="lazy">' if foto else '<span class="ph"></span>'
+        meta = " · ".join(str(x) for x in [getattr(r, "dost", None), getattr(r, "city", None),
+                                            getattr(r, "wystawiono", None)] if x and str(x) != "nan")
+        zk = ("var(--good)" if z > 0 else "var(--muted)") if pd.notna(z) else "var(--muted)"
+        zt = (f"{z:+,.0f} zł".replace(",", " ") if pd.notna(z) and z else "—")
+        rows.append(f'<a class="mb-r{" top" if top else ""}" href="{link_oferty(r.id)}" target="_blank" rel="noopener">'
+                    f'{img}<div style="min-width:0"><div class="mb-t">{html.escape(str(r.title))}</div>'
+                    f'<div class="mb-m">{html.escape(meta)}</div></div>'
+                    f'<div class="mb-p"><div class="c">{zl(p)}</div><div class="z" style="color:{zk}">{zt}</div></div></a>')
+    st.markdown(LISTA_CSS + '<div class="mb-l">' + "".join(rows) + "</div>", unsafe_allow_html=True)
+    if len(frame) > ile:
+        if st.button(f"Pokaż kolejne ({len(frame) - ile})", key=klucz + "_wiecej", width="stretch"):
+            st.session_state[klucz] = ile + n
+            st.rerun()
+
+
 def link_oferty(oid) -> str:
     return f"/oferta?id={int(oid)}{_rk()}"
 
