@@ -95,41 +95,43 @@ a[2].metric("Dane na stronie", "–" if w is None else f"sprzed {w:.1f} h" if w 
 
 # ---------------- tutorial ----------------
 st.divider()
-st.subheader("📘 Jak zrobić update – dla nowej osoby")
+st.subheader("📘 Jak zaktualizować oferty – poradnik")
 st.markdown("""
-Update może zrobić **każdy z zespołu, na dowolnym komputerze** – potrzebna jest tylko przeglądarka z Tampermonkey
-i otwarta karta olx.pl. Skrypt zbiera ogłoszenia i wysyła je do naszej chmury, a automat sam przelicza bazę:
-nowe dane są na tej stronie **po ok. 10–15 minutach**. Kilka osób naraz niczego nie psuje – skrypty same się
-dogadują, kto robi pełny skan.
+W skrócie: **wtyczka Tampermonkey → Create a new script → Ctrl+V podanego skryptu → Ctrl+S**, potem otwórz olx.pl.
+Zrobić to może **każdy z zespołu, na dowolnym komputerze**. Skrypt zbiera ogłoszenia z OLX i wysyła je do naszej
+chmury, a automat sam przelicza bazę – nowe oferty są na tej stronie **po ok. 10–15 minutach**.
+Kilka osób naraz niczego nie psuje – skrypty same się dogadują, kto robi pełny skan.
 """)
 
-with st.expander("**Krok 1 – zainstaluj Tampermonkey i skrypt bota** (tylko pierwszy raz)", expanded=najstarsza is None):
+with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy raz)", expanded=True):
     st.markdown("""
-1. W Chrome / Edge zainstaluj rozszerzenie **Tampermonkey** (Chrome Web Store → „Tampermonkey” → *Dodaj do Chrome*).
-2. **Tylko Chrome:** wejdź w `chrome://extensions`, kliknij **Szczegóły** przy Tampermonkey i włącz
-   **„Zezwalaj na skrypty użytkownika”** (bez tego skrypt w ogóle nie ruszy).
-3. Pobierz skrypt przyciskiem poniżej.
-4. Kliknij ikonę Tampermonkey → **Panel sterowania** → zakładka **Narzędzia** → **Importuj z pliku** i wybierz pobrany plik
-   (albo: **+** nowy skrypt → wyczyść wszystko → wklej zawartość pliku → **Ctrl+S**).
-5. W **Panelu sterowania** ma być włączony (zielony przełącznik) **tylko jeden** skrypt
-   **„OLX Bot – automatyczne pobieranie ofert”** w wersji **3.0**. Starsze wersje (2.x) **wyłącz albo usuń**.
-6. Przy pierwszej wysyłce Tampermonkey zapyta o zgodę na połączenie z `github.com` – kliknij
-   **„Zawsze zezwalaj na domenę”** (*Always allow domain*).
+1. Nie masz Tampermonkey? Zainstaluj go w Chrome / Edge (Chrome Web Store → „Tampermonkey” → *Dodaj do Chrome*).
+   **W Chrome** dodatkowo: `chrome://extensions` → **Szczegóły** przy Tampermonkey → włącz
+   **„Zezwalaj na skrypty użytkownika”** (bez tego skrypt nie ruszy).
+2. Skopiuj skrypt: najedź na ramkę z kodem poniżej i kliknij ikonę **kopiowania** w jej prawym górnym rogu
+   (kopiuje się cały skrypt, nie tylko widoczny kawałek).
+3. Kliknij ikonę **Tampermonkey** na pasku przeglądarki → **Create a new script** (*Utwórz nowy skrypt*).
+4. W edytorze zaznacz wszystko (**Ctrl+A**), wklej skrypt (**Ctrl+V**) i zapisz (**Ctrl+S**).
+5. Starą wersję bota (2.x) wyłącz: Tampermonkey → **Dashboard** (*Panel sterowania*) → przełącznik przy starym
+   „OLX Bot” na szaro. Włączony ma zostać tylko **3.0**.
 """)
-    st.download_button("⬇️ Pobierz skrypt bota v3.0", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.0.user.js",
-                       mime="text/javascript", type="primary")
+    st.code(SKRYPT, language="javascript", height=180)
     st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu. Nowa wersja skryptu? "
-               "Pobierz ponownie i zainstaluj tak samo (Tampermonkey podmieni starą).")
+               "Zrób to samo jeszcze raz w istniejącym skrypcie (Ctrl+A → Ctrl+V → Ctrl+S).")
+    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.0.user.js",
+                       mime="text/javascript")
 
-with st.expander("**Krok 2 – otwórz OLX i zrób update**", expanded=True):
+with st.expander("**Krok 2 – otwórz OLX i zaktualizuj oferty**", expanded=True):
     st.markdown("""
 1. Wejdź na **www.olx.pl** w tej samej przeglądarce.
 2. W rogu strony pojawi się pasek **🤖** z kropką: 🟢 = połączony z chmurą.
-3. Kliknij **zębatkę ⚙** na pasku → otworzy się menu bota.
-4. **„Aktualizuj”** = szybki update (nowe ogłoszenia ze wszystkich działów, kilka minut).
+3. Przy pierwszej wysyłce Tampermonkey zapyta o połączenie z `github.com` – kliknij **„Always allow domain”**
+   (*Zawsze zezwalaj na domenę*).
+4. Kliknij **zębatkę ⚙** na pasku → otworzy się menu bota.
+5. **„Aktualizuj”** = szybki update (nowe ogłoszenia ze wszystkich działów, kilka minut).
    **„Pełny skan”** = całe działy, wykrywa sprzedane i obniżki – **trwa kilkadziesiąt minut, zostaw kartę otwartą**
    (możesz w tym czasie pracować w innych kartach).
-5. Postęp widać na pasku 🤖 i w zakładce **„Działy”** w menu. Po zakończeniu odśwież tę stronę za ~10–15 min –
+6. Postęp widać na pasku 🤖 i w zakładce **„Działy”** w menu. Po zakończeniu odśwież tę stronę za ~10–15 min –
    tabela na górze zrobi się zielona.
 """)
 
@@ -146,9 +148,9 @@ with st.expander("**Coś nie działa?**"):
     st.markdown("""
 | Objaw | Co zrobić |
 |---|---|
-| Pasek 🤖 się nie pokazuje | Tampermonkey albo skrypt wyłączony (krok 1, pkt 2 i 5) – włącz, odśwież olx.pl |
+| Pasek 🤖 się nie pokazuje | Tampermonkey albo skrypt wyłączony (krok 1, pkt 1 i 5) – włącz, odśwież olx.pl |
 | Dwa paski / dziwne zachowanie | Włączone dwie wersje skryptu – zostaw tylko 3.0 |
-| „chmura: brak dostępu” / „odmowa dostępu” | Klucz w skrypcie wygasł – pobierz skrypt ponownie z tej strony |
+| „chmura: brak dostępu” / „odmowa dostępu” | Klucz w skrypcie wygasł – skopiuj skrypt z tej strony jeszcze raz (Ctrl+A → Ctrl+V → Ctrl+S) |
 | „nie udało się wysłać paczki” | Brak internetu – bot spróbuje ponownie sam |
 | „OLX odmówił (HTTP 403)” | OLX chwilowo blokuje – nic nie rób, bot spróbuje sam za godzinę |
 | Skan stoi długo na jednym dziale | Normalne przy komputerach (najwięcej ofert) – patrz licznik ofert na pasku |
