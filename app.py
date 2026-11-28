@@ -44,8 +44,12 @@ if ONLINE:
     with st.spinner("Wczytuję najnowsze dane Radaru…"):
         online.przygotuj()
     if not online.baza().exists():
-        st.error("Nie ma jeszcze danych do pokazania: komputer z botem nie wysłał kopii bazy. "
-                 + (f"({online.STAN['blad']})" if online.STAN["blad"] else ""))
+        b = online.STAN["blad"] or ""
+        st.error("Nie udało się pobrać danych z chmury. " + (
+            "GitHub odrzucił klucz – sprawdź GITHUB_TOKEN w Manage app → Settings → Secrets (ma być taki sam jak w .env)."
+            if "401" in b or "403" in b else
+            "Nie ma jeszcze kopii bazy – poczekaj na pierwszy przebieg automatu (zakładka Update)." if "404" in b or not b
+            else f"({b})"))
         st.stop()
 
 
