@@ -120,26 +120,107 @@ def colors() -> dict:
     return {"good": "#0E7A3E", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8"}
 
 
-# Zmienne liczone od currentColor -> te same reguły dają dobre kolory w jasnym i ciemnym motywie.
+# ---------------- MOTYW (jeden dla całej strony, projekt Claude Design „Radar OLX – nowe menu”, 28.11) ----------------
+# Czcionki: Inter (tekst), Space Grotesk (nagłówki, duże liczby), JetBrains Mono (ceny, kody) – ładowane przez
+# .streamlit/config.toml. Kolory: tokeny niżej (jasny/ciemny z TOKENY) + semantyczne liczone od currentColor.
+TOKENY = {
+    "light": {"acc": "#3B6BF5", "acc2": "#1D3FAF", "card": "#FFFFFF", "soft": "#F1F3F6", "line": "#E4E7EC",
+              "line2": "#D3D8E0", "ink": "#111827", "muted": "#5B6472", "shadow": "0 1px 2px rgba(16,24,40,.06)"},
+    "dark": {"acc": "#6E9BFF", "acc2": "#C9D8FF", "card": "#12161D", "soft": "#161B22", "line": "#262C37",
+             "line2": "#343B48", "ink": "#EEF1F5", "muted": "#98A2B3", "shadow": "0 1px 2px rgba(0,0,0,.4)"},
+}
+
+
+def _tokeny_css() -> str:
+    t = TOKENY["dark" if dark() else "light"]
+    return ("<style>:root{" + ";".join(f"--{k}:{v}" for k, v in t.items())
+            + ";--acc-soft:color-mix(in srgb,var(--acc) 14%,transparent)}</style>")
+
+
 CSS = """<style>
-:root{--line:color-mix(in srgb,currentColor 14%,transparent);--soft:color-mix(in srgb,currentColor 5%,transparent);
---muted:color-mix(in srgb,currentColor 64%,transparent);--good:color-mix(in srgb,#1E9E57 74%,currentColor);
+:root{--good:color-mix(in srgb,#1E9E57 74%,currentColor);
 --warn:color-mix(in srgb,#D9620F 76%,currentColor);--bad:color-mix(in srgb,#D63B3B 76%,currentColor);
---blue:color-mix(in srgb,#3B7BEA 76%,currentColor);--mono:'JetBrains Mono',ui-monospace,Consolas,monospace}
-[data-testid="stMainBlockContainer"]{padding:3.6rem 1.4rem 2rem;max-width:none}
-[data-testid="stVerticalBlock"]{gap:.6rem}
-[data-testid="stSidebarUserContent"]{padding-top:.4rem}
-[data-testid="stMetric"]{border:1px solid var(--line);border-radius:6px;padding:6px 10px}
-[data-testid="stMetricValue"]{font-family:var(--mono);font-size:1.3rem}
-.rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px}
-.rh .t{font-size:18px;font-weight:600;letter-spacing:-.01em}
+--blue:color-mix(in srgb,#3B7BEA 76%,currentColor);--mono:'JetBrains Mono',ui-monospace,Consolas,monospace;
+--body:Inter,'Segoe UI',system-ui,sans-serif;--head:'Space Grotesk',Inter,'Segoe UI',system-ui,sans-serif;
+--r-s:10px;--r-m:12px;--r-l:16px}
+
+/* typografia */
+html,body,[data-testid="stApp"],[data-testid="stSidebar"],button,input,textarea,select{font-family:var(--body);
+  -webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-feature-settings:"cv11","ss03"}
+h1,h2,h3,h4,h5,h6,[data-testid="stHeading"] *,[data-testid="stMarkdownContainer"] :is(h1,h2,h3,h4){font-family:var(--head) !important;
+  letter-spacing:-.015em;font-weight:700 !important;line-height:1.2}
+[data-testid="stMarkdownContainer"] h2{font-size:1.45rem}
+[data-testid="stMarkdownContainer"] h3{font-size:1.15rem}
+[data-testid="stMarkdownContainer"] :is(p,li){line-height:1.55}
+[data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p{color:var(--muted) !important;font-size:12.5px;line-height:1.5}
+code,pre,kbd,[data-testid="stCode"] *{font-family:var(--mono) !important}
+:not(pre)>code{font-size:.86em;padding:1px 6px;border-radius:6px;background:var(--soft);color:inherit;border:1px solid var(--line)}
+a{color:var(--acc);text-decoration:none}a:hover{text-decoration:underline;text-underline-offset:3px}
+::selection{background:var(--acc-soft)}
+hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem 0}
+*{scrollbar-width:thin;scrollbar-color:var(--line2) transparent}
+
+/* układ */
+[data-testid="stMainBlockContainer"]{padding:3.4rem 1.6rem 2.4rem;max-width:none}
+[data-testid="stVerticalBlock"]{gap:.65rem}
+
+/* przyciski */
+[data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-tertiary"]):not([data-testid*="Nav"]):not([data-testid*="Header"]){
+  border-radius:var(--r-m) !important;font-weight:600 !important;min-height:40px;box-shadow:none !important;transition:background .15s,border-color .15s}
+[data-testid^="stBaseButton-"] p{font-weight:600 !important}
+[data-testid="stBaseButton-secondary"],[data-testid="stBaseButton-secondaryFormSubmit"]{border-color:var(--line2) !important}
+[data-testid="stBaseButton-secondary"]:hover,[data-testid="stBaseButton-secondaryFormSubmit"]:hover{border-color:var(--acc) !important;color:var(--acc) !important}
+[data-testid="stLinkButton"] a,[data-testid="stDownloadButton"] button{border-radius:var(--r-m) !important;font-weight:600}
+[data-testid="stButtonGroup"] button{border-radius:var(--r-s) !important;font-weight:600 !important}
+
+/* pola */
+[data-baseweb="input"],[data-baseweb="base-input"],[data-baseweb="textarea"],[data-baseweb="select"]>div,
+[data-testid="stNumberInputContainer"],[data-testid="stDateInputField"]{border-radius:var(--r-m) !important}
+[data-baseweb="input"]:focus-within,[data-baseweb="select"]>div:focus-within,[data-baseweb="textarea"]:focus-within{
+  border-color:var(--acc) !important;box-shadow:0 0 0 3px var(--acc-soft) !important}
+[data-testid="stWidgetLabel"] p{font-weight:600;font-size:13px}
+[data-baseweb="tag"]{border-radius:8px !important;font-weight:600}
+[data-baseweb="popover"] ul,[data-baseweb="menu"]{border-radius:var(--r-m) !important}
+
+/* zakładki */
+[data-testid="stTabs"] [role="tablist"]{gap:4px;border-bottom:1px solid var(--line)}
+[data-testid="stTabs"] button[role="tab"]{font-weight:600;padding:8px 12px;border-radius:var(--r-s) var(--r-s) 0 0}
+[data-testid="stTabs"] button[role="tab"] p{font-weight:600;font-size:14px}
+[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p{color:var(--acc)}
+[data-testid="stTabs"] button[role="tab"]:hover{background:var(--soft)}
+
+/* rozwijane, ramki, popover */
+[data-testid="stExpander"] details{border-radius:var(--r-l) !important;border-color:var(--line) !important;background:var(--card)}
+[data-testid="stExpander"] summary{font-weight:600;padding:12px 14px}
+[data-testid="stExpander"] summary:hover{color:var(--acc)}
+[data-testid="stForm"]{border-radius:var(--r-l);border-color:var(--line)}
+[data-testid="stPopoverBody"]{border-radius:var(--r-l) !important}
+
+/* kafelki liczb */
+[data-testid="stMetric"]{background:var(--card);border:1px solid var(--line);border-radius:var(--r-l);padding:12px 14px;box-shadow:var(--shadow)}
+[data-testid="stMetricLabel"] p{font-size:12.5px;font-weight:500;color:var(--muted)}
+[data-testid="stMetricValue"]{font-family:var(--head);font-weight:700;font-size:1.45rem;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+[data-testid="stMetricDelta"]{font-family:var(--mono);font-size:12px}
+
+/* komunikaty, tabele, wykresy, kod */
+[data-testid="stAlertContainer"],[data-testid="stAlert"]>div{border-radius:var(--r-l) !important}
+[data-testid="stToast"]{border-radius:var(--r-l) !important}
+[data-testid="stDataFrame"],[data-testid="stDataFrameResizable"],[data-testid="stTable"]{border-radius:var(--r-m);overflow:hidden}
+[data-testid="stCode"] pre{border-radius:var(--r-m) !important;border:1px solid var(--line)}
+[data-testid="stMarkdownContainer"] table{border-collapse:collapse;font-size:13px;width:100%}
+[data-testid="stMarkdownContainer"] th{font-weight:600;font-size:12px;color:var(--muted);text-align:left;border:0;border-bottom:1px solid var(--line);padding:6px 10px 6px 0;background:none}
+[data-testid="stMarkdownContainer"] td{border:0;border-bottom:1px solid var(--line);padding:6px 10px 6px 0;vertical-align:top}
+
+/* własne elementy panelu */
+.rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-bottom:2px}
+.rh .t{font-family:var(--head);font-size:22px;font-weight:700;letter-spacing:-.02em}
 .rh .s{font-size:13px;color:var(--muted)}
 .rh .u{margin-left:auto;font-size:12.5px;color:var(--muted);display:inline-flex;align-items:center;gap:6px}
-.dot{width:7px;height:7px;border-radius:50%;background:var(--good);display:inline-block}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--good);display:inline-block}
 .dot.old{background:var(--bad)}
-.sec{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.sec{font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
 .meta{font-size:12.5px;color:var(--muted)}
-.ttl{font-size:15px;font-weight:600;line-height:1.35;margin:2px 0 4px}
+.ttl{font-family:var(--head);font-size:16px;font-weight:600;line-height:1.35;margin:2px 0 4px;letter-spacing:-.01em}
 .pr{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px}
 .pr .p{font-family:var(--mono);font-size:21px;font-weight:600}
 .mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
@@ -148,12 +229,12 @@ CSS = """<style>
 .kv.one{grid-template-columns:max-content minmax(0,1fr)}
 .kv dt{color:var(--muted);white-space:nowrap}.kv dd{margin:0;min-width:0;overflow-wrap:anywhere}
 .tb{width:100%;border-collapse:collapse;font-size:13px;margin:0}
-.tb th{font-weight:500;font-size:12px;color:var(--muted);text-align:left;padding:2px 8px 3px 0;border:0;background:none}
-.tb td{padding:3px 8px 3px 0;border:0;border-top:1px solid var(--line);vertical-align:top;background:none}
+.tb th{font-weight:600;font-size:12px;color:var(--muted);text-align:left;padding:2px 8px 4px 0;border:0;background:none}
+.tb td{padding:4px 8px 4px 0;border:0;border-top:1px solid var(--line);vertical-align:top;background:none}
 .tb .n{text-align:right;font-family:var(--mono);white-space:nowrap;padding-right:0}
 .tb tr.sum td{font-weight:600}
-.ls{margin:2px 0 6px;padding-left:18px;font-size:13px;line-height:1.45}
-.vd{font-weight:700;letter-spacing:.02em}
+.ls{margin:2px 0 6px;padding-left:18px;font-size:13px;line-height:1.5}
+.vd{font-family:var(--head);font-weight:700;letter-spacing:.01em}
 .note{font-size:12.5px;margin:4px 0 0}
 </style>"""
 
@@ -172,7 +253,7 @@ def _ensure_schema() -> None:
 
 
 def setup() -> None:
-    st.html(CSS)                                    # same style -> bez miejsca na stronie
+    st.html(CSS + _tokeny_css())                    # same style -> bez miejsca na stronie
     if not DB.exists():
         st.error("Brak bazy data/olx.db. Uruchom odbiornik (odbiornik.bat) i pobieranie w przeglądarce.")
         st.stop()
@@ -276,7 +357,7 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
     sb = st.sidebar
     st.session_state.setdefault("ja", "")          # pole „👤 Twoje imię” usunięte 16.11 (z Obserwowanymi)
     ciemny = dark()
-    sb.html(SIDEBAR_CSS + "<style>:root{--sb-acc:%s;--sb-on:%s}</style>" % (
+    sb.html(SIDEBAR_CSS + _tokeny_css() + "<style>:root{--sb-acc:%s;--sb-on:%s}</style>" % (
         ("#6E9BFF", "#C9D8FF") if ciemny else ("#3B6BF5", "#1D3FAF")))
     sb.html(f'<div class="sb-brand"><div class="lg">{_RADAR_SVG}</div><div><div class="nm">Radar OLX</div>'
             '<div class="sub">panel zespołu</div></div></div>')
@@ -1029,10 +1110,10 @@ def viz() -> dict:
     if dark():
         return {"s1": "#3987e5", "s2": "#d95926", "s3": "#199e70", "lo": "#184f95", "hi": "#6da7ec",
                 "cat": ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181"],
-                "text": "#C9D1D9", "muted": "#8B949E", "rule": "#30363D", "bg": "#0B0D11"}
+                "text": "#C9D0DA", "muted": "#98A2B3", "rule": "#262C37", "bg": "#0B0E13"}
     return {"s1": "#2a78d6", "s2": "#eb6834", "s3": "#1baf7a", "lo": "#6da7ec", "hi": "#1c5cab",
             "cat": ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"],
-            "text": "#3D4450", "muted": "#6B7280", "rule": "#D0D5DD", "bg": "#F6F7F9"}
+            "text": "#374151", "muted": "#5B6472", "rule": "#E4E7EC", "bg": "#F6F7F9"}
 
 
 def _bot_part_names(ex: dict) -> dict:

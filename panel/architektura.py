@@ -13,13 +13,13 @@ C.header("Architektura Radaru OLX", "Jak płyną dane od OLX do panelu i Discord
 
 DIAGRAM = r"""
 flowchart LR
-  classDef src fill:#1f3b5c,stroke:#3987e5,color:#f0efec,font-size:15px
-  classDef rec fill:#3a2f1c,stroke:#eda100,color:#f0efec,font-size:15px
-  classDef pipe fill:#1d3a2c,stroke:#1baf7a,color:#f0efec,font-size:15px
-  classDef ai fill:#3b1f3a,stroke:#e87ba4,color:#f0efec,font-size:15px
-  classDef dc fill:#262650,stroke:#9085e9,color:#f0efec,font-size:15px
-  classDef db fill:#2c2c2a,stroke:#c3c2b7,color:#f0efec,font-size:15px
-  classDef panel fill:#3a1f1f,stroke:#e66767,color:#f0efec,font-size:15px
+  classDef src fill:#1f3b5c,stroke:#3987e5,color:#EEF1F5,font-size:15px
+  classDef rec fill:#3a2f1c,stroke:#eda100,color:#EEF1F5,font-size:15px
+  classDef pipe fill:#1d3a2c,stroke:#1baf7a,color:#EEF1F5,font-size:15px
+  classDef ai fill:#3b1f3a,stroke:#e87ba4,color:#EEF1F5,font-size:15px
+  classDef dc fill:#262650,stroke:#9085e9,color:#EEF1F5,font-size:15px
+  classDef db fill:#2c2c2a,stroke:#c3c2b7,color:#EEF1F5,font-size:15px
+  classDef panel fill:#3a1f1f,stroke:#e66767,color:#EEF1F5,font-size:15px
 
   subgraph S1["🌐 1. ŹRÓDŁO – Twoja przeglądarka"]
     direction TB
@@ -93,15 +93,15 @@ flowchart LR
 """
 
 HTML = """
-<div id="wrap" style="background:#141413;border:1px solid #2c2c2a;border-radius:10px;padding:12px;overflow:auto">
+<div id="wrap" style="background:#0B0E13;border:1px solid #262C37;border-radius:16px;padding:12px;overflow:auto">
   <pre class="mermaid">%s</pre>
 </div>
 <script src="https://cdn.jsdelivr.net/npm/mermaid@10.9.1/dist/mermaid.min.js"></script>
 <script>
   mermaid.initialize({startOnLoad: true, theme: "dark", securityLevel: "loose",
                       flowchart: {curve: "basis", htmlLabels: true, useMaxWidth: false, nodeSpacing: 34, rankSpacing: 60},
-                      themeVariables: {fontFamily: "Segoe UI, system-ui, sans-serif", fontSize: "16px",
-                                       lineColor: "#898781", clusterBkg: "#1a1a19", clusterBorder: "#383835"}});
+                      themeVariables: {fontFamily: "Inter, 'Segoe UI', system-ui, sans-serif", fontSize: "16px",
+                                       lineColor: "#98A2B3", clusterBkg: "#12161D", clusterBorder: "#343B48"}});
 </script>
 """ % DIAGRAM
 

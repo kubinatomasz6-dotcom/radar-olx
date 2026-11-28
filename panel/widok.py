@@ -92,7 +92,11 @@ def karta(o: dict, foto: str | None, key: str, negocjuj: bool = False, opis: str
 
 
 # ---------------- 🔍 podgląd oferty / 📦 profil produktu – wspólne elementy ----------------
-SPRZEDANE, OFERTY, TA = "#2a9d8f", "#e9a23b", "#d62828"      # sprzedane · wystawione teraz · ta oferta
+def _kolory() -> tuple[str, str, str, str]:
+    """Kolory wykresów z palety motywu (C.viz): sprzedane = niebieski, wystawione = pomarańczowy (para rozróżnialna
+    także przy daltonizmie), „ta oferta” = kolor tekstu (wyróżnia się jasnością, nie barwą), realna cena = szary."""
+    v = C.viz()
+    return v["s1"], v["s2"], ("#EEF1F5" if C.dark() else "#111827"), v["muted"]
 
 
 def link_oferty(oid) -> str:
@@ -122,6 +126,7 @@ def wykres_rynku(m: dict, cena: float | None = None) -> None:
     if not rows:
         st.caption("Za mało danych, żeby pokazać rozkład cen.")
         return
+    SPRZEDANE, OFERTY, TA, SZARY = _kolory()
     d = pd.DataFrame(rows)
     hi = d.cena.quantile(.97) * 1.15
     d = d[d.cena <= hi]
@@ -133,7 +138,7 @@ def wykres_rynku(m: dict, cena: float | None = None) -> None:
     layers = [base]
     lines = []
     if m.get("cena_sprzedazy"):
-        lines.append({"x": m["cena_sprzedazy"], "co": f"realna cena {zl(m['cena_sprzedazy'])}", "kolor": "#6c757d"})
+        lines.append({"x": m["cena_sprzedazy"], "co": f"realna cena {zl(m['cena_sprzedazy'])}", "kolor": SZARY})
     if cena:
         lines.append({"x": cena, "co": f"ta oferta {zl(cena)}", "kolor": TA})
     if lines:
@@ -151,6 +156,7 @@ def wykres_trendu(m: dict) -> None:
     if len(t) < 2:
         st.caption("Za krótka historia, żeby pokazać trend (cennik liczony codziennie).")
         return
+    SPRZEDANE, OFERTY, _, _ = _kolory()
     t["dzien"] = pd.to_datetime(t.dzien)
     long = pd.concat([t[["dzien"]].assign(co="Realna cena sprzedaży", cena=t.cena),
                       t[["dzien"]].assign(co="Mediana ofert", cena=t.med_ofert)]).dropna()

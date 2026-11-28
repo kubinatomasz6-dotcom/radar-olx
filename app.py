@@ -10,7 +10,7 @@ import time
 
 import streamlit as st
 
-st.set_page_config(page_title="Radar OLX", page_icon="📡", layout="wide")
+st.set_page_config(page_title="Radar OLX", page_icon=":material/radar:", layout="wide")
 
 # Streamlit Cloud: Secrets trafiają do os.environ dopiero po odczycie st.secrets – a cały kod (online, github_dane,
 # hasło) czyta os.getenv. Przepisujemy je więc na samym początku (lokalnie brak secrets.toml – nic się nie dzieje).
