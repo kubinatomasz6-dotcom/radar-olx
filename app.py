@@ -75,17 +75,66 @@ def _haslo_ok() -> bool:
             return True
     except Exception:                                    # noqa: BLE001
         pass
-    st.markdown("## 📡 Radar OLX")
-    with st.form("logowanie"):
-        podane = st.text_input("Hasło zespołu", type="password")
-        if st.form_submit_button("Wejdź", type="primary"):
+    st.html(LOGOWANIE_CSS)
+    with st.form("logowanie", border=False):
+        st.html(LOGOWANIE_GLOWA)
+        podane = st.text_input("Hasło zespołu", type="password", placeholder="••••••••••")
+        pamietaj = st.checkbox("Zapamiętaj na tym urządzeniu (30 dni)", value=True)
+        if st.form_submit_button("Wejdź  →", type="primary", width="stretch"):
             if hmac.compare_digest(podane.strip(), haslo):
                 st.session_state["_zalogowany"] = True
-                st.session_state["_ciastko"] = znak
+                if pamietaj:
+                    st.session_state["_ciastko"] = znak
                 st.rerun()
             time.sleep(1.5)                              # wolniej przy zgadywaniu
             st.error("Złe hasło.")
+        st.html('<p class="rl-stopka">Nie znasz hasła? Zapytaj osobę, która prowadzi Radar.</p>')
     return False
+
+
+# Ekran logowania wg projektu „Radar OLX – nowe menu” (Claude Design): ciemne tło z kręgami radaru, karta na środku.
+_RADAR_SVG = ('<svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#6E9BFF" stroke-width="1.7" '
+              'stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" '
+              'opacity="0.55"/><path d="M12 12 L18.5 5.5"/><circle cx="16" cy="9" r="1.4" fill="#6E9BFF" stroke="none"/></svg>')
+LOGOWANIE_GLOWA = f"""
+<div class="rl-glowa">
+  <div class="rl-logo">{_RADAR_SVG}</div>
+  <h1>Radar OLX</h1>
+  <p>Panel zespołu – wpisz hasło, żeby wejść.</p>
+</div>"""
+LOGOWANIE_CSS = """
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Space+Grotesk:wght@600;700&display=swap');
+[data-testid="stSidebar"], [data-testid="stSidebarCollapsedControl"], [data-testid="stHeader"] { display: none !important; }
+[data-testid="stApp"] {
+  background:
+    linear-gradient(-38deg, transparent 49.9%, rgba(110,155,255,.18) 50%, transparent 50.2%) no-repeat center / 1400px 1400px,
+    repeating-radial-gradient(circle at 50% 50%, transparent 0 199px, rgba(110,155,255,.09) 199px 200px),
+    #0B0E13 !important;
+}
+[data-testid="stMainBlockContainer"], .block-container { max-width: 440px !important; padding-top: 12vh !important; }
+[data-testid="stForm"] {
+  background: rgba(18,22,29,.94); border: 1px solid #262C37 !important; border-radius: 24px;
+  padding: 34px 30px 24px !important; box-shadow: 0 30px 80px rgba(0,0,0,.45); font-family: Inter, system-ui, sans-serif;
+}
+.rl-glowa { display: flex; flex-direction: column; align-items: center; gap: 12px; text-align: center; margin-bottom: 8px; }
+.rl-logo { width: 56px; height: 56px; border-radius: 16px; background: #1A2030; display: flex; align-items: center; justify-content: center; }
+.rl-glowa h1 { margin: 0; padding: 0; font: 700 28px 'Space Grotesk', Inter, sans-serif; letter-spacing: -.02em; color: #EEF1F5; }
+.rl-glowa p { margin: 0; font-size: 14px; color: #98A2B3; }
+[data-testid="stForm"] label, [data-testid="stForm"] label p { color: #C9D0DA !important; font-weight: 600; font-size: 13px; }
+[data-testid="stForm"] [data-baseweb="input"] { background: #0F1217 !important; border: 1px solid #343B48 !important; border-radius: 14px !important; }
+[data-testid="stForm"] [data-baseweb="input"] > div { background: transparent !important; }
+[data-testid="stForm"] input { color: #EEF1F5 !important; min-height: 48px; font-size: 16px; background: transparent !important; }
+[data-testid="stForm"] [data-baseweb="input"] button { background: transparent !important; color: #98A2B3 !important; }
+[data-testid="stFormSubmitButton"] button {
+  min-height: 50px; border: 0 !important; border-radius: 14px !important; background: #6E9BFF !important;
+  color: #0B0E13 !important; font-weight: 700 !important; font-size: 15px !important;
+}
+[data-testid="stFormSubmitButton"] button:hover { background: #8FB0FF !important; }
+[data-testid="stFormSubmitButton"] button p { color: #0B0E13 !important; font-weight: 700 !important; }
+[data-testid="stCheckbox"] span[role="checkbox"], [data-testid="stCheckbox"] label > span:first-child { border-color: #6E9BFF !important; }
+.rl-stopka { margin: 6px 0 0; text-align: center; font-size: 12.5px; color: #98A2B3; }
+</style>"""
 
 
 if not _haslo_ok():
