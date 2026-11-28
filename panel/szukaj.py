@@ -206,7 +206,7 @@ if tokens and len(v):
             sprz = f" · {ns:.0f} sprzedanych/60 dni" if ns else ""
             kafle.append(f'<a href="{W.link_produktu(k)}" target="_blank" rel="noopener"><span class="n">'
                          f'{html.escape(C.pos_name(k))}</span><span class="c">{W.zl(cena)}<small>realna cena sprzedaży'
-                         f'</small></span><span class="m">{r.n} ofert · najtaniej {W.zl(r.od)}{sprz}</span></a>')
+                         f'</small></span><span class="m">{int(r.n)} {"oferta" if int(r.n) == 1 else "oferty" if int(r.n) % 10 in (2, 3, 4) and int(r.n) % 100 not in (12, 13, 14) else "ofert"} · najtaniej {W.zl(r.od)}{sprz}</span></a>')
         st.markdown('<div class="sec" style="margin-top:6px">Pasujące produkty</div><div class="sz-prod">'
                     + "".join(kafle) + "</div>", unsafe_allow_html=True)
 

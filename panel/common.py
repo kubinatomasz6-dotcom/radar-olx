@@ -363,7 +363,8 @@ def _bez_none(data):
     data = data.copy()
     for c in obj:
         v = data[c].dropna().astype(str)
-        if len(v) and v.str.match(r"^(https?:|/|data:)").any():     # linki i obrazki zostają puste
+        if len(v) and v.str.match(r"^(https?:|/|data:)").any():     # linki i obrazki: pusto zamiast „None”
+            data[c] = data[c].where(data[c].notna(), "")
             continue
         data[c] = data[c].where(data[c].notna(), "—")
     return data
@@ -1004,6 +1005,8 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
     for col in frame.columns:                        # puste pola tekstowe: „—” zamiast szarego „None”
         if frame[col].dtype == object and col not in ("url", "podglad", "foto"):
             frame[col] = frame[col].where(frame[col].notna(), "—")
+        elif col in ("url", "podglad", "foto"):      # brak zdjęcia/linku: pusta komórka, nie napis „None”
+            frame[col] = frame[col].where(frame[col].notna(), "")
     if "fair_conf" in frame:
         frame["fair_conf"] = frame.fair_conf.replace({"srednia": "średnia"})
     fmt = {}
