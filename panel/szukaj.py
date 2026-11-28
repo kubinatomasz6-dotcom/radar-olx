@@ -207,7 +207,8 @@ if tokens and len(v):
 # ---------------- wyniki ----------------
 by, asc = {"największy zarobek": ("zarobek", False), "najtańsze": ("price", True), "najnowsze": ("wystawiono", False),
            "najtaniej vs rynek": ("vs_market_pct", True)}[sort]
-v = v.sort_values(by, ascending=asc, na_position="last")
+v = (v.assign(_daleko=~(v.przesylka | v.lokalnie))          # priorytet: Warszawa i Przesyłka OLX zawsze na górze
+     .sort_values(["_daleko", by], ascending=[True, asc], na_position="last").drop(columns="_daleko"))
 opis = (f" dla „{q.strip()}”" if q.strip() else "") + (f" · {C.dzial(prof)}" if prof != "wszystkie" else "")
 st.markdown(f"### {len(v):,} ofert{opis}".replace(",", " "))
 if not len(v):

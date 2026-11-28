@@ -95,7 +95,10 @@ if nowe:
 if tylko_zysk:
     m &= pool.zysk.fillna(0) > 0
 by, asc = SORT[sort]
-d = pool[m].sort_values(by, ascending=asc, na_position="last")
+# priorytet (28.11): Warszawa i Przesyłka OLX zawsze na górze, „tylko odbiór” z innych miast niżej – w każdej grupie
+# zostaje wybrane sortowanie
+d = (pool[m].assign(_daleko=~(pool[m].przesylka | pool[m].lokalnie))
+     .sort_values(["_daleko", *by], ascending=[True, *asc], na_position="last").drop(columns="_daleko"))
 with head:
     if SWIEZE:
         C.header("Świeże ogłoszenia", f"{len(pool):,} ogłoszeń z {okno}".replace(",", " ")

@@ -644,7 +644,7 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     df["lokalnie"] = df.city.fillna("").str.strip().str.lower() == home
     df["km"] = [lokalizacja.distance_km(*geo.get(i, (None, None)), loc["home"]) for i in df.id]
     df["pref"] = (df.przesylka.map({True: "📦", False: ""}) + df.lokalnie.map({True: "📍", False: ""}))
-    df["dost"] = np.where(df.przesylka, "📦 OLX", np.where(df.lokalnie, "📍 lokalnie", "odbiór"))
+    df["dost"] = np.where(df.przesylka, "📦 OLX", np.where(df.lokalnie, "📍 " + pref_city(), "odbiór"))
     df["stan"] = df.condition.map(COND_SHORT).fillna(df.condition)
     ts = lambda s: pd.to_datetime(s, errors="coerce", utc=True, format="ISO8601")
     df["na_olx_ts"] = ts(df.refreshed_at).fillna(ts(df.created_at))

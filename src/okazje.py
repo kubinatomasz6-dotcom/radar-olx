@@ -175,6 +175,8 @@ def lista(conn, profile: str | None = None, budzet: float | None = None, max_neg
     def waga(o):                                                # świeże i pewnie wycenione wyżej
         d = o["dni_na_olx"] if o["dni_na_olx"] is not None else 99
         return o["zysk_ostrozny"] * CONF_W.get(o["pewnosc_wyceny"], 0.7) * (1.0 if d <= 3 else 0.85 if d <= 14 else 0.6)
-    out = sorted(seen.values(), key=lambda o: (o["poziom"] != "kupuj", -waga(o), o["cena"]))
+    # priorytet (28.11): w każdym poziomie najpierw Warszawa (moje miasto) i Przesyłka OLX, potem „tylko odbiór”
+    out = sorted(seen.values(), key=lambda o: (o["poziom"] != "kupuj", o["dostawa"] == "tylko odbiór osobisty",
+                                               -waga(o), o["cena"]))
     return {"oferty": out, "pominieto": skip, "dane_z": dane_z(conn), "budzet": cap if budzet else None,
             "max_cena": max_cena}
