@@ -48,19 +48,14 @@ if MOB:                                     # telefon (28.11): filtry zawsze wid
         _c1 = st.columns(2)
         _c2 = st.columns(2)
         _dol = st.container()
-        _wiecej = st.expander("Zestaw, ocena ceny, sprzedawca", icon=":material/tune:")
     f = [_szuk, _c1[0], _c1[1], _c2[0], _c2[1], _dol, None]
     st.html("<style>.st-key-flt_m [data-testid='stHorizontalBlock']{flex-wrap:nowrap !important;gap:8px !important}"
             ".st-key-flt_m [data-testid='stColumn']{min-width:0 !important;width:auto !important;flex:1 1 0 !important}"
             ".st-key-flt_m [data-testid='stVerticalBlock']{gap:.5rem !important}</style>")
 else:
     f = [*st.columns([2.6, 1.4, 1.5, 0.9, 0.9, 1.2], vertical_alignment="center"), None]
-    _wiecej = st.expander("Zestaw, ocena ceny, sprzedawca", icon=":material/tune:")
-with _wiecej:                                    # 28.11: zamiast menu bocznego
-    zestaw = ZESTAWY[st.radio("Zestaw", list(ZESTAWY), key=KP + "zestaw",
-                              help="Gotowe zestawy – reszta filtrów działa dodatkowo")]
-    oceny = st.multiselect("Ocena ceny", list(C.SCORE_LABELS.values()), placeholder="wszystkie", key=KP + "oceny")
-    kto = st.radio("Sprzedawca", ["wszyscy", "👤 prywatni", "🏢 firmy"], horizontal=True, key=KP + "kto")
+# 28.11: bez „Zestaw / Ocena ceny / Sprzedawca” (na prośbę) – stałe: aktywne bez wątpliwych, wszystkie
+zestaw, oceny, kto = "domyslny", [], "wszyscy"
 szukaj = f[0].text_input("Szukaj", placeholder="🔍 Szukaj: tytuł, model, miasto", label_visibility="collapsed")
 dostawa = f[1].selectbox("Odbiór", ["Odbiór: wszystkie", "📦 lub 📍", "📦 Przesyłka OLX", f"📍 {C.pref_city()}"],
                          label_visibility="collapsed")
