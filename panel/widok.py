@@ -108,15 +108,16 @@ def _rk() -> str:
 
 LISTA_CSS = """<style>
 .mb-l{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
-.mb-r{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:10px;align-items:center;padding:9px 10px;
+.mb-r{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:center;padding:10px 12px;
   border-top:1px solid var(--line);text-decoration:none !important;color:inherit !important}
 .mb-r:first-child{border-top:0}
-.mb-r.top{background:rgba(245,158,11,.09)}
-.mb-r img,.mb-r .ph{width:56px;height:44px;object-fit:cover;border-radius:8px;background:var(--soft);display:block}
-.mb-t{font-size:13.5px;font-weight:600;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
+.mb-r.top{background:color-mix(in srgb,#F59E0B 8%,var(--card))}
+.mb-r img{width:52px;height:40px;object-fit:cover;border-radius:8px;display:block}
+.mb-r .ph{display:none}
+.mb-t{font-size:13.5px;font-weight:600;line-height:1.32;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;
   overflow:hidden;color:var(--ink)}
-.mb-m{font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.mb-p{text-align:right;white-space:nowrap}
+.mb-m{font-size:11.5px;color:var(--muted);margin-top:3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mb-p{text-align:right;white-space:nowrap;padding-left:4px}
 .mb-p .c{font-size:14px;font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
 .mb-p .z{font-size:12.5px;font-weight:700;font-variant-numeric:tabular-nums;margin-top:2px}
 </style>"""

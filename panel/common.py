@@ -324,24 +324,46 @@ _nakladka_tabel()
 
 MOBILE_CSS = """<style>
 @media (max-width: 640px){
-  [data-testid="stMainBlockContainer"]{padding:3.2rem .8rem 2rem !important}
-  .rh .t{font-size:19px}.rh .s{font-size:12px;width:100%}.rh .u{margin-left:0}
-  h2,[data-testid="stMarkdownContainer"] h2{font-size:1.2rem !important}
-  h3,[data-testid="stMarkdownContainer"] h3{font-size:1.05rem !important}
-  [data-testid="stMetric"]{padding:8px 10px}
-  [data-testid="stMetricValue"]{font-size:1.15rem}
+  /* układ: mniej marginesów, niższy pasek u góry */
+  [data-testid="stMainBlockContainer"]{padding:2.8rem .65rem 1.6rem !important}
+  [data-testid="stVerticalBlock"]{gap:.5rem !important}
+  .rh{gap:0 10px}.rh .t{font-size:20px}.rh .s{font-size:12px;width:100%;line-height:1.4}.rh .u{margin-left:0;font-size:11.5px}
+  h2,[data-testid="stMarkdownContainer"] h2{font-size:1.15rem !important}
+  h3,[data-testid="stMarkdownContainer"] h3{font-size:1rem !important}
+  [data-testid="stMarkdownContainer"] p{font-size:14px}
+  [data-testid="stCaptionContainer"],[data-testid="stCaptionContainer"] p{font-size:12px}
+  /* chipy (działy, okno czasu, grupy, zakładki statusów): jeden rząd przewijany w bok */
+  [data-testid="stButtonGroup"]>div{flex-wrap:nowrap !important;overflow-x:auto;scrollbar-width:none;
+    -webkit-overflow-scrolling:touch;padding-bottom:2px}
+  [data-testid="stButtonGroup"]>div::-webkit-scrollbar{display:none}
+  [data-testid="stButtonGroup"] button{flex:0 0 auto !important;min-height:34px !important;padding:0 11px !important;
+    white-space:nowrap}
+  [data-testid="stButtonGroup"] button p{font-size:13px !important}
+  /* pola: niższe, bez −/+ przy liczbach */
+  [data-baseweb="select"]>div,[data-baseweb="input"],[data-testid="stNumberInputContainer"]{min-height:40px !important}
+  [data-baseweb="select"] div,[data-baseweb="input"] input{font-size:14px !important}
+  [data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]{display:none !important}
+  [data-testid="stWidgetLabel"] p{font-size:12.5px}
   [data-testid="stHorizontalBlock"]{gap:.5rem !important}
-  [data-testid="stButtonGroup"]{flex-wrap:wrap}
+  /* kafelki z liczbami po dwa w rzędzie */
+  [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]){flex-wrap:wrap !important}
+  [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"])>[data-testid="stColumn"]{flex:1 1 calc(50% - .5rem) !important;
+    min-width:calc(50% - .5rem) !important;width:calc(50% - .5rem) !important}
+  [data-testid="stMetric"]{padding:8px 10px}
+  [data-testid="stMetricLabel"] p{font-size:11.5px}
+  [data-testid="stMetricValue"]{font-size:1.1rem}
+  /* zakładki, rozwijane, tabele, przyciski */
   [data-testid="stTabs"] [role="tablist"]{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
   [data-testid="stTabs"] button[role="tab"]{padding:6px 9px;white-space:nowrap}
   [data-testid="stTabs"] button[role="tab"] p{font-size:13px}
+  [data-testid="stExpander"] summary{padding:9px 12px}
+  [data-testid="stExpander"] summary p{font-size:13.5px}
   [data-testid="stDataFrame"],[data-testid="stDataFrameResizable"]{border-radius:10px}
-  [data-testid="stExpander"] summary{padding:10px 12px}
-  [data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-tertiary"]){min-height:42px}
+  [data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-tertiary"]){min-height:40px}
   [data-testid="stPopoverBody"]{max-width:calc(100vw - 24px)}
-  .ek-strip{gap:6px 14px;padding:10px 12px}.ek-strip b{font-size:15px}
+  .ek-strip{gap:4px 12px;padding:9px 11px}.ek-strip span{font-size:11.5px}.ek-strip b{font-size:14px}
   .sz-prod{grid-template-columns:1fr}
-  .st-key-sz_q input{font-size:16px !important;min-height:48px}
+  .st-key-sz_q input{font-size:16px !important;min-height:46px}
 }
 </style>"""
 
