@@ -42,11 +42,17 @@ SORT = {**({"Sortuj: najświeższe": (["wystawiono_ts"], [False])} if NOWE_H and
         "najnowsze na OLX": (["na_olx_ts"], [False]), "najtańsze": (["price"], [True]),
         "najtańsze za TB (dyski)": (["pln_per_tb"], [True])}
 MOB = C.telefon()
-if MOB:                                     # telefon: widać tylko szukaj, reszta filtrów pod jednym przyciskiem
+if MOB:                                     # telefon: szukaj + „Filtry” (jak na komputerze, „Więcej filtrów” zwinięte na dole)
     _r = st.columns([3, 1.3], vertical_alignment="center")
     _pop = _r[1].popover("Filtry", icon=":material/tune:", width="stretch")
-    f = [_r[0], _pop, _pop, _pop, _pop, _pop, _pop]
-    _wiecej = _pop.container(border=True)
+    _glowne = _pop.container()
+    _ceny = _pop.columns(2)
+    _dol = _pop.container()
+    _wiecej = _pop.expander("Więcej filtrów", icon=":material/tune:")
+    f = [_r[0], _glowne, _glowne, _ceny[0], _ceny[1], _dol, None]
+    st.html("<style>[data-testid='stPopoverBody'] [data-testid='stHorizontalBlock']{flex-wrap:nowrap !important}"
+            "[data-testid='stPopoverBody'] [data-testid='stColumn']{min-width:0 !important;width:auto !important;"
+            "flex:1 1 0 !important}</style>")
 else:
     f = st.columns([2.4, 1.3, 1.4, 0.9, 0.9, 1, 1.1], vertical_alignment="center")
     _wiecej = f[6].popover("Więcej filtrów", icon=":material/tune:", width="stretch")
