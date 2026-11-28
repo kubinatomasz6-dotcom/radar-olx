@@ -85,16 +85,19 @@ def dzialy(conn, now: datetime | None = None) -> list[dict]:
 
 
 def problemy(conn, rx: dict | None, ai: dict, discord_kanaly: int, wolne_gb: float | None,
-             now: datetime | None = None) -> list[dict]:
+             now: datetime | None = None, chmura: bool = False) -> list[dict]:
     """Lista problemów z gotową instrukcją. rx = odpowiedź odbiornika /status (None = nie odpowiada);
-    ai = {"ok": bool, "why": str, "spent": float, "limit": float}."""
+    ai = {"ok": bool, "why": str, "spent": float, "limit": float}. chmura=True (strona online / skrypt v3.x wysyła
+    do chmury): odbiornika na komputerze nie ma, więc nie alarmujemy o nim."""
     now = now or datetime.now(timezone.utc)
     out = []
 
     def add(poziom, co, zrob):
         out.append({"poziom": poziom, "co": co, "zrob": zrob})
 
-    if rx is None:
+    if chmura:
+        pass
+    elif rx is None:
         add("🔴", "Odbiornik nie odpowiada",
             "Uruchom odbiornik.bat na komputerze z botem – bez niego nowe dane z OLX nie trafią do bazy.")
     else:
@@ -102,7 +105,7 @@ def problemy(conn, rx: dict | None, ai: dict, discord_kanaly: int, wolne_gb: flo
         od = parse_ts(rx.get("od"))
         if k is None and od is not None and now - od > timedelta(minutes=SKRYPT_CISZA_MIN):
             add("🟡", f"Skrypt Tampermonkey nie odezwał się od uruchomienia odbiornika ({ago(od, now)})",
-                "Otwórz kartę olx.pl w przeglądarce z włączonym skryptem (wersja 2.3) – automat działa tylko przy "
+                "Otwórz kartę olx.pl w przeglądarce z włączonym skryptem (wersja 3.1 z zakładki Update) – automat działa tylko przy "
                 "otwartej karcie.")
         elif k is not None and now - k > timedelta(minutes=SKRYPT_CISZA_MIN):
             add("🟡", f"Skrypt Tampermonkey cichy – ostatni kontakt {ago(k, now)}",

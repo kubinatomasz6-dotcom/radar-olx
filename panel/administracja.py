@@ -17,7 +17,7 @@ import streamlit as st
 from panel import admin_dane, admin_system
 from panel import common as C
 from src import db as dbmod
-from src import admin, discord_info, llm, powiadomienia
+from src import admin, discord_info, llm, online, powiadomienia
 
 C.setup()
 C.header("Strefa dodatkowa (testowa)", "Narzędzia poza codzienną pracą: agent, update danych, stare widoki, "
@@ -25,8 +25,6 @@ C.header("Strefa dodatkowa (testowa)", "Narzędzia poza codzienną pracą: agent
 _l = st.columns(4)
 _l[0].page_link("panel/agent.py", label="Zapytaj agenta", icon=":material/forum:")
 _l[1].page_link("panel/update.py", label="Update danych", icon=":material/sync:")
-_l[2].page_link("panel/dzis.py", label="Dziś – okazje (stary widok)", icon=":material/bolt:")
-_l[3].page_link("panel/nowe.py", label="Nowe na rynku 48 h (stary widok)", icon=":material/fiber_new:")
 
 LOCAL = os.access(C.DB, os.W_OK) and os.access(C.DB.parent, os.W_OK)    # wersja www: baza tylko do odczytu
 RO_HELP = "Tylko w panelu na komputerze z bazą (ta wersja jest tylko do odczytu)."
@@ -90,7 +88,8 @@ with t_zdr:
     with C.connect() as c:
         dz = admin.dzialy(c, now)
         pr = admin.problemy(c, rx, {"ok": ok_ai, "why": why_ai, "spent": spent, "limit": limit},
-                            sum(k["ok"] for k in kanaly), wolne, now)
+                            sum(k["ok"] for k in kanaly), wolne, now,
+                            chmura=online.wlaczone() or bool(os.getenv("GITHUB_REPO_KOD", "").strip()))
 
     top = st.columns([5, 1], vertical_alignment="center")
     top[0].caption(f"Stan na {kiedy(now)} · odświeża się przy każdym wejściu (odbiornik co 15 s)")

@@ -10,7 +10,7 @@ from panel import widok as W
 from src import jakosc, katalog
 
 C.setup()
-NOWE_H = globals().get("NOWE_H")            # 🆕 Nowe na rynku (panel/nowe.py): tylko wystawione w ostatnich NOWE_H godz.
+NOWE_H = globals().get("NOWE_H")            # okno „wystawione w ostatnich NOWE_H godz.” (ustawia panel/swieze.py)
 SWIEZE = globals().get("SWIEZE")            # 🔥 Świeże ogłoszenia (panel/swieze.py): okno czasu do wyboru, sort po zarobku
 KP = "sw_" if SWIEZE else "nw_" if NOWE_H else "of_"     # osobne klucze widżetów dla każdej strony
 head = st.container()

@@ -262,9 +262,6 @@ PAGES = {
         st.Page("panel/administracja.py", title="Strefa dodatkowa (testowa)", icon=":material/science:",
                 url_path="strefa"),
         # bez pozycji w menu – dostępne z linków (Strefa dodatkowa, kafelek świeżości danych, lupa 🔍)
-        st.Page("panel/dzis.py", title="Dziś – okazje", icon=":material/bolt:", url_path="dzis", visibility="hidden"),
-        st.Page("panel/nowe.py", title="Nowe na rynku (48 h)", icon=":material/fiber_new:", url_path="nowe",
-                visibility="hidden"),
         st.Page("panel/agent.py", title="Zapytaj agenta", icon=":material/forum:", url_path="agent", visibility="hidden"),
         st.Page("panel/update.py", title="Update danych", icon=":material/sync:", url_path="update", visibility="hidden"),
         st.Page("panel/architektura.py", title="Architektura", icon="🗺️", url_path="architektura",

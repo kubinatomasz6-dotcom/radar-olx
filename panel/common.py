@@ -327,7 +327,7 @@ MOBILE_CSS = """<style>
 def setup() -> None:
     st.html(CSS + _tokeny_css() + MOBILE_CSS)       # same style -> bez miejsca na stronie
     if not DB.exists():
-        st.error("Brak bazy data/olx.db. Uruchom odbiornik (odbiornik.bat) i pobieranie w przeglądarce.")
+        st.error("Brak bazy danych. Online: poczekaj na pierwszą kopię z chmury (zakładka Update). Lokalnie: data/olx.db.")
         st.stop()
     _ensure_schema()
 

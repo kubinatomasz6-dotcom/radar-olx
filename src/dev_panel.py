@@ -256,7 +256,11 @@ def _bot_tab(DB, connect) -> None:
         st.success(f"Odbiornik działa (127.0.0.1:{port})")
         st.json(status, expanded=False)
     except Exception:          # noqa: BLE001
-        st.error(f"Odbiornik nie odpowiada na 127.0.0.1:{port} – uruchom odbiornik.bat")
+        import os
+        if os.getenv("RADAR_ONLINE", "").strip() == "1" or os.getenv("GITHUB_REPO_KOD", "").strip():
+            st.caption("Dane przychodzą przez chmurę (skrypt v3.x) – odbiornik na komputerze nie jest potrzebny.")
+        else:
+            st.error(f"Odbiornik nie odpowiada na 127.0.0.1:{port} – uruchom odbiornik.bat")
     with connect() as c:
         try:
             st.markdown("**Sprawdzanie aktualności**")
