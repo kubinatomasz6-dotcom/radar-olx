@@ -24,7 +24,7 @@ def _sekrety_do_env() -> list[str]:
     for k, v in items:
         for kk, vv in (v.items() if hasattr(v, "items") else [(k, v)]):
             if isinstance(vv, (str, int, float, bool)):
-                os.environ.setdefault(str(kk).strip(), str(vv).strip())
+                os.environ[str(kk).strip()] = str(vv).strip()   # nadpisz: zmienione Secrets działają bez restartu
                 out.append(str(kk))
     return out
 
