@@ -113,12 +113,12 @@ with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy ra
 3. Kliknij ikonę **Tampermonkey** na pasku przeglądarki → **Create a new script** (*Utwórz nowy skrypt*).
 4. W edytorze zaznacz wszystko (**Ctrl+A**), wklej skrypt (**Ctrl+V**) i zapisz (**Ctrl+S**).
 5. Starą wersję bota (2.x) wyłącz: Tampermonkey → **Dashboard** (*Panel sterowania*) → przełącznik przy starym
-   „OLX Bot” na szaro. Włączony ma zostać tylko **3.0**.
+   „OLX Bot” na szaro. Włączony ma zostać tylko **3.1**.
 """)
     st.code(SKRYPT, language="javascript", height=180)
     st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu. Nowa wersja skryptu? "
                "Zrób to samo jeszcze raz w istniejącym skrypcie (Ctrl+A → Ctrl+V → Ctrl+S).")
-    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.0.user.js",
+    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.1.user.js",
                        mime="text/javascript")
 
 with st.expander("**Krok 2 – otwórz OLX i zaktualizuj oferty**", expanded=True):
@@ -149,7 +149,7 @@ with st.expander("**Coś nie działa?**"):
 | Objaw | Co zrobić |
 |---|---|
 | Pasek 🤖 się nie pokazuje | Tampermonkey albo skrypt wyłączony (krok 1, pkt 1 i 5) – włącz, odśwież olx.pl |
-| Dwa paski / dziwne zachowanie | Włączone dwie wersje skryptu – zostaw tylko 3.0 |
+| Dwa paski / dziwne zachowanie | Włączone dwie wersje skryptu – zostaw tylko 3.1 |
 | „chmura: brak dostępu” / „odmowa dostępu” | Klucz w skrypcie wygasł – skopiuj skrypt z tej strony jeszcze raz (Ctrl+A → Ctrl+V → Ctrl+S) |
 | „nie udało się wysłać paczki” | Brak internetu – bot spróbuje ponownie sam |
 | „OLX odmówił (HTTP 403)” | OLX chwilowo blokuje – nic nie rób, bot spróbuje sam za godzinę |

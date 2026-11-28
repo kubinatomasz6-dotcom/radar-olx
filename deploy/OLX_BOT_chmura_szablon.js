@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.0
+// @version      3.1
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -342,7 +342,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     const get = (k, d) => GM_getValue(k, d), set = (k, v) => GM_setValue(k, v);
     const ALL_PROFILES = ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery', 'laptopy'];
     const NAMES = { dyski: 'Dyski', karty_graficzne: 'Karty graficzne', procesory: 'Procesory', ram: 'RAM', komputery: 'Komputery', laptopy: 'Laptopy' };
-    const PANEL_URL = 'http://localhost:8501';
+    const PANEL_URL = '__PANEL_URL__';
 
     // ---------- ustawienia z menu (⚙ → Ustawienia), zapisane w Tampermonkey ----------
     const DEFAULTS = { quickEveryMin: AUTO.quickEveryMin, fullEveryHours: AUTO.fullEveryHours,
@@ -698,42 +698,77 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     }
 
     // =========================================================================
-    //  MENU (zębatka): Stan · Działy · Baza · Ustawienia · Dziennik
+    //  MENU (v3.1, projekt Claude Design „Radar OLX – nowe menu”, 28.11):
+    //  pasek-pigułka w rogu + okno z zakładkami Stan · Działy · Chmura · Ustawienia · Dziennik
     // =========================================================================
     const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-    const C = { bg: '#151A21', chip: '#1E252E', line: '#262E39', text: '#E8ECF1', muted: '#9AA5B4', amber: '#F5A524',
-                good: '#3DD68C', bad: '#FF7A7A', warn: '#FFB86B', blue: '#7AB8FF' };
+    const C = { bg: '#12161D', chip: '#1A1F28', line: '#262C37', line2: '#1F242D', text: '#EEF1F5', soft: '#C9D0DA',
+                muted: '#98A2B3', acc: '#6E9BFF', ink: '#0B0E13', good: '#34D399', bad: '#F87171', warn: '#FBBF24' };
+    C.amber = C.acc; C.blue = C.acc;
+    const FONT = "Inter,'Segoe UI',system-ui,-apple-system,sans-serif";
+    const HEAD = "'Space Grotesk',Inter,'Segoe UI',system-ui,sans-serif";
+    const MONO = "'JetBrains Mono',ui-monospace,Consolas,monospace";
+    const radar = (color, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" opacity="0.55"/><path d="M12 12 L18.5 5.5"/><circle cx="16" cy="9" r="1.4" fill="${color}" stroke="none"/></svg>`;
+    const ICON = {
+      close: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
+      refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>', pause: '<path d="M9 5v14M15 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>',
+      save: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+      ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' };
+    const ic = (name, size = 16, sw = 2.2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none">${ICON[name]}</svg>`;
+
     const root = document.createElement('div');
-    root.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;font:13px/1.4 system-ui,Segoe UI,sans-serif;' +
-      'display:flex;flex-direction:column;align-items:flex-end;gap:8px';
+    root.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483647;font:13px/1.45 ${FONT};color:${C.text};` +
+      'display:flex;flex-direction:column;align-items:flex-end;gap:10px;-webkit-font-smoothing:antialiased';
     const panel = document.createElement('div');
-    panel.style.cssText = `display:none;width:440px;max-width:calc(100vw - 24px);height:min(780px,calc(100vh - 80px));` +
-      `background:${C.bg};color:${C.text};border:1px solid ${C.line};border-radius:18px;box-shadow:0 12px 40px rgba(0,0,0,.45);` +
+    panel.setAttribute('role', 'dialog');
+    panel.setAttribute('aria-label', 'Menu bota Radar');
+    panel.style.cssText = `display:none;width:440px;max-width:calc(100vw - 24px);height:min(780px,calc(100vh - 96px));box-sizing:border-box;` +
+      `background:${C.bg};color:${C.text};border:1px solid ${C.line};border-radius:22px;box-shadow:0 24px 60px rgba(11,14,19,.45);` +
       'flex-direction:column;overflow:hidden';
+
+    // pasek-pigułka: logo radaru (kolor = stan) · co się dzieje · postęp · przycisk menu
     const bar = document.createElement('div');
-    bar.style.cssText = `display:flex;align-items:center;gap:8px;background:${C.bg};color:${C.text};border:1px solid ${C.line};` +
-      'border-radius:12px;padding:4px 4px 4px 10px;max-width:440px;box-shadow:0 4px 16px rgba(0,0,0,.3)';
-    const dotEl = document.createElement('span');
-    dotEl.style.cssText = 'width:8px;height:8px;border-radius:50%;flex:none';
-    const badge = document.createElement('span');
-    badge.style.cssText = 'flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:12px';
+    bar.style.cssText = `display:flex;align-items:center;gap:12px;width:440px;max-width:calc(100vw - 24px);box-sizing:border-box;` +
+      `background:${C.bg};color:${C.text};border:1px solid ${C.line};border-radius:999px;padding:6px 6px 6px 8px;` +
+      'box-shadow:0 10px 30px rgba(11,14,19,.35)';
+    const logoEl = document.createElement('div');
+    logoEl.style.cssText = `width:36px;height:36px;border-radius:50%;background:${C.chip};display:flex;align-items:center;justify-content:center;flex:none`;
+    const mid = document.createElement('div');
+    mid.style.cssText = 'flex:1;min-width:0';
+    const titleEl = document.createElement('div');
+    titleEl.style.cssText = 'font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
+    const subEl = document.createElement('div');
+    subEl.style.cssText = `font-size:11.5px;color:${C.muted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px`;
+    const progEl = document.createElement('div');
+    progEl.style.cssText = `display:none;height:4px;border-radius:99px;background:${C.line};margin-top:6px;overflow:hidden`;
+    const progFill = document.createElement('div');
+    progFill.style.cssText = `height:4px;width:0;background:${C.acc};border-radius:99px;transition:width .4s`;
+    progEl.append(progFill);
+    mid.append(titleEl, subEl, progEl);
+    const pctEl = document.createElement('span');
+    pctEl.style.cssText = `font:12.5px ${MONO};color:${C.soft};flex:none`;
     const gear = document.createElement('button');
     gear.type = 'button';
-    gear.title = 'Menu bota: stan, działy, baza, ustawienia, dziennik';
-    gear.setAttribute('aria-label', 'Menu bota');
-    gear.style.cssText = `width:34px;height:34px;border-radius:9px;border:1px solid ${C.line};background:${C.chip};color:${C.text};` +
+    gear.setAttribute('aria-label', 'Otwórz menu bota');
+    gear.title = 'Menu bota: stan, działy, chmura, ustawienia, dziennik';
+    gear.style.cssText = `width:40px;height:40px;border-radius:50%;border:1px solid ${C.line};background:${C.chip};color:${C.text};` +
       'cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;flex:none';
-    gear.innerHTML = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg>';
-    bar.append(dotEl, badge, gear);
+    gear.innerHTML = ic('up', 16, 2.4);
+    bar.append(logoEl, mid, pctEl, gear);
     root.append(panel, bar);
     document.body.appendChild(root);
+
     let badgeText = '';
-    const show = t => { badgeText = t; badge.textContent = '🤖 ' + t; badge.title = t; dotEl.style.background = statusLine().dot; };
+    const show = t => { badgeText = t; paintBar(); };
 
     let open = false, tab = get('olx_menu_tab', 'stan'), timer = null, logFilter = 'all';
     gear.onclick = () => {
       open = !open;
       panel.style.display = open ? 'flex' : 'none';
+      gear.innerHTML = ic(open ? 'down' : 'up', 16, 2.4);
+      gear.setAttribute('aria-label', open ? 'Zamknij menu bota' : 'Otwórz menu bota');
+      gear.style.background = open ? C.text : C.chip;
+      gear.style.color = open ? C.bg : C.text;
       clearInterval(timer);
       if (open) {
         refreshReceiver().then(render); render();
@@ -751,30 +786,51 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     const inMin = ms => { const m = Math.round((ms - now()) / 60e3); return m <= 0 ? 'teraz' : m < 60 ? `za ${m} min` : `za ${Math.floor(m / 60)} h ${m % 60} min`; };
     const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
     const ago = ms => { const s = Math.round((now() - ms) / 1000); return s < 60 ? `${s} s temu` : `${Math.round(s / 60)} min temu`; };
+    const age = ms => { const h = (now() - ms) / 3600e3; return h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} dni`; };
     const nf = n => (n == null ? '–' : Number(n).toLocaleString('pl-PL'));
 
     function statusLine() {
       const paused = get('olx_paused', false);
-      if (paused) return { dot: C.muted, text: 'wstrzymany' };
-      if (cur && now() - (cur.lastAt || now()) > 90e3) return { dot: C.bad, text: 'brak odpowiedzi OLX – ponawiam' };
-      if (cur) return { dot: C.amber, text: cur.mode === 'check' ? 'sprawdza aktualność ogłoszeń' : `pobiera · ${cur.mode === 'quick' ? 'szybka' : 'pełny skan'}` };
-      if (lockedByOther()) return { dot: C.amber, text: 'pobiera w innej karcie OLX' };
-      if (receiver.ok === false) return { dot: C.bad, text: 'odbiornik nie odpowiada' };
-      return { dot: C.good, text: 'czeka na następną aktualizację' };
+      if (paused) return { dot: C.muted, text: 'Wstrzymany', sub: 'nic nie pobiera – wznowisz w menu' };
+      if (cur && now() - (cur.lastAt || now()) > 90e3) return { dot: C.bad, text: 'Brak odpowiedzi OLX – ponawiam', sub: 'zapytanie zostanie powtórzone' };
+      if (cur) return { dot: C.acc, text: cur.mode === 'check' ? 'Sprawdza aktualność ogłoszeń' : `${cur.mode === 'quick' ? 'Szybka aktualizacja' : 'Pełny skan'} · ${NAMES[cur.profil] || cur.profil}` };
+      if (lockedByOther()) return { dot: C.acc, text: 'Pobiera inna karta OLX', sub: 'ta karta czeka' };
+      if (receiver.ok === false) return { dot: C.bad, text: 'Brak połączenia z chmurą', sub: 'sprawdź internet – ponawiam' };
+      return { dot: C.good, text: 'Czeka na następną aktualizację' };
+    }
+    function progress() {
+      if (!cur || !cur.total) return null;
+      return Math.min(100, Math.round(cur.ads / cur.total * 100));
+    }
+    function paintBar() {
+      const st = statusLine(), pct = progress();
+      logoEl.innerHTML = radar(st.dot, 20);
+      titleEl.textContent = st.text + (pct != null ? ` ${pct}%` : '');
+      subEl.textContent = st.sub || badgeText;
+      subEl.title = badgeText;
+      progEl.style.display = pct != null ? 'block' : 'none';
+      subEl.style.display = pct != null ? 'none' : 'block';
+      progFill.style.width = (pct || 0) + '%';
+      pctEl.textContent = pct != null ? `${nf(cur.ads)}/${nf(cur.total)}` : '';
+      pctEl.style.display = pct != null ? 'inline' : 'none';
     }
 
     // drobne elementy
-    const sec = t => `<div style="font-size:11px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:${C.muted};margin:6px 0 2px">${t}</div>`;
-    const card = (inner, extra = '') => `<div style="border:1px solid ${C.line};border-radius:12px;padding:10px 12px;${extra}">${inner}</div>`;
-    const stat = (label, value, color = C.text) => `<div style="background:${C.chip};border-radius:10px;padding:8px 10px;min-width:0">` +
-      `<div style="font-size:11px;color:${C.muted}">${label}</div><div style="font:800 15px ui-monospace,Consolas,monospace;color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${value}</div></div>`;
-    const smallBtn = (act, label, data = '', kind = '') => `<button type="button" data-act="${act}" ${data} style="min-height:30px;padding:0 10px;border-radius:8px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;` +
-      (kind === 'primary' ? `border:0;background:${C.amber};color:#1A1204` : kind === 'danger' ? `border:1px solid rgba(255,122,122,.4);background:none;color:${C.bad}` : `border:1px solid ${C.line};background:${C.chip};color:${C.text}`) + `">${label}</button>`;
+    const sec = t => `<div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${C.muted};margin:6px 0 2px">${t}</div>`;
+    const card = (inner, extra = '') => `<div style="border:1px solid ${C.line};border-radius:16px;padding:12px 14px;${extra}">${inner}</div>`;
+    const stat = (label, value, color = C.text) => `<div style="background:${C.bg};border-radius:12px;padding:10px 12px;min-width:0">` +
+      `<div style="font-size:11.5px;color:${C.muted}">${label}</div><div style="font:600 15px ${MONO};color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">${value}</div></div>`;
+    const statOut = (label, value, color = C.text) => `<div style="background:${C.chip};border-radius:12px;padding:10px 12px;min-width:0">` +
+      `<div style="font-size:11.5px;color:${C.muted}">${label}</div><div style="font:600 15px ${MONO};color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">${value}</div></div>`;
+    const smallBtn = (act, label, data = '', kind = '') => `<button type="button" data-act="${act}" ${data} style="min-height:32px;padding:0 12px;border-radius:10px;font:600 12.5px ${FONT};cursor:pointer;` +
+      (kind === 'primary' ? `border:0;background:${C.acc};color:${C.ink}` : kind === 'warn' ? `border:0;background:${C.warn};color:#1A1204` :
+       kind === 'danger' ? `border:1px solid rgba(248,113,113,.4);background:none;color:${C.bad}` : `border:1px solid ${C.line};background:${C.chip};color:${C.text}`) + `">${label}</button>`;
+    const evDot = k => k === 'bad' ? C.bad : k === 'warn' ? C.warn : k === 'good' ? C.good : C.muted;
     const spark = arr => {
       if (!arr || arr.length < 2) return '';
       const max = Math.max(1, ...arr.map(x => x.n));
-      return `<span title="nowe oferty w ostatnich aktualizacjach" style="display:inline-flex;align-items:flex-end;gap:2px;height:18px">` +
-        arr.slice(-16).map(x => `<span style="width:4px;height:${Math.max(2, Math.round(x.n / max * 18))}px;background:${C.blue};border-radius:1px;opacity:.85"></span>`).join('') + `</span>`;
+      return `<span title="nowe oferty w ostatnich aktualizacjach" aria-hidden="true" style="display:inline-flex;align-items:flex-end;gap:2px;height:22px">` +
+        arr.slice(-12).map(x => `<span style="width:4px;height:${Math.max(3, Math.round(x.n / max * 22))}px;background:#3A5A9E;border-radius:2px"></span>`).join('') + `</span>`;
     };
 
     function tabStan() {
@@ -782,111 +838,122 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const lastQ = Date.parse(get('olx_last_quick', '') || 0) || 0;
       let b = '';
       if (cur) {
-        const pct = cur.total ? Math.min(100, Math.round(cur.ads / cur.total * 100)) : null;
+        const pct = progress();
         const mins = (now() - cur.startedAt) / 60e3;
         const rate = mins > 0.5 ? (cur.requests - (cur.reqStart || 0)) / mins : null;          // zapytań / min w tej sesji
         const left = cur.total && rate ? Math.max(0, (cur.total - cur.ads) / CFG.pageSize) / rate * 60e3 : null;
         const stale = now() - (cur.lastAt || now());
-        const title = cur.mode === 'check' ? `Sprawdzanie aktualności` : `${cur.mode === 'quick' ? 'Szybka aktualizacja' : 'Pełny skan'}: ${NAMES[cur.profil] || cur.profil}`;
-        b += `<div style="background:${C.chip};border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:8px">${sec('Teraz')}` +
-          `<div style="display:flex;align-items:baseline;gap:8px"><div style="font-weight:800;font-size:16px;flex:1">${esc(title)}</div>` +
-          (cur.resumed ? `<span style="font-size:11px;font-weight:700;color:${C.good};border:1px solid rgba(61,214,140,.4);border-radius:99px;padding:1px 8px">wznowiony</span>` : '') + `</div>` +
-          (pct != null ? `<div style="height:8px;border-radius:9px;background:${C.line};overflow:hidden"><div style="height:8px;width:${pct}%;background:${C.amber};transition:width .4s"></div></div>` : '') +
-          `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">` +
-          stat(cur.mode === 'check' ? 'sprawdzone' : 'ofert', `${nf(cur.ads)}${cur.total ? `<span style="color:${C.muted};font-weight:600"> / ${nf(cur.total)}</span>` : ''}`) +
-          stat('tempo', rate ? `${rate.toFixed(0)}/min` : '…') +
-          stat('do końca', left != null ? `~${dur(left)}` : '…') + `</div>` +
-          `<div style="font:12px ui-monospace,Consolas,monospace;color:${C.muted}">${nf(cur.requests)} zapytań · od ${hhmm(cur.startedAt)}` +
-          (cur.range ? ` · przedział ${esc(cur.range)}` : '') + (cur.queue ? ` · potem: ${esc(cur.queue)}` : '') + `</div>` +
+        const kind = cur.mode === 'check' ? 'Sprawdzanie aktualności' : cur.mode === 'quick' ? 'Szybka aktualizacja' : 'Pełny skan';
+        b += `<div style="background:${C.chip};border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px">` +
+          `<div style="display:flex;align-items:center;justify-content:space-between">${sec('Teraz')}` +
+          (cur.resumed ? `<span style="font-size:11.5px;font-weight:600;color:${C.good};border:1px solid rgba(52,211,153,.35);border-radius:99px;padding:2px 9px">wznowiony</span>` : '') + `</div>` +
+          `<div><div style="font-size:14px;color:${C.soft}">${esc(kind)}${cur.profil ? `: <b style="color:${C.text}">${esc(NAMES[cur.profil] || cur.profil)}</b>` : ''}</div>` +
+          `<div style="display:flex;align-items:baseline;gap:8px;margin-top:4px"><span style="font:700 40px/1 ${HEAD};letter-spacing:-.02em">${nf(cur.ads)}</span>` +
+          (cur.total ? `<span style="font:14px ${MONO};color:${C.muted}">/ ${nf(cur.total)} ofert</span>` : `<span style="font:14px ${MONO};color:${C.muted}">${cur.mode === 'check' ? 'sprawdzonych' : 'ofert'}</span>`) +
+          (pct != null ? `<span style="margin-left:auto;font:700 20px ${HEAD};color:${C.acc}">${pct}%</span>` : '') + `</div></div>` +
+          (pct != null ? `<div role="progressbar" aria-valuenow="${pct}" aria-valuemin="0" aria-valuemax="100" style="height:8px;border-radius:99px;background:${C.line};overflow:hidden"><div style="height:8px;width:${pct}%;background:${C.acc};border-radius:99px;transition:width .4s"></div></div>` : '') +
+          `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">` +
+          stat('tempo', rate ? `${rate.toFixed(0)}/min` : '…') + stat('do końca', left != null ? `~${dur(left)}` : '…') + stat('zapytań', nf(cur.requests)) + `</div>` +
+          `<div style="font:12px ${MONO};color:${C.muted}">od ${hhmm(cur.startedAt)}` + (cur.range ? ` · przedział ${esc(cur.range)}` : '') + (cur.queue ? ` · potem: ${esc(cur.queue)}` : '') + `</div>` +
           `<div style="font-size:12px;color:${stale > 90e3 ? C.bad : C.muted}">ostatnia odpowiedź OLX: ${ago(cur.lastAt || now())}` +
           (stale > 90e3 ? ' – zapytanie zostanie przerwane i ponowione (limit 30 s)' : '') + `</div>` +
-          (cur.mode === 'full' ? `<div style="font-size:12px;color:${C.muted}">💾 Postęp zapisuje się na bieżąco – po F5 albo zamknięciu karty skan ruszy od tego miejsca.</div>` : '') +
+          (cur.mode === 'full' ? `<div style="display:flex;gap:8px;align-items:flex-start;font-size:12.5px;color:${C.muted};line-height:1.45">${ic('save', 16, 1.8)}Postęp zapisuje się w chmurze na bieżąco – po zamknięciu karty skan ruszy od tego miejsca.</div>` : '') +
           `</div>`;
       } else {
-        b += `<div style="background:${C.chip};border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:6px">${sec('Teraz')}` +
-          `<div style="font-weight:800;font-size:15px">${esc(paused ? 'Wstrzymany – nic nie pobiera' : lockedByOther() ? 'Pobiera inna karta OLX' : 'Czeka')}</div>` +
-          `<div style="font-size:12px;color:${C.muted}">${esc(badgeText)}</div></div>`;
+        const st = statusLine();
+        b += `<div style="background:${C.chip};border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:8px">${sec('Teraz')}` +
+          `<div style="display:flex;align-items:center;gap:10px"><span style="width:10px;height:10px;border-radius:50%;background:${st.dot};box-shadow:0 0 0 4px ${st.dot}2e;flex:none"></span>` +
+          `<div style="font:700 18px ${HEAD}">${esc(paused ? 'Wstrzymany – nic nie pobiera' : lockedByOther() ? 'Pobiera inna karta OLX' : st.text)}</div></div>` +
+          `<div style="font-size:12.5px;color:${C.muted}">${esc(badgeText)}</div></div>`;
       }
       const resum = ALL_PROFILES.filter(p => checkpoint(p));
       if (resum.length && !(cur && resum.length === 1 && resum[0] === cur.profil)) {
-        b += card(`<div style="font-weight:700;color:${C.warn}">Niedokończone skany</div>` +
+        b += card(`<div style="font-weight:600;color:${C.warn}">Niedokończone skany</div>` +
           resum.map(p => { const c = checkpoint(p); return `<div style="font-size:12px;color:${C.muted}">${NAMES[p]}: ${nf(c.sent)} ofert zapisanych · od ${dayTime(c.created)} – bot dokończy je sam</div>`; }).join(''));
       }
       if (!timerWorkerOk() && document.hidden && cur) {
         b += card(`<div style="font-size:12px;color:${C.warn}">Karta jest w tle, a przeglądarka nie pozwoliła na liczniki w osobnym wątku – pobieranie może zwolnić. Zostaw tę kartę widoczną.</div>`);
       }
-      b += sec('Harmonogram') + `<div style="display:grid;grid-template-columns:1fr 1fr;gap:8px">` +
-        card(`<div style="font-size:11.5px;color:${C.muted}">Szybka aktualizacja</div><div style="font-weight:800">${paused ? 'wstrzymana' : inMin(lastQ + AUTO.quickEveryMin * 60e3)}</div>` +
-             `<div style="font-size:11.5px;color:${C.muted}">co ${AUTO.quickEveryMin} min · ostatnia ${dayTime(lastQ)}</div>`) +
-        card(`<div style="font-size:11.5px;color:${C.muted}">Pełny skan</div><div style="font-weight:800">co ${AUTO.fullEveryHours} h</div>` +
-             `<div style="font-size:11.5px;color:${C.muted}">każdy dział osobno · wznawialny</div>`) + `</div>`;
+      b += `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">` +
+        card(`<div style="font-size:12px;color:${C.muted}">Szybka aktualizacja</div><div style="font:700 18px ${HEAD};margin-top:4px">${paused ? 'wstrzymana' : inMin(lastQ + AUTO.quickEveryMin * 60e3)}</div>` +
+             `<div style="font-size:12px;color:${C.muted};margin-top:2px">co ${AUTO.quickEveryMin} min · ostatnia ${dayTime(lastQ)}</div>`) +
+        card(`<div style="font-size:12px;color:${C.muted}">Pełny skan</div><div style="font:700 18px ${HEAD};margin-top:4px">co ${AUTO.fullEveryHours} h</div>` +
+             `<div style="font-size:12px;color:${C.muted};margin-top:2px">zespół dzieli się działami</div>`) + `</div>`;
       const last = [...get('olx_journal', [])].reverse().slice(0, 4);
-      if (last.length) b += sec('Ostatnie zdarzenia') + last.map(e => `<div style="display:flex;gap:8px;font:11.5px/1.45 ui-monospace,Consolas,monospace"><span style="color:${C.muted};flex:none">${dayTime(e.t)}</span>` +
-        `<span style="color:${e.kind === 'bad' ? C.bad : e.kind === 'warn' ? C.warn : e.kind === 'good' ? C.good : C.text};word-break:break-word">${esc(e.msg)}</span></div>`).join('');
+      if (last.length) b += `<div>${sec('Ostatnie zdarzenia')}` + last.map((e, i) => `<div style="display:flex;gap:12px;padding:7px 0;${i < last.length - 1 ? `border-bottom:1px solid ${C.line2};` : ''}font-size:12.5px">` +
+        `<span style="font-family:${MONO};color:${C.muted};flex:none">${dayTime(e.t)}</span><span style="width:6px;height:6px;border-radius:50%;background:${evDot(e.kind)};flex:none;margin-top:7px"></span>` +
+        `<span style="word-break:break-word">${esc(e.msg)}</span></div>`).join('') + `</div>`;
       return b;
     }
 
     function tabDzialy() {
       const ps = profState(), hist = get('olx_hist', {}), baza = receiver.baza || {};
-      let b = `<div style="font-size:12px;color:${C.muted}">Włącz/wyłącz działy w zakładce Ustawienia. „Skanuj” robi pełny skan tylko tego działu.</div>`;
+      let b = '';
+      const lfOf = p => lastFullCache[p] || Date.parse((ps[p] || {}).lastFull || '') || 0;
+      const stary = AUTO.profiles.filter(p => !(cur && cur.profil === p) && lfOf(p) && now() - lfOf(p) > 24 * 3600e3)
+                                 .sort((a, c) => lfOf(a) - lfOf(c));
+      if (stary.length) {
+        const p = stary[0];
+        b += `<div style="display:flex;gap:10px;align-items:center;background:rgba(251,191,36,.10);border:1px solid rgba(251,191,36,.35);border-radius:16px;padding:12px 14px">` +
+          `<span style="color:${C.warn};display:flex">${ic('clock', 20, 2)}</span>` +
+          `<div style="flex:1;font-size:13px;line-height:1.4"><b>${esc(NAMES[p])}</b> ma${stary.length > 1 ? ` (i ${stary.length - 1} inne)` : ''} dane sprzed ${age(lfOf(p))}.<br><span style="color:${C.soft}">Zrób pełny skan tego działu.</span></div>` +
+          smallBtn('scan1', 'Skanuj teraz', `data-p="${p}"`, 'warn') + `</div>`;
+      } else {
+        b += `<div style="font-size:12px;color:${C.muted}">Działy włączasz w zakładce Ustawienia. „Skanuj” robi pełny skan tylko tego działu.</div>`;
+      }
       for (const p of ALL_PROFILES) {
         const on = AUTO.profiles.includes(p);
         const s = ps[p] || {};
-        const lf = lastFullCache[p] || Date.parse(s.lastFull || '') || 0;
+        const lf = lfOf(p);
         const working = cur && cur.profil === p;
         const cp = checkpoint(p);
-        const dot = !on ? C.line : working ? C.amber : s.error ? C.bad : cp ? C.warn : lf ? C.good : C.muted;
+        const old = lf && now() - lf > 24 * 3600e3;
+        const dot = !on ? C.line : working ? C.acc : s.error ? C.bad : cp || old ? C.warn : lf ? C.good : C.muted;
         const bz = baza[p] || {};
-        const when = !on ? 'wyłączony' : `pełny ${dayTime(lf)}${s.lastQuick ? ` · szybka ${dayTime(Date.parse(s.lastQuick))}` : ''}` +
-                     (cp && !working ? ` · przerwany (${nf(cp.sent)} zapisanych)` : lf ? ` · następny ${inMin(lf + AUTO.fullEveryHours * 3600e3)}` : ' · czeka na pierwszy pełny skan');
-        b += `<div style="display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid ${C.line};border-radius:12px;opacity:${on ? 1 : .55}">` +
-          `<div style="display:flex;align-items:center;gap:10px"><span style="width:9px;height:9px;border-radius:50%;background:${dot};flex:none"></span>` +
-          `<div style="flex:1;min-width:0"><div style="font-weight:800">${esc(NAMES[p])}</div><div style="font-size:11.5px;color:${C.muted}">${esc(when)}</div></div>` +
+        const when = !on ? 'wyłączony' : working ? 'skanuje teraz' : `pełny ${dayTime(lf)}` +
+                     (cp ? ` · przerwany (${nf(cp.sent)} zapisanych)` : old ? ` · dane sprzed ${age(lf)}` : lf ? ` · następny ${inMin(lf + AUTO.fullEveryHours * 3600e3)}` : ' · czeka na pierwszy pełny skan');
+        b += `<div style="display:flex;flex-direction:column;gap:10px;padding:12px 14px;border:1px solid ${C.line};border-radius:16px;opacity:${on ? 1 : .5}">` +
+          `<div style="display:flex;align-items:center;gap:12px"><span style="width:10px;height:10px;border-radius:50%;background:${dot};flex:none"></span>` +
+          `<div style="flex:1;min-width:0"><div style="font-weight:600;font-size:14.5px">${esc(NAMES[p])}</div><div style="font-size:12px;color:${C.muted};margin-top:1px">${esc(when)}</div></div>` +
           spark(hist[p]) + `</div>` +
-          `<div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">` +
-          `<span style="font:12px ui-monospace,Consolas,monospace;color:${C.muted}">w bazie: <b style="color:${C.text}">${nf(bz.aktywne)}</b> · nowe 24 h: <b style="color:${C.text}">${nf(bz.nowe_24h)}</b>` +
-          (s.result ? ` · ostatnio ${esc(s.result)}` : '') + `</span><span style="flex:1"></span>` +
+          `<div style="display:flex;align-items:center;gap:14px;flex-wrap:wrap">` +
+          `<span style="font:12px ${MONO};color:${C.muted}">w bazie <b style="color:${C.text}">${nf(bz.aktywne)}</b></span>` +
+          `<span style="font:12px ${MONO};color:${C.muted}">nowe 24 h <b style="color:${C.good}">${bz.nowe_24h != null ? '+' + nf(bz.nowe_24h) : '–'}</b></span>` +
+          `<span style="flex:1"></span>` +
           (on && !working ? smallBtn('scan1', 'Skanuj', `data-p="${p}"`) : '') +
           (cp && !working ? smallBtn('dropcp', 'Od nowa', `data-p="${p}"`, 'danger') : '') + `</div>` +
+          (s.result ? `<div style="font-size:11.5px;color:${C.muted}">ostatnio: ${esc(s.result)}</div>` : '') +
           (s.error ? `<div style="font-size:11.5px;color:${C.bad}">${esc(s.error)}</div>` : '') + `</div>`;
       }
       return b;
     }
 
     function tabBaza() {
-      const r = receiver, akt = r.aktualnosc || {};
-      const row = (dot, name, detail) => `<div style="display:flex;gap:10px;align-items:center;padding:10px;border:1px solid ${C.line};border-radius:10px">` +
-        `<span style="width:9px;height:9px;border-radius:50%;background:${dot};flex:none"></span><div style="min-width:0"><div style="font-weight:700">${name}</div>` +
-        `<div style="font-size:11.5px;color:${C.muted}">${detail}</div></div></div>`;
+      const r = receiver;
+      const row = (dot, name, detail) => `<div style="display:flex;gap:12px;align-items:center;padding:12px 14px;border:1px solid ${C.line};border-radius:14px">` +
+        `<span style="width:10px;height:10px;border-radius:50%;background:${dot};flex:none"></span><div style="min-width:0"><div style="font-weight:600">${name}</div>` +
+        `<div style="font-size:12px;color:${C.muted}">${detail}</div></div></div>`;
       const tot = Object.values(r.baza || {}).reduce((a, x) => ({ a: a.a + (x.aktywne || 0), n: a.n + (x.nowe_24h || 0) }), { a: 0, n: 0 });
-      let b = `<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px">` +
-        stat('aktywne w bazie', nf(tot.a)) + stat('nowe 24 h', nf(tot.n), C.good) + stat('do sprawdzenia', nf(akt.w_kolejce ?? 0), C.blue) + `</div>`;
-      b += `<a href="${PANEL_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;min-height:40px;border-radius:10px;background:${C.amber};color:#1A1204;font-weight:800;text-decoration:none">Otwórz panel Radar OLX ↗</a>`;
+      let b = `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">` +
+        statOut('ofert w bazie', nf(tot.a)) + statOut('nowe w 24 h', '+' + nf(tot.n), C.good) + `</div>`;
+      b += `<a href="${PANEL_URL}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;gap:8px;min-height:46px;border-radius:14px;background:${C.acc};color:${C.ink};font-weight:700;font-size:14px;text-decoration:none">Otwórz panel Radar OLX ${ic('ext', 16, 2.2)}</a>`;
       b += sec('Połączenia');
-      b += row(r.ok ? C.good : r.ok === false ? C.bad : C.muted, 'Odbiornik (baza na komputerze)',
-        r.ok ? `połączony · ${esc(AUTO.receiver)} · sprawdzony ${hhmm(r.at)}` : r.ok === false ? 'brak połączenia z chmurą – sprawdź internet' : 'sprawdzam...');
+      b += row(r.ok ? C.good : r.ok === false ? C.bad : C.muted, 'Chmura (baza zespołu)',
+        r.ok ? `połączona · stan sprawdzony ${hhmm(r.at)}` : r.ok === false ? 'brak połączenia – sprawdź internet albo klucz w skrypcie' : 'sprawdzam…');
       const lastErr = [...get('olx_journal', [])].reverse().find(e => /Błąd HTTP|403|brak odpowiedzi OLX/.test(e.msg));
       b += row(lastErr && now() - lastErr.t < 3600e3 ? C.warn : C.good, 'OLX', lastErr ? `ostatni błąd ${dayTime(lastErr.t)}: ${esc(lastErr.msg)}` : 'odpowiada, bez błędów');
-      b += row(r.discord ? C.good : C.warn, 'Discord', r.discord ? 'powiadomienia włączone' : r.discord === false ? 'nie ustawione (.env)' : '–');
-      b += row(r.publish ? C.good : C.muted, 'Strona online', r.publish ? 'włączona' : 'wyłączona (config.yaml: publish.enabled)');
-      b += row(timerWorkerOk() ? C.good : C.warn, 'Praca w tle', timerWorkerOk() ? 'liczniki w osobnym wątku – karta może być w tle' : 'zwykłe liczniki – trzymaj kartę na wierzchu');
-      if ((r.w_toku || []).length) {
-        b += sec('Skany zapisywane na dysku');
-        b += (r.w_toku || []).map(w => card(`<div style="font:12px ui-monospace,Consolas,monospace">${esc(w.scan_id)}</div><div style="font-size:11.5px;color:${C.muted}">${nf(w.zapisane)} ofert · ostatni zapis ${esc((w.zmieniony || '').replace('T', ' '))}</div>`)).join('');
-      }
-      if (r.ostatnia && r.ostatnia.summary) {
-        const s = r.ostatnia.summary;
-        b += sec('Ostatni import do bazy') + card(`<div style="font-weight:700">${esc(NAMES[s.profil] || s.profil)} · ${s.pelna ? 'pełny' : 'szybki'}</div>` +
-          `<div style="font-size:12px;color:${C.muted}">${nf(s.ofert_w_pliku)} ofert · +${s.nowe} nowych · −${s.zniknely} znikło · ↓${s.obnizki} taniej · ${dayTime(Date.parse(r.ostatnia.at))}</div>`);
-      }
+      b += row(timerWorkerOk() ? C.good : C.warn, 'Praca w tle', timerWorkerOk() ? 'karta może być w tle' : 'trzymaj kartę OLX na wierzchu');
+      const pel = r.pelne || {};
+      const ost = Object.entries(pel).sort((a, c) => Date.parse(c[1]) - Date.parse(a[1]))[0];
+      if (ost) b += card(`<div style="font-size:12px;color:${C.muted}">Ostatni pełny skan w zespole</div><div style="font-weight:600;margin-top:2px">${esc(NAMES[ost[0]] || ost[0])} · ${dayTime(Date.parse(ost[1]))}</div>`);
       return b;
     }
 
     function tabUst() {
       const s = settings();
-      const inp = (id, val, min, step, suffix) => `<label style="display:flex;align-items:center;gap:8px;justify-content:space-between;padding:8px 0;border-bottom:1px solid ${C.line}">` +
+      const inp = (id, val, min, step, suffix) => `<label style="display:flex;align-items:center;gap:8px;justify-content:space-between;padding:10px 0;border-bottom:1px solid ${C.line2}">` +
         `<span>${suffix[0]}</span><span style="display:flex;align-items:center;gap:6px"><input data-set="${id}" type="number" min="${min}" step="${step}" value="${val}" ` +
-        `style="width:80px;min-height:32px;border-radius:8px;border:1px solid ${C.line};background:${C.chip};color:${C.text};font:inherit;padding:0 8px;text-align:right">` +
+        `style="width:84px;min-height:36px;box-sizing:border-box;border-radius:10px;border:1px solid ${C.line};background:${C.chip};color:${C.text};font:500 13px ${MONO};padding:0 10px;text-align:right">` +
         `<span style="color:${C.muted};font-size:12px;width:30px">${suffix[1]}</span></span></label>`;
       let b = sec('Harmonogram') +
         inp('quickEveryMin', s.quickEveryMin, 15, 5, ['Szybka aktualizacja co', 'min']) +
@@ -896,53 +963,62 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         inp('delayMax', s.delayMax, 2, 0.5, ['Przerwa do', 's']) +
         sec('Działy');
       for (const p of ALL_PROFILES) {
-        b += `<label style="display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid ${C.line};cursor:pointer">` +
-          `<input data-prof="${p}" type="checkbox" ${(s.profiles || []).includes(p) ? 'checked' : ''} style="width:18px;height:18px;accent-color:${C.amber}">` +
+        b += `<label style="display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid ${C.line2};cursor:pointer">` +
+          `<input data-prof="${p}" type="checkbox" ${(s.profiles || []).includes(p) ? 'checked' : ''} style="width:18px;height:18px;accent-color:${C.acc};margin:0">` +
           `<span style="flex:1">${NAMES[p]}</span>${p === 'laptopy' ? `<span style="font-size:11.5px;color:${C.muted}">~27 tys. ofert</span>` : ''}</label>`;
       }
-      b += `<div style="display:flex;gap:8px;margin-top:10px">${smallBtn('saveset', 'Zapisz ustawienia', '', 'primary')}${smallBtn('resetset', 'Domyślne')}</div>`;
+      b += `<div style="display:flex;gap:8px;margin-top:12px">${smallBtn('saveset', 'Zapisz ustawienia', '', 'primary')}${smallBtn('resetset', 'Domyślne')}</div>`;
       b += sec('Porządki') + `<div style="display:flex;gap:8px;flex-wrap:wrap">${smallBtn('clearlog', 'Wyczyść dziennik', '', 'danger')}${smallBtn('unlock', 'Zwolnij blokadę kart', '', 'danger')}</div>` +
-        `<div style="font-size:11.5px;color:${C.muted}">„Zwolnij blokadę” – gdy menu pokazuje „pobiera inna karta”, a żadna inna karta OLX nie jest otwarta.</div>`;
+        `<div style="font-size:12px;color:${C.muted}">„Zwolnij blokadę” – gdy menu pokazuje „pobiera inna karta”, a żadna inna karta OLX nie jest otwarta.</div>`;
       return b;
     }
 
     function tabLog() {
       const all = get('olx_journal', []);
       const j = all.filter(e => logFilter === 'all' || (logFilter === 'bad' ? e.kind === 'bad' || e.kind === 'warn' : e.kind === 'good')).slice(-200).reverse();
-      const f = (id, label) => `<button type="button" data-logf="${id}" style="min-height:28px;padding:0 10px;border-radius:99px;font:inherit;font-size:12px;font-weight:700;cursor:pointer;` +
+      const f = (id, label) => `<button type="button" data-logf="${id}" style="min-height:32px;padding:0 12px;border-radius:99px;font:600 12.5px ${FONT};cursor:pointer;` +
         (logFilter === id ? `border:0;background:${C.text};color:${C.bg}` : `border:1px solid ${C.line};background:none;color:${C.muted}`) + `">${label}</button>`;
-      return `<div style="display:flex;gap:6px">${f('all', 'Wszystko')}${f('bad', 'Problemy')}${f('good', 'Wyniki')}<span style="flex:1"></span>${smallBtn('dl', 'Pobierz .txt')}</div>` +
-        (j.length ? j.map(e => `<div style="display:flex;gap:8px;padding:4px 6px;border-radius:6px;background:${e.kind === 'bad' ? 'rgba(255,122,122,.10)' : e.kind === 'warn' ? 'rgba(255,184,107,.10)' : e.kind === 'good' ? 'rgba(61,214,140,.08)' : 'transparent'};font:11.5px/1.45 ui-monospace,Consolas,monospace">` +
-          `<span style="color:${C.muted};flex:none">${dayTime(e.t)}</span><span style="color:${e.kind === 'bad' ? C.bad : e.kind === 'warn' ? C.warn : e.kind === 'good' ? C.good : C.text};word-break:break-word">${esc(e.msg)}</span></div>`).join('')
+      return `<div style="display:flex;gap:6px;flex-wrap:wrap">${f('all', 'Wszystko')}${f('bad', 'Problemy')}${f('good', 'Wyniki')}<span style="flex:1"></span>${smallBtn('dl', 'Pobierz .txt')}</div>` +
+        (j.length ? j.map(e => `<div style="display:flex;gap:10px;padding:6px 4px;border-bottom:1px solid ${C.line2};font-size:12px;line-height:1.45">` +
+          `<span style="font-family:${MONO};color:${C.muted};flex:none">${dayTime(e.t)}</span><span style="width:6px;height:6px;border-radius:50%;background:${evDot(e.kind)};flex:none;margin-top:6px"></span>` +
+          `<span style="color:${e.kind === 'bad' ? C.bad : C.text};word-break:break-word">${esc(e.msg)}</span></div>`).join('')
           : `<div style="color:${C.muted}">Brak wpisów.</div>`);
     }
 
     const timerWorkerOk = () => !!(OLX.timerWorker && OLX.timerWorker.ok());
 
     function render() {
-      dotEl.style.background = statusLine().dot;
+      paintBar();
       if (!open) return;
       const st = statusLine();
       const paused = get('olx_paused', false);
-      const TABS = [['stan', 'Stan'], ['dzialy', 'Działy'], ['baza', 'Baza'], ['ust', 'Ustawienia'], ['log', 'Dziennik']];
-      const tabBtn = ([id, label]) => `<button type="button" data-tab="${id}" style="min-height:40px;padding:0 9px;border:0;background:none;color:${tab === id ? C.text : C.muted};font:inherit;font-weight:700;cursor:pointer;border-bottom:2px solid ${tab === id ? C.amber : 'transparent'}">${label}</button>`;
+      const TABS = [['stan', 'Stan'], ['dzialy', 'Działy'], ['baza', 'Chmura'], ['ust', 'Ustaw.'], ['log', 'Dziennik']];
+      const tabBtn = ([id, label]) => `<button type="button" data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''} style="min-height:36px;border:0;border-radius:10px;` +
+        `background:${tab === id ? C.text : 'transparent'};color:${tab === id ? C.bg : C.muted};font:600 12.5px ${FONT};cursor:pointer">${label}</button>`;
       const body = tab === 'dzialy' ? tabDzialy() : tab === 'baza' ? tabBaza() : tab === 'ust' ? tabUst() : tab === 'log' ? tabLog() : tabStan();
-      const btn = (act, label, primary) => `<button type="button" data-act="${act}" style="min-height:42px;border-radius:10px;font:inherit;font-weight:${primary ? 800 : 700};cursor:pointer;` +
-        (primary ? `border:0;background:${C.amber};color:#1A1204` : `border:1px solid ${C.line};background:${C.chip};color:${C.text}`) + `">${label}</button>`;
+      const btn = (act, label, kind, icon) => `<button type="button" data-act="${act}" style="min-height:46px;border-radius:14px;font:${kind === 'primary' ? 700 : 600} 14px ${FONT};cursor:pointer;` +
+        'display:flex;align-items:center;justify-content:center;gap:7px;' +
+        (kind === 'primary' ? `border:0;background:${C.acc};color:${C.ink}` : kind === 'ghost' ? `border:1px solid ${C.line};background:transparent;color:${C.text}` :
+         `border:1px solid ${C.line};background:${C.chip};color:${C.text}`) + `">${icon ? ic(icon, 16, 2.2) : ''}${label}</button>`;
       const scroll = panel.querySelector('[data-scroll]');
       const keepTop = scroll && tab === panel.dataset.tab ? scroll.scrollTop : 0;
       panel.dataset.tab = tab;
+      const ver = typeof GM_info !== 'undefined' && GM_info.script ? GM_info.script.version : '';
       panel.innerHTML =
-        `<div style="display:flex;align-items:center;gap:10px;padding:14px 14px 10px 16px;border-bottom:1px solid ${C.line}">` +
-        `<div style="flex:1"><div style="font-weight:800;font-size:15px">Bot OLX <span style="font-weight:600;color:${C.muted};font-size:12px">v${esc(typeof GM_info !== 'undefined' && GM_info.script ? GM_info.script.version : '')}</span></div>` +
-        `<div style="font-size:12px;color:${C.muted};display:flex;align-items:center;gap:6px"><span style="width:8px;height:8px;border-radius:50%;background:${st.dot}"></span>${esc(st.text)}</div></div>` +
-        `<button type="button" data-act="close" aria-label="Zamknij" style="width:36px;height:36px;border:0;background:none;color:${C.muted};font-size:20px;cursor:pointer">×</button></div>` +
-        `<div style="display:flex;gap:0;padding:0 8px;border-bottom:1px solid ${C.line};overflow-x:auto">${TABS.map(tabBtn).join('')}</div>` +
-        `<div data-scroll style="flex:1;overflow:auto;padding:12px 14px;display:flex;flex-direction:column;gap:8px">${body}</div>` +
-        `<div style="display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:12px 14px;border-top:1px solid ${C.line}">` +
-        btn('quick', 'Aktualizuj', true) + btn('full', 'Pełny skan') + btn('pause', paused ? 'Wznów' : 'Wstrzymaj') + `</div>`;
+        `<div style="display:flex;align-items:center;gap:12px;padding:18px 16px 14px 18px">` +
+        `<div style="width:40px;height:40px;border-radius:12px;background:${C.chip};display:flex;align-items:center;justify-content:center;flex:none">${radar(C.acc, 24)}</div>` +
+        `<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px"><span style="font:700 17px ${HEAD};letter-spacing:-.01em">Radar · bot</span>` +
+        (ver ? `<span style="font:11px ${MONO};color:${C.muted};border:1px solid ${C.line};border-radius:99px;padding:1px 8px">v${esc(ver)}</span>` : '') + `</div>` +
+        `<div style="display:flex;align-items:center;gap:6px;margin-top:3px;font-size:12.5px;color:${C.muted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">` +
+        `<span style="width:8px;height:8px;border-radius:50%;background:${st.dot};box-shadow:0 0 0 3px ${st.dot}2e;flex:none"></span>${esc(st.text)}</div></div>` +
+        `<button type="button" data-act="close" aria-label="Zamknij menu" style="width:40px;height:40px;border:0;border-radius:12px;background:transparent;color:${C.muted};cursor:pointer;display:flex;align-items:center;justify-content:center">${ic('close', 18, 2)}</button></div>` +
+        `<div role="tablist" style="margin:0 16px;padding:4px;background:${C.chip};border-radius:14px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px">${TABS.map(tabBtn).join('')}</div>` +
+        `<div data-scroll style="flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px">${body}</div>` +
+        `<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;padding:14px 16px 16px;border-top:1px solid ${C.line}">` +
+        btn('quick', 'Aktualizuj', 'primary', 'refresh') + btn('full', 'Pełny skan') + btn('pause', paused ? 'Wznów' : 'Wstrzymaj', 'ghost', paused ? 'play' : 'pause') + `</div>`;
       const sc = panel.querySelector('[data-scroll]'); if (sc) sc.scrollTop = keepTop;
     }
+    setTimeout(paintBar, 0);
 
     function startCycle(mode, profiles) {
       if (busy || cur) { note('Już trwa aktualizacja – poczekaj, aż się skończy', 'warn'); return; }

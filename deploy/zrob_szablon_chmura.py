@@ -1,4 +1,5 @@
-"""Buduje deploy/OLX_BOT_chmura_szablon.js (v3.0) z pobieranie/OLX_BOT_v2.3_WKLEJ_DO_TAMPERMONKEY.js.
+"""JEDNORAZOWE (historia): zbudowało deploy/OLX_BOT_chmura_szablon.js v3.0 z pobieranie/OLX_BOT_v2.3_WKLEJ_DO_TAMPERMONKEY.js.
+Od v3.1 (28.11, nowy wygląd menu) szablon edytujemy BEZPOŚREDNIO – nie uruchamiaj tego, bo nadpisze zmiany.
 
 Różnica: zamiast odbiornika na tym komputerze skrypt rozmawia z prywatnym repo GitHub (radar-dane):
   - paczki ofert (szybka aktualizacja, kawałki pełnego skanu, koniec skanu) -> spakowane (gzip) jako pliki w release

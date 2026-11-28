@@ -199,7 +199,9 @@ def skrypt(token: str | None = None) -> str | None:
     if not (repo and kod and token):
         return None
     s = (Path(__file__).resolve().parent.parent / "deploy" / "OLX_BOT_chmura_szablon.js").read_text(encoding="utf-8")
-    return s.replace("__REPO_DANE__", repo).replace("__REPO_KOD__", kod).replace("__TOKEN__", token)
+    panel = os.getenv("RADAR_PANEL_URL", "").strip() or "https://radar-olx.streamlit.app"
+    return (s.replace("__REPO_DANE__", repo).replace("__REPO_KOD__", kod).replace("__TOKEN__", token)
+            .replace("__PANEL_URL__", panel))
 
 
 if __name__ == "__main__":
