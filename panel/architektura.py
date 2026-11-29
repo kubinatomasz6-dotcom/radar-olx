@@ -114,7 +114,7 @@ with tab1:
 1. **Źródło** – skrypt w Twojej przeglądarce pobiera ogłoszenia z OLX (szybko co godzinę, pełny skan co 12 h),
    sprawdza kolejkę „czy jeszcze aktualne” i – gdy wejdziesz w ogłoszenie – od razu sprawdza, czy jeszcze jest.
 2. **Odbiornik** – lokalny serwer zapisuje paczki i uruchamia przetwarzanie; zapamiętuje kontakt skryptu i błędy
-   (widać je w ⚙️ Administracja → 🩺 Zdrowie systemu i 📜 Dziennik).
+   (widać je w ⚙️ Administracja → 🩺 Zdrowie i 📜 Dziennik).
 3. **Przetwarzanie** – klasyfikacja (co jest czym; ręczne decyzje z panelu wygrywają z regułami), cechy,
    **wycena = po ile to się naprawdę sprzedaje** (rejestr sprzedaży, cennik, koszt z dostawą), zysk z części
    komputerów, statystyki dzienne. Wszystko trafia do bazy SQLite; progi i limity są w config.yaml.

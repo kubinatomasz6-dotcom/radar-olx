@@ -196,14 +196,12 @@ with right:
                 st.session_state[f"msg_{oid}"] = ("blad", str(ex)[:200])
 
     # PG-11 (D-6): „Napisz do sprzedawcy (AI)” obok „Otwórz na OLX” – od razu, bez rozwijania sekcji; oferta zniknięta
-    # z OLX – bez przycisku (Z-2.7)
-    b = st.columns(max(2, 1 + bool(o["aktywna"]) + bool(m)))        # OLX · (AI) · (Profil produktu)
+    # z OLX – bez przycisku (Z-2.7). Poprawka po weryfikacji 5: najwyżej 2 przyciski w rzędzie (pełne etykiety na PC) –
+    # z profilem produktu przycisk AI idzie do osobnego wiersza pod spodem, bez profilu stoi obok „Otwórz na OLX”.
+    b = st.columns(2)                                               # OLX · (Profil produktu albo AI)
     b[0].link_button("Otwórz na OLX ↗", o["link"], type="primary", width="stretch", disabled=not o["aktywna"],
                      help=None if o["aktywna"] else "Ogłoszenie zniknęło z OLX")
-    if o["aktywna"] and b[1].button("✉️ Napisz do sprzedawcy (AI)", key=f"msg_top_{oid}", width="stretch",
-                                    help="AI czyta opis i dane z naszej bazy i pisze wiadomość, która zbija cenę "
-                                         "(jedno kliknięcie = jedno zapytanie do AI)"):
-        _napisz()
+    ai_miejsce = (st.container() if m else b[1]) if o["aktywna"] else None
     if m:
         if C.telefon():                             # D-8: telefon – ta sama karta (bez mnożenia kart)
             b[-1].page_link("panel/produkt.py", label=f"Profil produktu: {W.nazwa_produktu(m)}", width="stretch",
@@ -211,6 +209,10 @@ with right:
         else:
             b[-1].link_button(f"Profil produktu: {W.nazwa_produktu(m)}", W.link_produktu(m["klucz"], "oferta", oid),
                              width="stretch")
+    if o["aktywna"] and ai_miejsce.button("✉️ Napisz do sprzedawcy (AI)", key=f"msg_top_{oid}", width="stretch",
+                                          help="AI czyta opis i dane z naszej bazy i pisze wiadomość, która zbija "
+                                               "cenę (jedno kliknięcie = jedno zapytanie do AI)"):
+        _napisz()
     # ✉️ wiadomość do sprzedawcy (28.11): pisze AI na podstawie opisu i wszystkich danych, zawsze celuje w niższą cenę;
     # kwota tylko w ramce wyżej (Z-2.6). Oferta zniknięta z OLX – bez wiadomości i bez wywołania AI (Z-2.7).
     if o["aktywna"]:

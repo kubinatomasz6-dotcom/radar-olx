@@ -213,10 +213,11 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 [data-baseweb="popover"] ul,[data-baseweb="menu"]{border-radius:var(--r-m) !important}
 
 /* zakładki */
-[data-testid="stTabs"] [role="tablist"]{gap:4px;border-bottom:1px solid var(--line)}
+[data-testid="stTabs"] [role="tablist"]{gap:2px;border-bottom:1px solid var(--line)}
 /* Streamlit 1.66: zakładka to div role=tab data-testid=stTab (react-aria), nie button – poprawka po weryfikacji 4.
    UWAGA: w CSS dla st.html bez nawiasów kątowych (DOMPurify wycina wtedy cały blok style). */
-[data-testid="stTab"]{font-weight:600;padding:0 12px !important;border-radius:var(--r-s) var(--r-s) 0 0}
+/* poprawka po weryfikacji 5: padding 12 -> 8 px, żeby 9 zakładek Strefy testowej mieściło się na PC 1440 */
+[data-testid="stTab"]{font-weight:600;padding:0 8px !important;border-radius:var(--r-s) var(--r-s) 0 0}
 [data-testid="stTab"] p{font-weight:600;font-size:14px}
 [data-testid="stTab"]:hover{background:var(--soft)}
 
@@ -268,7 +269,7 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 .hx-s{font-size:13px;color:var(--muted)}.hx-s b{color:var(--ink)}
 .hx-kp{display:grid;grid-template-columns:repeat(4,minmax(112px,1fr));gap:10px}
 .hx-k{border-radius:var(--r-m);padding:10px 14px;display:flex;flex-direction:column;gap:2px;background:var(--soft)}
-.hx-k b{font-family:var(--mono);font-size:21px;font-weight:600;letter-spacing:-.02em;white-space:nowrap}
+.hx-k b{font-family:var(--body);font-variant-numeric:tabular-nums;font-size:21px;font-weight:600;letter-spacing:-.02em;white-space:nowrap}
 .hx-k span{font-size:11.5px;color:var(--muted);font-weight:500}
 .hx-k.zy{background:color-mix(in srgb,#1E9E57 12%,var(--card))}.hx-k.zy b{color:var(--good)}
 .hx-k.top{background:color-mix(in srgb,#F59E0B 14%,var(--card))}.hx-k.top b{color:var(--warn)}
@@ -549,7 +550,7 @@ MOBILE_CSS = """<style>
     mask-image:linear-gradient(to right,#000 82%,transparent);padding-right:40px}
   /* nagłówek-karta: kafle jako jedna linia tekstu (Z-3.6, SW-15) */
   .hx-kl{font-size:13px;color:var(--muted);line-height:1.5;width:100%}
-  .hx-kl b{font-family:var(--mono);font-weight:600;color:var(--ink)}.hx-kl .zy{color:var(--good)}.hx-kl .top{color:var(--warn)}
+  .hx-kl b{font-family:var(--body);font-variant-numeric:tabular-nums;font-weight:600;white-space:nowrap;color:var(--ink)}.hx-kl .zy{color:var(--good)}.hx-kl .top{color:var(--warn)}
   .hx-kl a{color:inherit !important;text-decoration:underline;text-underline-offset:3px}
   [data-testid="stButtonGroup"] button{flex:0 0 auto !important;min-height:44px !important;padding:0 12px !important;
     white-space:nowrap;max-width:78vw}
@@ -571,6 +572,12 @@ MOBILE_CSS = """<style>
      więc min-height na samym polu input nic nie daje – podnosimy samą ramkę */
   [data-testid="stTextInputRootElement"],[data-testid="stSelectbox"] [role="group"],
     [data-testid="stMultiSelect"] [role="group"]{height:auto !important;min-height:44px !important}
+  /* poprawka po weryfikacji 5: pomiar łapie samo pole (select 42, Szukaj 31) – ramka 46 px (44 + 2 px obramowania),
+     pole wewnątrz wypełnia ramkę i nie ma limitu wysokości */
+  [data-baseweb="select"]>div,[data-testid="stTextInputRootElement"]{min-height:46px !important;box-sizing:border-box}
+  [data-testid="stTextInputRootElement"] :is([data-baseweb="input"],[data-baseweb="base-input"]){height:auto !important;
+    min-height:44px !important}
+  [data-baseweb="select"] input,[data-testid="stTextInputRootElement"] input{height:44px !important;max-height:none !important}
   [data-baseweb="select"] svg{min-width:24px}
   /* przełączniki i pola wyboru: cała linia z etykietą klikalna, ≥ 44 px */
   [data-testid="stCheckbox"] label,[data-testid="stToggle"] label{min-height:44px;align-items:center}
@@ -811,6 +818,8 @@ def hero(title: str, sub: str, kpis: list[tuple]) -> None:
                 f'{admin.wiek_tekst(sd["wiek_h"])} temu</span>')
     else:
         stan = ""
+    # poprawka po weryfikacji 5: separator tysięcy w kaflach = wąska spacja niełamiąca (U+202F), nie szeroka
+    kpis = [(re.sub("(?<=\\d)[ \u00a0](?=\\d)", "\u202f", str(k[0])), *k[1:]) for k in kpis]
     if telefon():                        # Z-3.6 (SW-15): telefon – kafle jako jedna linia tekstu, oferty wyżej
         linia = " · ".join(
             (f'<a href="{esc(k[3])}" target="_self"><b class="{k[2]}">{esc(k[0])}</b> {esc(k[1])}</a>'

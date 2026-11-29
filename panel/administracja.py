@@ -1,6 +1,6 @@
 """⚙️ Administracja – dla osoby, która opiekuje się botem (obliczenia: src/admin.py).
 
-🩺 Zdrowie systemu · 📜 Dziennik · 💸 AI i koszty · 📣 Discord · 🧪 Jakość danych · 🧹 Klasyfikacja · 🔧 Ustawienia
+🩺 Zdrowie (systemu) · 📜 Dziennik · 💸 AI i koszty · 📣 Discord · 🧪 Jakość danych · 🧹 Klasyfikacja · 🔧 Ustawienia
 · 🗄️ Baza i kopie · 🧠 Model ML (Dev). Jakość i klasyfikacja: panel/admin_dane.py; dziennik, ustawienia, baza:
 panel/admin_system.py. Akcje (limit AI, test API, Discord, decyzje ręczne, ustawienia, kopie) działają tylko w panelu
 na komputerze z bazą – w wersji tylko do odczytu są wyłączone.
@@ -76,12 +76,12 @@ spent = C.ai_spent_today() or 0.0
 kanaly = admin.discord_kanaly()
 
 t_zdr, t_dz, t_ai, t_dc, t_jak, t_kl, t_ust, t_baza, t_dev = st.tabs([
-    "🩺 Zdrowie systemu", "📜 Dziennik", "💸 AI i koszty", "📣 Discord", "🧪 Jakość danych", "🧹 Klasyfikacja",
+    "🩺 Zdrowie", "📜 Dziennik", "💸 AI i koszty", "📣 Discord", "🧪 Jakość danych", "🧹 Klasyfikacja",
     "🔧 Ustawienia", "🗄️ Baza i kopie", "🧠 Model ML (Dev)"], key="adm_tab", on_change="rerun")
 # Z-5.1 (GL-10): on_change="rerun" -> Streamlit zna otwartą zakładkę (`.open`); pozostałe nic nie liczą (było ~9 naraz).
 # `.open is not False`: None = bez śledzenia stanu (np. stary Streamlit) – wtedy liczymy jak dawniej
 
-# ============================== 🩺 Zdrowie systemu ==============================
+# ============================== 🩺 Zdrowie (systemu) ==============================
 with t_zdr:
     if t_zdr.open is not False:          # Z-5.1: liczymy tylko otwartą zakładkę
         rx = rx_status()
