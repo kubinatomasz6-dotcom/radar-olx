@@ -19,16 +19,24 @@ def _dane(k):
 
 m = _dane(klucz) if klucz else None
 if not m:
-    st.page_link("panel/szukaj.py", label="← Szukaj", icon="🔎")
+    W.powrot("szukaj")
     st.error("Nie znam takiego produktu. Wejdź w niego z 🔎 Szukaj albo z podglądu oferty 🔍.")
     st.stop()
 
 nazwa = W.nazwa_produktu(m)
-st.page_link("panel/szukaj.py", label="← Szukaj", icon="🔎")
+W.powrot("szukaj")                                   # Z-3.9: jeden link „wróć” wg ?z= (skąd przyszedł użytkownik)
 C.header(f"📦 {nazwa}", f"{C.dzial(m['dzial'])} · profil produktu na podstawie naszej bazy")
-W.produkt_kafelki(m)
-
 oferty = m["konkurencja"]
+if not oferty and not (m.get("sprzedaze_wszystkie") or m["sprzedaze"]):   # PR-01: pusty produkt – jeden komunikat
+    st.info(f"Brak ofert i sprzedaży modelu **{nazwa}** w naszej bazie – nie da się go wycenić. Wróć, gdy pojawi "
+            "się na OLX (cennik liczony codziennie).", icon=":material/info:")
+    st.stop()
+W.produkt_kafelki(m)
+# zarobek tylko przy znanej cenie sprzedaży (PR-04); komputery – zarobek z wyceny części
+z_zarobkiem = bool(m.get("cena_sprzedazy")) or m.get("dzial") == "komputery"
+for a in oferty if not z_zarobkiem else []:
+    a["zarobek"] = None
+
 dobre = [a for a in oferty if (a.get("zarobek") or 0) >= 30]
 if m.get("cena_sprzedazy"):
     st.info(f"**{nazwa}** sprzedaje się realnie za ok. **{W.zl(m['cena_sprzedazy'])}**"
@@ -71,7 +79,7 @@ st.html("""<style>
 lewa, prawa = st.columns([1.7, 1], gap="large")
 with lewa:
     st.markdown(f"**Oferty teraz ({len(oferty)})** · od najtańszej · 🔍 = nasz podgląd z analizą")
-    W.tabela_ofert(oferty, z_zarobkiem=True)
+    W.tabela_ofert(oferty, z_zarobkiem=z_zarobkiem, z="produkt", zk=klucz)
 with prawa:
     zar = [a.get("zarobek") for a in oferty if a.get("zarobek") is not None]
     przes = sum(1 for a in oferty if a.get("przesylka"))
@@ -83,7 +91,7 @@ with prawa:
     st.html(_panel("Ceny wystawionych teraz", [
         ("Najtańsza", _q(of, 0)), ("Mediana", _q(of, .5)), ("Najdroższa", _q(of, 1)),
         ("Z Przesyłką OLX", f"{przes} ({_proc(przes, len(oferty))})"), (f"W mieście {C.pref_city()}", str(waw)),
-        ("Z zarobkiem ≥ 30 zł", f"{len(dobre)}" + (f" · najlepszy +{max(zar):.0f} zł" if zar and max(zar) > 0 else ""))]))
+        ("Z zarobkiem ≥ 30 zł", f"{len(dobre)}" + (f" · najlepszy {C.zl_signed(max(zar))}" if zar and max(zar) > 0 else ""))]))
     if len(sw):
         po_obn = int((sw.obnizki.fillna(0) > 0).sum())
         t7 = int((sw.kiedy >= teraz - pd.Timedelta(days=7)).sum())
@@ -99,7 +107,7 @@ with prawa:
 
 w1, w2 = st.columns(2, gap="large")
 with w1:
-    st.markdown("**Ceny na rynku** · zielone – sprzedane w 60 dni, pomarańczowe – wystawione teraz")
+    st.markdown("**Ceny na rynku** · niebieskie – sprzedane (nasza baza), pomarańczowe – wystawione teraz")
     W.wykres_rynku(m)
 with w2:
     st.markdown("**Cena w czasie** · realna cena sprzedaży i mediana ofert")

@@ -37,3 +37,8 @@ def test_product_profile_lists_all_offers_with_profit(rynek):
     assert m["dzial"] == "dyski" and {a["id"] for a in m["konkurencja"]} == {1, 2, 3}
     assert next(a for a in m["konkurencja"] if a["id"] == 1)["zarobek"] > 0
     assert podglad.produkt(rynek, "dyski|typ|sata_25") is None                          # poziom spoza cennika
+
+
+def test_opis_punktor_na_kropke():
+    assert podglad.czysc_opis("Zestaw: Punktor Procesor: FX-4300 Punktor Płyta") == "Zestaw: • Procesor: FX-4300 • Płyta"
+    assert podglad.czysc_opis(None) == "" and podglad.czysc_opis("Punktorek") == "Punktorek"

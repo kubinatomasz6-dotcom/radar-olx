@@ -169,3 +169,18 @@ HOT_BAD = {"uszkodzony", "uszkodzony_opis", "slaba_karta", "stary_tani", "karta_
            "maly_zysk", "ai_wstepnie_nie",
            "sa_tansze",                        # ten sam model taniej na OLX (src/wycena.py, odrzuc_gdy_tanszych)
            "za_drogi"}                         # powyżej swietne.max_cena_zl (5000 zł) – za drogi sprzęt     # ai_wstepnie_nie: odrzucona w szybkiej selekcji listy (ranking.py)                         # tani sprzęt z małym zyskiem w zł (src/wycena.py, min_zysk_zl)          # agent AI: nieopłacalne przy obecnej cenie (src/wycena.apply_ai)
+
+
+# Oferty chowane w panelu (Świeże, Oferty, Szukaj) – JEDEN zbiór (D-3, 29.11): dawne panel/oferty.WATPLIWE ∪
+# agent_czat.WATPLIWE + odrzucone przez agenta AI (D-2). Widoczne po „pokaż ukryte”. Bez „sa_tansze”/„maly_zysk” –
+# to sygnały werdyktu w wierszu, nie powody chowania. Kanały Discorda i ranking dalej używają HOT_BAD.
+UKRYTE_W_PANELU = {"uszkodzony", "uszkodzony_opis", "podejrzana", "podrobka", "podrobka_wg_zdjec", "zuzyty",
+                   "kilka_sztuk", "cena_za_komplet", "niekompletny", "slaba_karta", "stary_tani", "karta_koparkowa",
+                   "karta_laptopowa", "handlarz", "ai_odpusc"}
+PODEJRZANIE_TANIO_PCT = -65        # vs rynek, % – taniej o ponad tyle = zwykle część, akcesorium albo oszustwo (ukryte)
+# powód ukrycia do podpisu „ukryto N: …” – pierwszy pasujący (kolejność = ważność)
+UKRYTE_POWODY = [("odrzucone przez AI", {"ai_odpusc"}), ("handlarze", {"handlarz"}), ("stary tani", {"stary_tani"}),
+                 ("uszkodzone/zużyte", {"uszkodzony", "uszkodzony_opis", "zuzyty"}),
+                 ("podróbki/podejrzane", {"podrobka", "podrobka_wg_zdjec", "podejrzana"}),
+                 ("komplety/kilka sztuk", {"kilka_sztuk", "cena_za_komplet", "niekompletny"}),
+                 ("słabe/koparki/z laptopa", {"slaba_karta", "karta_koparkowa", "karta_laptopowa"})]

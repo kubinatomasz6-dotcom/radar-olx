@@ -43,16 +43,53 @@ def parse_ts(s: str | None) -> datetime | None:
     return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
+def wiek_tekst(h: float) -> str:
+    """Wiek danych jednym zaokrągleniem w całym panelu (menu, nagłówek, Update, Zdrowie): '5 min' / '22 h' / '3 dni'."""
+    m = max(0, int(h * 60))
+    if m < 60:
+        return f"{m} min"
+    if int(h + 0.5) < 48:
+        return f"{int(h + 0.5)} h"
+    return f"{int(h / 24 + 0.5)} dni"
+
+
 def ago(d: datetime | None, now: datetime) -> str:
     """'5 min temu' / '3 h temu' / '2 dni temu'."""
     if d is None:
         return "nigdy"
-    m = max(0, int((now - d).total_seconds() // 60))
-    if m < 60:
-        return f"{m} min temu"
-    if m < 48 * 60:
-        return f"{m // 60} h temu"
-    return f"{m // 1440} dni temu"
+    return wiek_tekst((now - d).total_seconds() / 3600) + " temu"
+
+
+def stan_danych(conn, now: datetime | None = None) -> dict:
+    """JEDNO źródło świeżości danych dla menu, nagłówka stron, Update i Zdrowia (Z-2.5):
+    {wiek_h (najświeższe dane), kolor 🟢/🟡/🔴, poziom ok/stare/nieaktualne, tekst, akcja, stare [(dział, h)],
+    ostatnia (datetime)}. Progi SWIEZE_H / STARE_H; dział starszy niż STARE_H podbija kolor co najmniej do 🟡."""
+    now = now or datetime.now(timezone.utc)
+    dz = dzialy(conn, now)
+    hs = [d["h"] for d in dz if d["h"] is not None]
+    if not hs:
+        return {"wiek_h": None, "kolor": "🔴", "poziom": "nieaktualne", "tekst": "Brak danych", "akcja": "zrób update",
+                "stare": [], "ostatnia": None}
+    h = min(hs)
+    bez_ikony = lambda n: n.split(" ", 1)[-1] if n and not n[:1].isalnum() else n     # noqa: E731
+    stare = [(bez_ikony(d["dzial"]), d["h"]) for d in dz if d["h"] is None or d["h"] >= STARE_H]
+    kol = kolor(h)
+    if kol == "🟢" and stare:
+        kol = "🟡"
+    poziom = {"🟢": "ok", "🟡": "stare", "🔴": "nieaktualne"}[kol]
+    wiek = wiek_tekst(h)
+    if poziom == "nieaktualne":
+        tekst, akcja = f"Dane sprzed {wiek} – nieaktualne", "zrób update"
+    elif stare:
+        tekst = f"Dane sprzed {wiek}"
+        akcja = "stare: " + ", ".join(f"{n} {wiek_tekst(x) if x is not None else 'brak'}" for n, x in stare[:2]) \
+                + (f" i {len(stare) - 2} inne" if len(stare) > 2 else "") + " · zrób update"
+    elif poziom == "stare":
+        tekst, akcja = f"Dane sprzed {wiek}", "świeższe po najbliższym update"
+    else:
+        tekst, akcja = f"Dane sprzed {wiek}", "wszystkie działy aktualne"
+    return {"wiek_h": h, "kolor": kol, "poziom": poziom, "tekst": tekst, "akcja": akcja, "stare": stare,
+            "ostatnia": max(d["ostatnia"] for d in dz if d["ostatnia"] is not None)}
 
 
 def kolor(h: float | None) -> str:
@@ -120,8 +157,18 @@ def problemy(conn, rx: dict | None, ai: dict, discord_kanaly: int, wolne_gb: flo
             if now - z > timedelta(minutes=SKAN_PRZERWANY_MIN):
                 add("🟡", f"Przerwany pełny skan ({s.get('zapisane', 0)} ofert zapisanych, {ago(z, now)})",
                     "Wznowi się sam po otwarciu karty OLX ze skryptem.")
-    for d in dzialy(conn, now):
+    dz = dzialy(conn, now)
+    stare = [d for d in dz if d["h"] is None or d["h"] >= STARE_H]
+    if len(stare) > 1 and len(stare) == len(dz):        # wszystkie działy stoją: jeden alarm zamiast pięciu (SD-01)
+        h = min((d["h"] for d in stare if d["h"] is not None), default=None)
+        add("🔴", f"Wszystkie działy: brak nowych danych od {wiek_tekst(h) if h is not None else 'zawsze'} "
+                  f"({', '.join(d['dzial'] for d in stare)})",
+            "Otwórz kartę OLX ze skryptem. Jeśli jest otwarta – sprawdź kanał 🛠-status-systemu "
+            "(odmowa OLX?) i menu skryptu.")
+    for d in dz:
         if d["h"] is None or d["h"] >= STARE_H:
+            if len(stare) > 1 and len(stare) == len(dz):
+                continue
             add("🔴", f"{d['dzial']}: brak nowych danych od {ago(d['ostatnia'], now).replace(' temu', '')}",
                 "Otwórz kartę OLX ze skryptem. Jeśli jest otwarta – sprawdź kanał 🛠-status-systemu "
                 "(odmowa OLX?) i menu skryptu.")

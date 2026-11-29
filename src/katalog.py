@@ -168,8 +168,10 @@ def ram(parts: list[str], level: int) -> tuple[str, str, tuple]:
         typ, fmt, gb = parts[2], parts[3], int(float(parts[4]))
     else:
         name = parts[2]
-        typ = m.group(0) if (m := re.search(r"DDR\dL?", name)) else "?"
-        fmt = "SO-DIMM" if "SO-DIMM" in name.upper() else "DIMM" if "DIMM" in name.upper() else "?"
+        typ = m.group(0) if (m := re.search(r"DDR\dL?", name)) else "typ nieznany"
+        fmt = "SO-DIMM" if "SO-DIMM" in name.upper() else "DIMM" if "DIMM" in name.upper() else "format nieznany"
+        if fmt == "format nieznany" and len(parts) > 3 and parts[3].upper() in ("DIMM", "SO-DIMM"):
+            fmt = parts[3].upper()          # Z-4.8: „ram|typ|DDR3L|SO-DIMM” – format w 4. części klucza
         gb = int(m.group(1)) if (m := re.search(r"(\d+)\s?GB", name)) else 0
     ddr = int(m.group(1)) if (m := re.search(r"DDR(\d)", typ)) else 0
     return typ, fmt, _pad(-ddr, 0 if fmt == "DIMM" else 1 if fmt == "SO-DIMM" else 2, gb, level)
@@ -189,7 +191,7 @@ def pc(parts: list[str], level: int) -> tuple[str, str, tuple]:
         gpu_txt = None if chip == "bez karty" else chip
     else:
         cpu_txt, gpu_txt = pc_parts(parts[2])
-        klasa = f"{cpu_family(cpu_txt) or cpu_txt} · {gpu_chip(gpu_txt) if gpu_txt else 'bez karty'}"
+        klasa = f"{cpu_family(cpu_txt) or cpu_txt or 'procesor nieznany'} · {gpu_chip(gpu_txt) if gpu_txt else 'bez karty'}"
     ram_gb = int(float(parts[3])) if parts[1] == "pelna" and len(parts) > 3 else 0
     gk, _, g = gpu(gpu_txt or "", 0) if gpu_txt else ("", "", _pad(9))
     ck, _, c = cpu(cpu_txt or "", 0)

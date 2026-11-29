@@ -18,7 +18,9 @@ V = C.viz()
 PL = "replace(format(datum.value, ',.0f'), ',', ' ')"
 SHAPES = ["circle", "square", "triangle-up", "diamond", "cross"]
 TODAY = pd.Timestamp.now(tz="Europe/Warsaw").normalize().tz_localize(None)
-zl = lambda x: "—" if x is None or pd.isna(x) else f"{x:,.0f} zł".replace(",", " ")
+zl = C.zl
+# delta kafla ze spacją tysięcy; minus ASCII na początku – po nim Streamlit rysuje strzałkę w dół
+delta_txt = lambda x: None if x is None else f"{int(x):+,}".replace(",", C.NBSP)  # noqa: E731
 
 # ---------------- dział ----------------
 DEPTS = list(C.PROFILE_UI)
@@ -265,32 +267,39 @@ with head:
 # ---------------- kafelki ----------------
 days_d = D.groupby("d").agg(akt=("n_aktywnych", "sum"), nowe=("n_nowych", "sum"), sprz=("n_sprzedanych", "sum"),
                             obn=("n_obnizek", "sum")).sort_index() if len(D) else pd.DataFrame()
-k = st.columns(6)
+MINI = not C.telefon()                           # Z-3.6 (ST-05): telefon – kafle 3×2 bez mini-wykresów
+with st.container(key="st_kafle"):
+    k = st.columns(6)
 if len(days_d):
     akt = days_d.akt
-    k[0].metric("Aktywnych ogłoszeń", f"{int(akt.iloc[-1]):,}".replace(",", " "),
-                delta=int(akt.iloc[-1] - akt[akt.index >= since].iloc[0]) if len(akt[akt.index >= since]) > 1 else None,
-                delta_color="off", border=True, chart_data=akt[akt.index >= since].tolist(), chart_type="line",
+    k[0].metric("Aktywne", C.liczba(int(akt.iloc[-1])),
+                delta=delta_txt(akt.iloc[-1] - akt[akt.index >= since].iloc[0]) if len(akt[akt.index >= since]) > 1 else None,
+                delta_color="off", border=True, chart_data=akt[akt.index >= since].tolist() if MINI else None, chart_type="line",
                 help="Ile ogłoszeń z rozpoznanym modelem wisi teraz; zmiana od początku okresu")
 else:
-    k[0].metric("Aktywnych ogłoszeń", "—", border=True)
+    k[0].metric("Aktywne", "—", border=True)
 n_prev = int(((S.d >= prev[0]) & (S.d < prev[1])).sum()) if prev and len(S) else None
-k[1].metric("Sprzedanych", len(Sp), border=True, delta=(len(Sp) - n_prev) if n_prev else None,
-            chart_data=days_d.sprz[days_d.index >= since].tolist() if len(days_d) else None, chart_type="bar",
+k[1].metric("Sprzedane", C.liczba(len(Sp)), border=True, delta=delta_txt(len(Sp) - n_prev) if n_prev else None,
+            chart_data=days_d.sprz[days_d.index >= since].tolist() if len(days_d) and MINI else None, chart_type="bar",
             help="Wszystkie sprzedaże w okresie (zdjęte z OLX + wpisane w panelu); zmiana vs poprzedni okres")
-k[2].metric("Mediana dni do sprzedaży", f"{Sp.dni_na_olx.median():.1f}".replace(".", ",") if len(Sp) else "—",
-            border=True, help="Ile dni ogłoszenie wisiało, zanim się sprzedało")
-k[3].metric("Sprzedanych po obniżce", f"{(Sp.obnizki.fillna(0) > 0).mean() * 100:.0f}%" if len(Sp) else "—",
-            border=True, help="Jaka część sprzedanych miała wcześniej obniżoną cenę")
-k[4].metric("Nowych dziennie", f"{days_d.nowe[days_d.index >= since].mean():.0f}" if len(days_d) else "—",
-            border=True, chart_data=days_d.nowe[days_d.index >= since].tolist() if len(days_d) else None,
+k[2].metric("Czas sprzedaży", f"{Sp.dni_na_olx.median():.1f} d".replace(".", ",") if len(Sp) else "—",
+            border=True, help="Dni do sprzedaży (mediana): ile dni ogłoszenie wisiało, zanim się sprzedało")
+k[3].metric("Po obniżce", f"{(Sp.obnizki.fillna(0) > 0).mean() * 100:.0f}%" if len(Sp) else "—",
+            border=True, help="Jaka część sprzedanych w okresie miała wcześniej obniżoną cenę")
+k[4].metric("Nowe / dzień", f"{days_d.nowe[days_d.index >= since].mean():.0f}" if len(days_d) else "—",
+            border=True, chart_data=days_d.nowe[days_d.index >= since].tolist() if len(days_d) and MINI else None,
             chart_type="bar", help="Średnio nowych ogłoszeń na dzień (bez startowego importu)")
 rk = C.load_ranking(prof)
 okazje = int(OF[OF.id.isin(set(rk.id))].shape[0]) if len(rk) and len(OF) else 0
-k[5].metric("Okazji w rankingu", okazje, border=True, help="Oferty z 🏆 Rankingu w tym wycinku")
+k[5].metric("W rankingu 🏆", C.liczba(okazje), border=True,
+            help="Oferty z listy kandydatów 🏆 Rankingu (ta sama co #🏆-ranking na Discordzie) w tym wycinku – to nie to samo "
+                 "co „z zarobkiem” w Świeżych, ranking ma własne progi")
 span_days = int((D.d.max() - D.d.min()).days) + 1 if len(D) else 0
 if span_days < 7:
     st.caption(f"ℹ️ Historia ma dopiero {span_days} dni – wykresy w czasie nabiorą kształtu po 1–2 tygodniach.")
+elif len(D) and (N is None or span_days < N):                # 90 dni / Całość przy krótszej historii = to samo
+    st.caption(f"ℹ️ Historia od {D.d.min():%d.%m} ({span_days} dni)"
+               + (f" – okres „{okres}” pokazuje całą zebraną historię." if N else "."))
 
 
 def table(frame: pd.DataFrame, cfg: dict | None = None, label: str = "Tabela danych") -> None:
@@ -492,7 +501,7 @@ with T[2]:
                 y=yy, x=alt.X("zl:Q", title=None, scale=alt.Scale(zero=False, nice=True),
                               axis=alt.Axis(labelExpr=PL + " + ' zł'", tickCount=5, domain=False)),
                 color=alt.Color("co:N", title=None, scale=alt.Scale(
-                    domain=["Mediana wystawionych", "Mediana sprzedaży"], range=[V["lo"], V["hi"]]), legend=legend),
+                    domain=["Mediana wystawionych", "Mediana sprzedaży"], range=[V["s2"], V["s1"]]), legend=legend),   # ST-02: jak w Podglądzie
                 tooltip=[alt.Tooltip("nazwa:N", title="Pozycja"), alt.Tooltip("co:N", title="Co"),
                          alt.Tooltip("zl:Q", title="Cena", format=",.0f"),
                          alt.Tooltip("roznica:Q", title="Wystawiają drożej o %", format="+.0f")]))
@@ -569,7 +578,7 @@ with T[2]:
         st.info("Brak obniżek w tym wycinku i okresie.")
     else:
         o = st.columns(4)
-        o[0].metric("Obniżek", len(ev), border=True)
+        o[0].metric("Obniżek", C.liczba(len(ev)), border=True)
         o[1].metric("Mediana obniżki", f"{ev.proc.median():.0f}%", border=True)
         o[2].metric("Po ilu dniach (mediana)", f"{ev.po_dniach.median():.1f}".replace(".", ","), border=True,
                     help="Od pojawienia się ogłoszenia w bocie do obniżki")
@@ -611,7 +620,8 @@ with T[3]:
             y=alt.Y("ile:Q", title=None, axis=alt.Axis(tickCount=4, labelExpr=PL, domain=False)),
             color=alt.Color("co:N", sort=order, title=None, scale=alt.Scale(domain=order, range=[V["s1"], V["s3"], V["s2"]]),
                             legend=alt.Legend(orient="top", direction="horizontal", labelLimit=220)), **enc)
-        lab = alt.Chart(lr[lr.dzien == days_[-1]]).mark_text(dy=-7, fontSize=11, color=V["text"]).encode(
+        # ST-06: podpisy tylko niezerowych słupków ostatniego dnia (zera nachodziły na sąsiednie słupki)
+        lab = alt.Chart(lr[(lr.dzien == days_[-1]) & (lr.ile > 0)]).mark_text(dy=-7, fontSize=10.5, color=V["text"]).encode(
             y="ile:Q", text=alt.Text("ile:Q", format=",d"), **enc)
         st.markdown("**Ruch na rynku dzień po dniu** (w wycinku z filtrów)")
         w = None if len(days_) > 8 else max(480, len(days_) * 3 * 26 + len(days_) * 40 + 60)
@@ -632,8 +642,8 @@ with T[4]:
                             FROM llm_analyses a JOIN offers o ON o.id = a.offer_id WHERE o.profile = ?""", c, params=(prof,))
     w = st.columns(4)
     buy, sell = own[own.zrodlo == "nasz_zakup"], own[own.zrodlo == "nasza_sprzedaz"]
-    w[0].metric("Nasze zakupy", len(buy), border=True, help=f"Suma {zl(buy.price.sum())}" if len(buy) else None)
-    w[1].metric("Nasze sprzedaże", len(sell), border=True, help=f"Suma {zl(sell.price.sum())}" if len(sell) else None)
+    w[0].metric("Nasze zakupy", C.liczba(len(buy)), border=True, help=f"Suma {zl(buy.price.sum())}" if len(buy) else None)
+    w[1].metric("Nasze sprzedaże", C.liczba(len(sell)), border=True, help=f"Suma {zl(sell.price.sum())}" if len(sell) else None)
     w[2].metric("Wynik (sprzedaż − zakup)", zl(sell.price.sum() - buy.price.sum()) if len(own) else "—", border=True,
                 help="Z transakcji w rejestrze (nasz zakup / nasza sprzedaż)")
     kup = ai[ai.werdykt == "KUPUJ"].drop_duplicates("id")
@@ -650,5 +660,5 @@ with T[4]:
                                     "price": st.column_config.NumberColumn("Cena", format="%.0f zł"),
                                     "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
     else:
-        st.info("Brak Waszych transakcji w rejestrze. Gdy się pojawią (np. import z konta OLX), tu będzie faktyczny "
+        st.info("Brak naszych transakcji w tym dziale w rejestrze. Gdy się pojawią (np. import z konta OLX), tu będzie faktyczny "
                 "zysk porównany z przewidywaniami bota i agenta.")

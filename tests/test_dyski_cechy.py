@@ -66,3 +66,19 @@ def test_score_and_flags():
     assert "podejrzana" in score(700, f4, [], cfg)[2]        # 175 zł/TB przy rynku ~600
     assert "podrobka" in classify("Dysk SSD M.2 4TB – Model 990 PRO (SATA NGFF / zamiennik)", "", None, None, None)["flags"]
     assert "zuzyty" in feats("Dysk nvme 970 evo plus 250gb", "zdrowie dysku wynosi 0%")["flags"]
+
+
+def test_model_key_bez_podwojnej_marki():
+    """Z-4.7 (SW-17, DA-13): „WD WD BLUE 2TB” -> „WD BLUE 2TB” (model bez prefiksu marki)."""
+    from src.profiles import dyski_cechy
+    f = dyski_cechy.extract("Dysk WD Blue 2TB", "", "hdd", [])
+    assert f["brand"] == "WD" and f["model"] == "BLUE" and f["model_key"] == "WD BLUE 2TB"
+    assert dyski_cechy.model_key({"brand": "WD", "model": "WD RED", "capacity_gb": 4000}) == "WD RED 4TB"
+    assert dyski_cechy.bez_marki("Samsung", "990 Pro") == "990 Pro"
+
+
+def test_ram_typ_format_z_klucza():
+    """Z-4.8: klucz „ram|typ|DDR3L|SO-DIMM” – format z 4. części klucza, nie „format nieznany”."""
+    from src import katalog, wycena
+    assert katalog.describe("ram|typ|DDR3L|SO-DIMM")[:2] == ("DDR3L", "SO-DIMM")
+    assert wycena.key_name(("ram", "typ", "DDR3L", "SO-DIMM")) == "DDR3L SO-DIMM"

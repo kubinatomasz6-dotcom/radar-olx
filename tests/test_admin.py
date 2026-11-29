@@ -268,3 +268,15 @@ def test_receiver_errors_go_to_journal(conn):
     finally:
         srv.shutdown()
     assert dziennik.bledy()[0]["gdzie"] == "odbiornik /check-results"
+
+
+def test_stan_danych_jedno_zrodlo(conn):
+    """Z-2.5: jedno źródło świeżości – 21,6 h -> „22 h”, czerwony, „nieaktualne”, akcja update; to samo zaokrąglenie
+    w ago(); świeże dane -> zielony."""
+    run(conn, dump([ad(1, 300)], T0.isoformat()), "a")
+    s = admin.stan_danych(conn, T0 + timedelta(hours=21.6))
+    assert s["kolor"] == "🔴" and s["poziom"] == "nieaktualne" and "22 h" in s["tekst"] and "update" in s["akcja"]
+    assert admin.wiek_tekst(21.6) == "22 h" and admin.ago(T0, T0 + timedelta(hours=21.6)) == "22 h temu"
+    ok = admin.stan_danych(conn, T0 + timedelta(minutes=30))
+    assert ok["kolor"] == "🟢" and ok["akcja"] == "wszystkie działy aktualne" and ok["wiek_h"] == 0.5
+    assert admin.stan_danych(conn, T0 + timedelta(hours=5))["kolor"] == "🟡"

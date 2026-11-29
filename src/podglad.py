@@ -13,6 +13,7 @@ Liczby tylko z bazy bota – nic zgadywanego.
 from __future__ import annotations
 
 import json
+import re
 from datetime import datetime, timezone
 
 from . import okazje
@@ -79,6 +80,25 @@ def werdykt(koszt: float | None, wartosc: float | None, ryzyka: list[str]) -> tu
     return e, k
 
 
+def czysc_opis(desc: str | None) -> str:
+    """Opis sprzedawcy do pokazania: OLX zamienia punktory list na słowo „Punktor” – oddajemy „•”."""
+    return re.sub(r"\bPunktor\b\s*", "• ", desc or "")
+
+
+def sprzedanych(pl: dict) -> int | None:
+    """Liczba sprzedanych z `plynnosc` wyceny – nowy klucz „sprzedanych” albo stary „sprzedanych_30d” (Z-4.6:
+    JSON zapisany przed zmianą, aż do najbliższej wyceny)."""
+    pl = pl or {}
+    return pl.get("sprzedanych", pl.get("sprzedanych_30d"))
+
+
+def rejestr_od(conn) -> str | None:
+    """Data pierwszego wpisu w rejestrze zniknięć z OLX – gdy rejestr jest krótszy niż okno wyceny,
+    panel pisze „od dd.mm” zamiast „w 60 dni”."""
+    r = conn.execute("SELECT MIN(sold_at) FROM sprzedaze WHERE zrodlo = 'olx_znikniecie'").fetchone()
+    return r[0] if r else None
+
+
 def dane(conn, offer_id: int, now: datetime | None = None) -> dict | None:
     now = now or datetime.now(timezone.utc)
     r = conn.execute("""SELECT o.id, o.profile, o.title, o.url, o.price, o.city, o.olx_delivery, o.condition, o.description,
@@ -97,10 +117,7 @@ def dane(conn, offer_id: int, now: datetime | None = None) -> dict | None:
     flags = set(json.loads(ff or "[]")) | set(json.loads(cf or "[]"))
     klucz = klucz_cennika(conn, oid) or w.get("klucz")
     cost = cost or price
-    if prof == "komputery":
-        ostr = ex.get("zysk_zl")
-    else:
-        ostr = round(val * (1 - okazje.RABAT_SPRZEDAZY) * (1 - okazje.PROWIZJA) - cost) if val and cost else None
+    ostr = okazje.zarobek(val if val and cost else None, cost, prof, ex.get("zysk_zl"))   # jeden „Zarobek” (D-1)
     ryzyka = [t for f, t in FLAGI_RYZYKA.items() if f in flags]
     created_at = _ts(created)
     dni = (now - created_at).days if created_at else None
@@ -115,7 +132,7 @@ def dane(conn, offer_id: int, now: datetime | None = None) -> dict | None:
     pl = w.get("plynnosc") or {}
     out = {
         "oferta": {"id": oid, "dzial": prof, "tytul": title, "link": url, "cena": price, "miasto": city,
-                   "przesylka": bool(deliv), "stan": cond, "opis": desc or "", "zdjecia": photos, "aktywna": bool(active),
+                   "przesylka": bool(deliv), "stan": cond, "opis": czysc_opis(desc), "zdjecia": photos, "aktywna": bool(active),
                    "dni_na_olx": dni, "widziana": last_seen, "sprzedawca": seller_name, "firma": bool(biz),
                    "ofert_sprzedawcy": n_seller, "historia_ceny": hist, "rodzaj": kind, "wlasciwa": bool(is_target),
                    "model": mk, "cechy": {k: v for k, v in ex.items() if isinstance(v, (str, int, float)) and v not in ("",)
@@ -124,7 +141,8 @@ def dane(conn, offer_id: int, now: datetime | None = None) -> dict | None:
                     "vs_proc": vs, "zarobek": ostr, "roi_proc": round(100 * ostr / cost, 1) if ostr is not None and cost
                     else None, "cena_docelowa": target, "pewnosc": conf or w.get("pewnosc"), "zrodlo": w.get("zrodlo"),
                     "poziomy": w.get("poziomy") or [], "korekty": w.get("korekty") or [], "ryzyka": ryzyka,
-                    "sprzedanych_30d": pl.get("sprzedanych_30d"), "dni_do_sprzedazy": pl.get("dni_do_sprzedazy")},
+                    "sprzedanych": sprzedanych(pl), "okno_dni": pl.get("okno_dni"),
+                    "rejestr_od": rejestr_od(conn), "dni_do_sprzedazy": pl.get("dni_do_sprzedazy")},
         "model": None, "ai": None,
     }
     if klucz:
@@ -162,7 +180,7 @@ def produkt(conn, klucz: str) -> dict | None:
         for oid, val, cost in conn.execute(f"""SELECT offer_id, market_median, total_cost FROM features
                                                WHERE offer_id IN ({','.join('?' * len(part))})""", part):
             if val and cost:
-                zar[oid] = round(val * (1 - okazje.RABAT_SPRZEDAZY) * (1 - okazje.PROWIZJA) - cost)
+                zar[oid] = okazje.zarobek(val, cost)
     for a in m["konkurencja"]:
         a["zarobek"] = zar.get(a["id"])
     return m
@@ -177,11 +195,16 @@ def model(conn, klucz: str, price: float | None, oid: int | None = None, klucz_w
         nazwa = key_name(tuple(int(x) if x.isdigit() else x for x in parts))
     except Exception:          # noqa: BLE001
         nazwa = parts[-1]
-    sales = [{"cena": p, "kiedy": s, "dni_na_olx": d, "obnizki": ob, "stan": st, "do_ceny": bool(dc), "link": u}
-             for p, s, d, ob, st, dc, u in conn.execute(
-                 """SELECT price, sold_at, dni_na_olx, obnizki, stan, COALESCE(do_ceny, 1), url FROM sprzedaze
-                    WHERE COALESCE(rodzaj, 'sprzedana') = 'sprzedana' AND (klucz = ? OR klucze LIKE ?)
-                    ORDER BY sold_at DESC LIMIT 300""", (klucz, f"%;{klucz};%"))]
+    # „wykryto” = przebieg, który zauważył zniknięcie (sold_at = ostatnio widziana, Z-4.2) – w Podglądzie przedział
+    rows = conn.execute("""SELECT price, sold_at, CASE WHEN zrodlo = 'olx_znikniecie' THEN offer_id END, dni_na_olx,
+                                  obnizki, stan, COALESCE(do_ceny, 1), url FROM sprzedaze
+                           WHERE COALESCE(rodzaj, 'sprzedana') = 'sprzedana' AND (klucz = ? OR klucze LIKE ?)
+                           ORDER BY sold_at DESC LIMIT 300""", (klucz, f"%;{klucz};%")).fetchall()
+    ids = [r[2] for r in rows if r[2] is not None]
+    wykryto = dict(conn.execute(f"""SELECT offer_id, MAX(run_ts) FROM offer_events WHERE event = 'zniknela'
+                                    AND offer_id IN ({','.join('?' * len(ids))}) GROUP BY offer_id""", ids)) if ids else {}
+    sales = [{"cena": p, "kiedy": s, "wykryto": wykryto.get(oid), "dni_na_olx": d, "obnizki": ob, "stan": st,
+              "do_ceny": bool(dc), "link": u} for p, s, oid, d, ob, st, dc, u in rows]
     clean = [s["cena"] for s in sales if s["do_ceny"]]
     akt = [{"id": i, "tytul": t, "cena": p, "link": u, "przesylka": bool(dv), "miasto": c}
            for i, t, p, u, dv, c in conn.execute(

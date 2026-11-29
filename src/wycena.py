@@ -116,13 +116,24 @@ def wmedian(items: list[tuple[float, float]]) -> float | None:
     return wquantile(items, 0.5)
 
 
+def sold_ts(o: dict) -> str | None:
+    """Kiedy ogłoszenie naprawdę zniknęło (Z-4.2, DA-04): ostatnio widziane aktywne (last_seen), nie przebieg, który
+    zauważył brak (gone_ts) – między pełnymi skanami bywa kilka dni przerwy (27.11: 4 850 „sprzedaży” z 19–20.11).
+    Bez last_seen (albo gdy późniejsze niż wykrycie) – gone_ts."""
+    gone, seen = o.get("gone_ts"), o.get("last_seen")
+    g, l_ = _parse(gone), _parse(seen)
+    return seen if l_ and (g is None or l_ <= g) else gone
+
+
 def likely_sold(o: dict, now: datetime, s: dict, window: bool = True) -> bool:
     """Ogłoszenie zniknęło z OLX PRZED końcem ważności = sprzedawca je zdjął (zwykle po sprzedaży). Wygasłe
-    (zniknęło w ostatnich dniach ważności) się nie liczą. window=False: bez okna czasu (rejestr sprzedaży)."""
+    (zniknęło w ostatnich dniach ważności) się nie liczą. window=False: bez okna czasu (rejestr sprzedaży).
+    Okno czasu liczone od daty sprzedaży (sold_ts), koniec ważności – od wykrycia (ostrożnie: wątpliwe = wygasło)."""
     if o["active"] or not o.get("gone_ts"):
         return False
     gone = _parse(o["gone_ts"])
-    if not gone or (window and (now - gone).days > s["sold_days"]):
+    sold = _parse(sold_ts(o)) or gone
+    if not gone or (window and (now - sold).days > s["sold_days"]):
         return False
     vt = _parse(o.get("valid_to"))
     return not (vt and (vt - gone).total_seconds() < s["expiry_margin"] * 86400)
@@ -344,6 +355,8 @@ def key_name(key: tuple) -> str:
         return f"{key[2]} {key[3]} GB"
     if kind == "typ_poj" and p == "ram":
         return f"{key[2]} {key[3]} {key[4]} GB"
+    if kind == "typ" and p == "ram" and len(key) > 3:          # Z-4.8: „DDR3L SO-DIMM”, nie samo „DDR3L”
+        return f"{key[2]} {key[3]}"
     if kind == "chip":
         return f"{key[2]} (wszystkie wersje)"
     if kind == "rodzina":
@@ -436,7 +449,7 @@ class Engine:
                 else:
                     self.sold_n[key] += 1
                     start = _parse(o["created_at"]) or _parse(o["first_seen"])
-                    end = _parse(o["gone_ts"])
+                    end = _parse(sold_ts(o))                        # do ostatnio widzianej (Z-4.2)
                     if start and end:
                         self.lifetimes[key].append(max(0.0, (end - start).total_seconds() / 86400))
 
@@ -539,6 +552,7 @@ class Engine:
         if manual:                                                      # cena ustalona przez zespół
             name, key = manual
             value, src, conf = float(self.manual[key]), "reczna", "wysoka"
+            conf_dane = conf
             used, detail = (name, key, 0.0), [{"poziom": name, "ofert": 0, "wartosc": round(self.manual[key])}]
         else:
             est, used, detail = self._chain(o, lv, self.sold_ix, 0.5, self.s["min_sold"])
@@ -554,6 +568,9 @@ class Engine:
                                                                         "układ", "rodzina", "klasa")), 0)
             conf = ("niska" if src == "oferty" else
                     "wysoka" if n_model >= 8 or n_mid >= 20 else "srednia")
+            conf_dane = conf                                            # pewność danych poziomu (reguła „podejrzana”)
+            if src == "sprzedaz" and used[2] < self.s["min_sold"]:
+                conf = "niska"          # Z-4.4 (DA-11): na użytym poziomie < min_sprzedanych – reszta z poziomu wyżej
         # korekta na ten egzemplarz
         adj = []
         if (o["condition"] or "").startswith("Now"):
@@ -571,9 +588,10 @@ class Engine:
         name, key, n = used
         sold = self.sold_n.get(key, 0)
         life = self.lifetimes.get(key) or []
-        return {"value": value, "conf": conf, "level": name, "n": round(n, 1), "detail": detail, "adj": adj,
+        return {"value": value, "conf": conf, "conf_dane": conf_dane, "level": name, "n": round(n, 1), "detail": detail, "adj": adj,
                 "zrodlo": src, "klucz": key_str(key),
-                "liq": {"sprzedanych_30d": sold, "okno_dni": round(self.s["sold_days"]),
+                # Z-4.6 (DA-06): liczba z okna okno_sprzedanych_dni (60), nie z 30 dni – stąd bez „_30d” w nazwie
+                "liq": {"sprzedanych": sold, "okno_dni": round(self.s["sold_days"]),
                         "aktywnych": self.active_n.get(key, 0),
                         "dni_do_sprzedazy": round(statistics.median(life), 1) if life else None}}
 
@@ -663,8 +681,10 @@ def sync_sales(conn: sqlite3.Connection, offers: list[dict], eng: "Engine") -> i
         klucz = key_str(key) if key else f"{o['profile']}|nierozpoznane"
         klucze = ";" + ";".join(key_str(x[1]) for x in lv) + ";" if lv else f";{klucz};"
         nazwa = key_name(key) if key else "❓ " + " ".join((o["title"] or "").split())[:70]
-        start, end = _parse(o["created_at"]) or _parse(o["first_seen"]), _parse(o["gone_ts"])
-        rows[o["id"]] = (klucz, klucze, o["profile"], nazwa, o["price"] or 0, o["gone_ts"], o["id"], o["condition"],
+        # Z-4.2 (DA-04): data sprzedaży = ostatnio widziana aktywna; „wisiała N dni” do tej samej chwili
+        kiedy = sold_ts(o)
+        start, end = _parse(o["created_at"]) or _parse(o["first_seen"]), _parse(kiedy)
+        rows[o["id"]] = (klucz, klucze, o["profile"], nazwa, o["price"] or 0, kiedy, o["id"], o["condition"],
                          round((end - start).total_seconds() / 86400, 1) if start and end else None, o["drops"],
                          o.get("url"), "sprzedana" if sold else "wygasla", 0 if why else 1, why)
     try:
@@ -755,7 +775,7 @@ def run(conn: sqlite3.Connection, cfg: dict | None = None) -> dict:
         mg = float(mg.get(o["profile"], mg.get("domyslnie", 80)) if isinstance(mg, dict) else mg)
         if score in ("swietna", "dobra") and gain < mg and o["profile"] != "komputery":   # komputery: progi części
             fl.append("maly_zysk")                                # tani sprzęt z małym zyskiem – nie warto
-        if pct <= s["sus"] and v["conf"] != "niska" and "podejrzana" not in fl:
+        if pct <= s["sus"] and v["conf_dane"] != "niska" and "podejrzana" not in fl:   # jak przed Z-4.4
             fl.append("podejrzana")                               # za tanio, żeby było prawdziwe
         n_cheaper = None
         lv = levels(o)

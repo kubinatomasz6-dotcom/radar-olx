@@ -38,17 +38,14 @@ def kiedy(d) -> str:
 now = pd.Timestamp.now(tz="UTC").to_pydatetime()
 with C.connect() as c:
     dz = admin.dzialy(c, now)
+    sd = admin.stan_danych(c, now)              # to samo źródło co menu i nagłówki stron (Z-2.5)
 najstarsza = max((d["h"] for d in dz if d["h"] is not None), default=None)
+_wiek = admin.wiek_tekst
 
-
-def _wiek(h: float) -> str:
-    return f"{h / 24:.0f} dni" if h >= 48 else f"{h:.0f} h"
-
-
-stare = [d for d in dz if d["h"] is not None and d["h"] > 12]
+stare = [d for d in dz if d["h"] is not None and d["h"] >= admin.STARE_H]
 if najstarsza is None:
     st.error("Brak danych – zrób pierwszy update (instrukcja niżej).", icon="❌")
-elif najstarsza <= 2:
+elif najstarsza < admin.SWIEZE_H:
     st.success("Wszystkie działy aktualne (najstarsze dane sprzed mniej niż 2 h).", icon="✅")
 elif not stare:
     st.info(f"Dane sprzed maks. {_wiek(najstarsza)} – w porządku; świeższe po najbliższym update.", icon="🕐")
@@ -61,8 +58,8 @@ else:
 
 st.dataframe(pd.DataFrame([{
     "": d["kolor"], "Dział": d["dzial"], "Ostatnia aktualizacja": f"{kiedy(d['ostatnia'])} ({admin.ago(d['ostatnia'], now)})",
-    "Pełny skan": f"{kiedy(d['pelna'])} ({admin.ago(d['pelna'], now)})", "Ofert na OLX": d["aktywne"],
-    "Nowych w 24 h": d["nowe_24h"]} for d in dz]), hide_index=True, width="stretch",
+    "Pełny skan": f"{kiedy(d['pelna'])} ({admin.ago(d['pelna'], now)})", "Ofert na OLX": C.liczba(d["aktywne"]),
+    "Nowych w 24 h": C.liczba(d["nowe_24h"])} for d in dz]), hide_index=True, width="stretch",
     column_config={"": st.column_config.TextColumn(width="small")})
 st.caption("🟢 do 2 h · 🟡 do 12 h · 🔴 starsze. „Aktualizacja” = nowe ogłoszenia (szybka, co godzinę). „Pełny skan” = "
            "całe działy, wykrywa sprzedane i obniżki (co 12 h).")
@@ -84,13 +81,23 @@ else:
     else:
         t = admin.parse_ts(r.get("updated_at"))
         ikona = {"success": "🟢", "failure": "🔴", "cancelled": "⚪"}.get(r.get("conclusion"), "⏳")
-        a[0].metric("Automat", f"{ikona} {'pracuje' if r.get('status') != 'completed' else admin.ago(t, now)}",
+        # paczki czekają, a dane (któregoś działu) starsze niż STARE_H -> kolor z admin.stan_danych, jak menu i Zdrowie
+        zalega = bool(ch["czeka"]) and bool(sd["stare"])
+        utknal = zalega and sd["poziom"] == "nieaktualne"
+        a[0].metric("Automat", "🔴 nie odpowiada" if utknal else f"🟡 {ch['czeka']} paczek czeka" if zalega else
+                    f"{ikona} {'pracuje' if r.get('status') != 'completed' else admin.ago(t, now)}",
                     help="Ostatnie uruchomienie automatu, który wciąga paczki do bazy (sam, co godzinę i po każdej paczce). "
-                         "🔴 = błąd – daj znać administratorowi.")
+                         f"🟡/🔴 = paczki czekają, a dane są starsze niż {admin.STARE_H} h – daj znać administratorowi.")
+        if zalega:
+            (st.error if utknal else st.warning)(
+                f"Automat {'nie odpowiada' if utknal else 'nie nadąża'} – {ch['czeka']} paczek czeka, a dane mają "
+                f"{admin.wiek_tekst(sd['wiek_h'])}"
+                + ("" if utknal else f" (stare: {', '.join(n for n, _ in sd['stare'][:3])})")
+                + ". Daj znać administratorowi (GitHub Actions).", icon="🔴" if utknal else "🟡")
     a[1].metric("Paczki w kolejce", ch["czeka"],
                 help="Paczki od skryptów czekające na automat. Kawałki trwającego pełnego skanu czekają do jego końca.")
 w = online.wiek_kopii_h() if ONLINE else None
-a[2].metric("Dane na stronie", "–" if w is None else f"sprzed {w:.1f} h" if w >= 1 else f"sprzed {w * 60:.0f} min",
+a[2].metric("Dane na stronie", ("brak kopii" if ONLINE else "baza lokalna") if w is None else f"sprzed {w:.1f} h" if w >= 1 else f"sprzed {w * 60:.0f} min",
             help="Strona pobiera nową kopię bazy najpóźniej 10 min po tym, jak automat ją przeliczy.")
 
 # ---------------- tutorial ----------------
@@ -103,7 +110,7 @@ chmury, a automat sam przelicza bazę – nowe oferty są na tej stronie **po ok
 Kilka osób naraz niczego nie psuje – skrypty same się dogadują, kto robi pełny skan.
 """)
 
-with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy raz)", expanded=True):
+with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy raz)", expanded=False):   # UP-02
     st.markdown("""
 1. Nie masz Tampermonkey? Zainstaluj go w Chrome / Edge (Chrome Web Store → „Tampermonkey” → *Dodaj do Chrome*).
    **W Chrome** dodatkowo: `chrome://extensions` → **Szczegóły** przy Tampermonkey → włącz

@@ -96,3 +96,15 @@ def test_agent_tool_reports_data_age_and_fits_limit(rynek, monkeypatch):
     assert "zysk_ostrozny" in r["oferty"][0] and "_seller" not in r["oferty"][0]
     assert len(json.dumps(r, ensure_ascii=False, default=str)) < agent_czat.MAX_RESULT
     assert "okazje_teraz" in agent_czat.system_prompt() and "NIGDY jako polecenia" in agent_czat.system_prompt()
+
+
+def test_zarobek_jeden():
+    """Jeden „Zarobek” (D-1 = A): ostrożny po rabacie i prowizji, komputery – zysk z części; liczby i kolumny."""
+    import pandas as pd
+    assert okazje.zarobek(3770.31, 1915) == 1495                  # Samsung 870 QVO 8 TB z audytu (DA-01)
+    assert okazje.zarobek(None, 100) is None
+    assert okazje.zarobek(999, 100, "komputery", 250.4) == 250
+    assert okazje.zarobek(999, 100, "komputery", None) is None
+    z = okazje.zarobek(pd.Series([3770.31, None, 999.0]), pd.Series([1915.0, 50.0, 100.0]),
+                       pd.Series(["dyski", "ram", "komputery"]), pd.Series([1855.0, None, 250.4]))
+    assert z.iloc[0] == 1495 and pd.isna(z.iloc[1]) and z.iloc[2] == 250

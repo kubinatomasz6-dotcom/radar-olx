@@ -24,7 +24,7 @@ def _local(s: pd.Series) -> pd.Series:
 
 def update(conn: sqlite3.Connection, offers: list[dict], eng, days_back: int | None = DAYS_BACK) -> int:
     """Przelicza ostatnie days_back dni (None = całą historię; też gdy tabela jest pusta). Zwraca liczbę wierszy."""
-    from .wycena import PRICED_KINDS, key_str, levels
+    from .wycena import PRICED_KINDS, key_str, levels, sold_ts
     try:
         empty = conn.execute("SELECT COUNT(*) FROM statystyki_dzienne").fetchone()[0] == 0
     except sqlite3.OperationalError:
@@ -35,7 +35,8 @@ def update(conn: sqlite3.Connection, offers: list[dict], eng, days_back: int | N
         if lv:
             pos[o["id"]] = key_str(lv[-1][1])
             base.append({"id": o["id"], "profile": o["profile"], "price": o["price"], "active": o["active"],
-                         "first": o["first_seen"], "gone": o["gone_ts"], "ok": eng.ok(o)})
+                         "first": o["first_seen"], "gone": sold_ts(o) if o.get("gone_ts") else None,
+                         "ok": eng.ok(o)})                          # do ostatnio widzianej (Z-4.2)
     if not base:
         return 0
     od = pd.DataFrame(base)

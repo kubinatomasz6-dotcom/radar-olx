@@ -20,7 +20,37 @@ LEKCJA = Path(r"H:\fold\03_siec_uszkodzenia")
 
 
 def _pct(x) -> str:
-    return f"{x * 100:.1f}%" if x is not None else "–"
+    return f"{x * 100:.1f}%".replace(".", ",") if x is not None else "–"
+
+
+def _pp(x: float) -> str:
+    """Różnica w punktach procentowych po polsku: „+1,2 pp”."""
+    return f"{x * 100:+.1f} pp".replace(".", ",").replace("-", "−")
+
+
+def _liczba(n) -> str:
+    """43908 -> „43 908” (spacja niełamiąca)."""
+    return f"{int(n):,}".replace(",", " ")
+
+
+def _dzien(wersja: str) -> str:
+    """Wersja modelu „2026-11-28 12:00” -> „28.11 12:00” (oś historii po polsku)."""
+    t = pd.to_datetime(wersja, errors="coerce")
+    return str(wersja) if pd.isna(t) else f"{t:%d.%m %H:%M}"
+
+
+def _wykres_linii(df: pd.DataFrame, x: str, x_title: str | None = None) -> None:
+    """Wykres liniowy z polskimi liczbami (SD-02): przecinek dziesiętny, ogonki w legendzie."""
+    import altair as alt
+    long = df.reset_index().melt(id_vars=x, var_name="co", value_name="v")
+    st.altair_chart(alt.Chart(long).mark_line(point=True).encode(
+        x=alt.X(f"{x}:Q" if pd.api.types.is_numeric_dtype(long[x]) else f"{x}:O", title=x_title,
+                sort=None if pd.api.types.is_numeric_dtype(long[x]) else list(dict.fromkeys(long[x])),
+                axis=alt.Axis(labelExpr="replace(datum.label, '.', ',')")),
+        y=alt.Y("v:Q", title=None, axis=alt.Axis(labelExpr="replace(format(datum.value, '.0%'), '.', ',')")),
+        color=alt.Color("co:N", title=None, legend=alt.Legend(orient="top")),
+        tooltip=[alt.Tooltip(f"{x}", title=x_title or x), alt.Tooltip("co:N", title=""),
+                 alt.Tooltip("v:Q", title="", format=".1%")]).properties(height=220), width="stretch")
 
 
 def render(DB: Path, connect, clear_cache) -> None:
@@ -41,12 +71,12 @@ def render(DB: Path, connect, clear_cache) -> None:
 def _metric_row(rep: dict) -> None:
     m, r = rep["test_model"], rep["test_reguly"]
     c = st.columns(4)
-    c[0].metric("Precyzja (model)", _pct(m["precyzja"]), delta=f"{(m['precyzja'] - r['precyzja']) * 100:+.1f} pp vs reguły",
+    c[0].metric("Precyzja (model)", _pct(m["precyzja"]), delta=f"{_pp(m['precyzja'] - r['precyzja'])} vs reguły",
                 help="Ile z oznaczonych jako 'do serwisu' naprawdę jest do serwisu")
-    c[1].metric("Czułość (model)", _pct(m["czulosc"]), delta=f"{(m['czulosc'] - r['czulosc']) * 100:+.1f} pp vs reguły",
+    c[1].metric("Czułość (model)", _pct(m["czulosc"]), delta=f"{_pp(m['czulosc'] - r['czulosc'])} vs reguły",
                 help="Ile prawdziwie uszkodzonych model złapał")
-    c[2].metric("F1 (model)", _pct(m["f1"]), delta=f"{(m['f1'] - r['f1']) * 100:+.1f} pp vs reguły")
-    c[3].metric("Próg / waga reguły", f"{rep['prog']:.2f} / {rep['waga_reguly']:+.1f}",
+    c[2].metric("F1 (model)", _pct(m["f1"]), delta=f"{_pp(m['f1'] - r['f1'])} vs reguły")
+    c[3].metric("Próg / waga reguły", f"{rep['prog']:.2f} / {rep['waga_reguly']:+.1f}".replace(".", ","),
                 help="Próg z walidacji krzyżowej; waga = ile model ufa regułom")
 
 
@@ -69,13 +99,15 @@ def _model_tab(DB, connect, clear_cache) -> None:
                          width="stretch")
             st.markdown("**Precyzja / czułość / F1 przy różnych progach** (test)")
             if rep.get("progi"):
-                pr = pd.DataFrame(rep["progi"]).set_index("prog")[["precyzja", "czulosc", "f1"]]
-                st.line_chart(pr, height=220)
+                pr = (pd.DataFrame(rep["progi"]).set_index("prog")[["precyzja", "czulosc", "f1"]]
+                      .rename(columns={"czulosc": "czułość", "f1": "F1"}))
+                _wykres_linii(pr, "prog", "próg")
         with b:
             st.markdown("**Historia treningów (F1 na teście)**")
             if len(hist) > 1:
-                st.line_chart(pd.DataFrame([{"wersja": h["wersja"], "model": h["test_model"]["f1"], "reguły": h["test_reguly"]["f1"]}
-                                            for h in hist]).set_index("wersja"), height=220)
+                _wykres_linii(pd.DataFrame([{"wersja": _dzien(h["wersja"]), "model": h["test_model"]["f1"],
+                                             "reguły": h["test_reguly"]["f1"]} for h in hist]).set_index("wersja"),
+                              "wersja", "wersja")
             else:
                 st.caption("Jeden trening – wykres pojawi się po kolejnym.")
             st.markdown("**Rozkład ocen w bazie** (p = szansa „do serwisu”)")
@@ -83,8 +115,17 @@ def _model_tab(DB, connect, clear_cache) -> None:
                 with connect() as c:
                     p = pd.read_sql("SELECT p_serwis FROM ml_scores", c).p_serwis
                 bins = pd.cut(p, [0, .1, .2, .3, .4, .5, .6, .7, .8, .9, 1.0], include_lowest=True).value_counts().sort_index()
-                st.bar_chart(pd.DataFrame({"ofert": bins.values}, index=[str(i) for i in bins.index]), height=200)
-                st.caption(f"Ocenionych: {len(p)} · do serwisu (p ≥ {rep['prog']:.2f}): {(p >= rep['prog']).sum()}")
+                import altair as alt
+                bd = pd.DataFrame({"p": [f"{i.left:.1f}–{i.right:.1f}".replace(".", ",").replace("-0,0", "0,0")
+                                         for i in bins.index], "ofert": bins.values})
+                st.altair_chart(alt.Chart(bd).mark_bar().encode(
+                    x=alt.X("p:N", sort=list(bd.p), title=None, axis=alt.Axis(labelAngle=0)),
+                    y=alt.Y("ofert:Q", title=None, axis=alt.Axis(
+                        tickCount=4, labelExpr="replace(format(datum.value, ',.0f'), ',', ' ')")),
+                    tooltip=[alt.Tooltip("p:N", title="p"), alt.Tooltip("ofert:Q", title="Ofert", format=",.0f")])
+                    .properties(height=200), width="stretch")
+                st.caption(f"Ocenionych: {_liczba(len(p))} · do serwisu (p ≥ {rep['prog']:.2f}".replace(".", ",")
+                           + f"): {_liczba((p >= rep['prog']).sum())}")
             except Exception:          # noqa: BLE001
                 st.caption("Brak ocen w bazie.")
         c1, c2 = st.columns(2)

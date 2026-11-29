@@ -3,7 +3,8 @@
 Jedno duże pole szuka po NASZYCH 5 działach (C.PROFILE_UI: karty, procesory, RAM, dyski, komputery) – w tytule
 i rozpoznanym modelu, odporne na spacje („rtx3060” = „RTX 3060”). Po Enter:
   - modele z cennika (pozycje z największą liczbą trafień, z realną ceną) – klik zawęża do modelu,
-  - działy z liczbą trafień, szybkie filtry (Przesyłka OLX, moje miasto, 24 h, zarobek od 50 zł, ukryj wątpliwe),
+  - działy z liczbą trafień, szybkie filtry (Przesyłka OLX, moje miasto, 24 h, zarobek od 50 zł, ukryj wątpliwe –
+    ten sam zbiór co w Ofertach: C.ukryte; moje miasto i Przesyłka najpierw – domyślnie włączone),
   - popover „Filtry: <dział>” z cechami TEGO działu (src/filtry.FILTRY – karty: układ/seria/model/VRAM/producent,
     procesory: marka/generacja/gniazdo/model/box, RAM: typ/format/pojemność/kości/MHz/ECC, dyski: typ/pojemność/
     marka/kondycja, komputery: CPU/GPU/RAM/typ RAM/dyski/opłaca się rozebrać) + cena do, stan,
@@ -19,7 +20,7 @@ import streamlit as st
 
 from panel import common as C
 from panel import widok as W
-from src import agent_czat, filtry, okazje
+from src import filtry
 
 C.setup()
 C.header("Szukaj", "Wpisz model albo słowo – szukam we wszystkich działach")
@@ -35,7 +36,7 @@ st.html("""<style>
 .sz-prod .n{font-weight:700;font-size:14.5px}
 .sz-prod .c{font-family:var(--head);font-weight:700;font-size:21px;letter-spacing:-.01em}
 .sz-prod .c small{font-family:var(--body);font-weight:400;font-size:12px;color:var(--muted);margin-left:6px}
-.sz-prod .m{font-family:var(--mono);font-size:12px;color:var(--muted)}
+.sz-prod .m{font-family:var(--body);font-size:12px;color:var(--muted)}
 </style>""")
 
 
@@ -49,9 +50,7 @@ def _dane() -> pd.DataFrame:
     a = df[(df.active == 1) & df.profile.isin(list(C.PROFILE_UI))]          # tylko nasze działy
     with C.connect() as c:
         d = filtry.atrybuty(c, a)
-    sold = d.profile == "komputery"
-    ostr = d.wartosc * (1 - okazje.RABAT_SPRZEDAZY) * (1 - okazje.PROWIZJA) - d.total_cost.fillna(d.price)
-    d["zarobek"] = ostr.where(~sold, d.zysk).round()
+    d["zarobek"] = d.zysk                       # ten sam „Zarobek” co w Świeżych i Ofertach (C._build_offers, D-1)
     d["wystawiono"] = pd.to_datetime(d.created_at, utc=True, errors="coerce", format="ISO8601")
     nazwy = {k: C.pos_name(k) for k in d.pozycja_klucz.dropna().unique()}
     hay = (d.title.fillna("") + " " + d.pozycja_klucz.map(nazwy).fillna("") + " " + d.model_key.fillna("")).map(_norm)
@@ -122,15 +121,17 @@ if "sz_dzial" not in st.session_state:
 if st.session_state.sz_dzial not in dzialy:
     st.session_state.sz_dzial = "wszystkie"
 MIASTO = f"📍 {C.pref_city()}"
-SZYBKIE = ["Przesyłka OLX", MIASTO, "Ostatnie 24 h", "Zarobek od 50 zł", "Ukryj wątpliwe"]
-r1 = st.columns([3.1, 3.1, 1.3], vertical_alignment="center")
-prof = r1[0].pills("Dział", dzialy, key="sz_dzial", label_visibility="collapsed",
-                   format_func=lambda p: (f"Wszystkie {len(v):,}" if p == "wszystkie"
-                                          else f"{C.dzial(p)} {cnt.get(p, 0):,}").replace(",", " ")) or "wszystkie"
-szybkie = r1[1].pills("Szybkie filtry", SZYBKIE, selection_mode="multi", default=["Ukryj wątpliwe"], key="sz_szybkie",
-                      label_visibility="collapsed")
-sort = r1[2].selectbox("Sortuj", ["największy zarobek", "najtańsze", "najnowsze", "najtaniej vs rynek"],
-                       key="sz_sort", label_visibility="collapsed")
+NAJPIERW = f"{C.pref_city()} i Przesyłka najpierw"
+SZYBKIE = ["Przesyłka OLX", MIASTO, "Ostatnie 24 h", "Zarobek od 50 zł", "Ukryj wątpliwe", NAJPIERW]
+# Z-3.8 (SZ-02, SZ-05): działy w osobnym wierszu (nic nie ucina), szybkie filtry i sortowanie w drugim
+prof = st.pills("Dział", dzialy, key="sz_dzial", label_visibility="collapsed",
+                   format_func=lambda p: (f"Wszystkie {C.liczba(len(v))}" if p == "wszystkie"
+                                          else f"{C.dzial(p)} {C.liczba(cnt.get(p, 0))}")) or "wszystkie"
+r1 = st.columns([5, 1.4], vertical_alignment="center")
+szybkie = r1[0].pills("Szybkie filtry", SZYBKIE, selection_mode="multi", default=["Ukryj wątpliwe", NAJPIERW],
+                      key="sz_szybkie", label_visibility="collapsed")
+sort = r1[1].selectbox("Sortuj", ["największy zarobek", "najtańsze", "najnowsze", "najtaniej vs rynek"],
+                       key="sz_sort", label_visibility="collapsed", format_func=lambda s: s[:1].upper() + s[1:])
 if prof != "wszystkie":
     v = v[v.profile == prof]
 
@@ -189,9 +190,10 @@ if "Ostatnie 24 h" in szybkie:
     v = v[v.wystawiono >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=24)]
 if "Zarobek od 50 zł" in szybkie:
     v = v[v.zarobek >= 50]
-if "Ukryj wątpliwe" in szybkie:
-    v = v[v.fl.map(lambda x: not (set(x) & agent_czat.WATPLIWE))
-          & ~(v.vs_market_pct < agent_czat.PODEJRZANIE_TANIO).fillna(False)]
+ukr = v.iloc[0:0]
+if "Ukryj wątpliwe" in szybkie:                 # ten sam zbiór co w Świeżych i Ofertach (D-3, jakosc.UKRYTE_W_PANELU)
+    h = C.ukryte(v)
+    ukr, v = v[h], v[~h]
 QP.from_dict({k: x for k, x in {"q": q.strip(), "dzial": prof if prof != "wszystkie" else ""}.items() if x})
 
 # ---------------- pasujące produkty (z cennika) ----------------
@@ -204,7 +206,7 @@ if tokens and len(v):
         for k, r in poz.iterrows():
             _, cena, ns = ceny[k]
             sprz = f" · {ns:.0f} sprzedanych/60 dni" if ns else ""
-            kafle.append(f'<a href="{W.link_produktu(k)}" target="_blank" rel="noopener"><span class="n">'
+            kafle.append(f'<a href="{W.link_produktu(k, "szukaj")}" {W.cel()}><span class="n">'
                          f'{html.escape(C.pos_name(k))}</span><span class="c">{W.zl(cena)}<small>realna cena sprzedaży'
                          f'</small></span><span class="m">{int(r.n)} {"oferta" if int(r.n) == 1 else "oferty" if int(r.n) % 10 in (2, 3, 4) and int(r.n) % 100 not in (12, 13, 14) else "ofert"} · najtaniej {W.zl(r.od)}{sprz}</span></a>')
         st.markdown('<div class="sec" style="margin-top:6px">Pasujące produkty</div><div class="sz-prod">'
@@ -213,39 +215,46 @@ if tokens and len(v):
 # ---------------- wyniki ----------------
 by, asc = {"największy zarobek": ("zarobek", False), "najtańsze": ("price", True), "najnowsze": ("wystawiono", False),
            "najtaniej vs rynek": ("vs_market_pct", True)}[sort]
-v = (v.assign(_daleko=~(v.przesylka | v.lokalnie))          # priorytet: Warszawa i Przesyłka OLX zawsze na górze
-     .sort_values(["_daleko", by], ascending=[True, asc], na_position="last").drop(columns="_daleko"))
-v = C.bez_duplikatow(v)                     # ta sama oferta wystawiona kilka razy -> jedna
+najpierw = NAJPIERW in szybkie                # priorytet: moje miasto i Przesyłka OLX na górze (D-7, domyślnie tak)
+v = (v.assign(_daleko=~(v.przesylka | v.lokalnie))
+     .sort_values((["_daleko"] if najpierw else []) + [by], ascending=([True] if najpierw else []) + [asc],
+                  na_position="last").drop(columns="_daleko"))
+n_przed = len(v)
+# ta sama oferta wystawiona kilka razy -> jedna; flagi wszystkich kopii (też ukrytych) – najgorsza wygrywa (Z-4.5)
+v = C.bez_duplikatow(v, pula=ukr, ukryj="Ukryj wątpliwe" in szybkie)
 opis = (f" dla „{q.strip()}”" if q.strip() else "") + (f" · {C.dzial(prof)}" if prof != "wszystkie" else "")
-st.markdown(f"### {len(v):,} ofert{opis}".replace(",", " "))
+st.markdown(f"### {C.liczba(len(v))} ofert{opis}")
+opis_ukrytych = C.ukryte_opis(ukr, n_przed - len(v))
+if opis_ukrytych:
+    st.caption(opis_ukrytych + (" · wyłącz „Ukryj wątpliwe”, żeby je zobaczyć" if len(ukr) else ""))
 if not len(v):
     st.info("Nic nie pasuje. Usuń część słów albo filtrów (np. „Ukryj wątpliwe”, „Przesyłka OLX”).")
     st.stop()
 t = v.head(500)
-view = pd.DataFrame({"podglad": t.id.map(W.link_oferty), "foto": t.foto.map(lambda u: C.photo_url(u, "200x150")),
-                     "title": t.title, "price": t.price, "wartosc": t.wartosc, "zysk": t.zarobek,
-                     "vs_market_pct": t.vs_market_pct, "city": t.city, "dost": t.dost, "dni_olx": t.dni_olx,
+view = pd.DataFrame({"podglad": W.linki_ofert(t.id, "szukaj"),
+                     "foto": t.foto.map(lambda u: C.photo_url(u, "200x150")),
+                     "title": t.title, "dup": t.dup if "dup" in t else "", "price": t.price, "wartosc": t.wartosc, "zysk": t.zarobek,
+                     "werdykt_ui": t.werdykt_ui, "dni_olx": t.dni_olx, "city": t.city, "dost": C.dost_ikona(t),
                      "url": t.url}, index=t.index)
 if C.telefon():                                  # telefon: lista zamiast tabeli
-    W.lista_telefon(t.assign(zysk=t.zarobek), "sz_mb")
+    W.lista_telefon(t.assign(zysk=t.zarobek), "sz_mb", z="szukaj")
     st.stop()
-ev = st.dataframe(C.styled(view, wyroznij=True), hide_index=True, width="stretch",
-                  height=C.table_height(len(view), 18, 46), row_height=46, on_select="rerun",
-                  selection_mode="single-row", key=f"sz_tab_{prof}",
-                  column_config={"podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
-                                                                        help="Nasz podgląd: analiza i porównanie z bazą"),
-                                 "foto": st.column_config.ImageColumn("", width=60),
-                                 "title": st.column_config.TextColumn("Oferta", width="large"),
-                                 "price": st.column_config.NumberColumn("Cena", format="%.0f zł"),
-                                 "wartosc": st.column_config.NumberColumn("Sprzedamy za", format="%.0f zł",
-                                                                          help=W.SLOWNICZEK["Za ile sprzedamy"]),
-                                 "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł",
-                                                                       help=W.SLOWNICZEK["Zarobek"]),
-                                 "vs_market_pct": st.column_config.NumberColumn("Vs rynek", format="%+.0f%%"),
-                                 "city": st.column_config.TextColumn("Miasto"),
-                                 "dost": st.column_config.TextColumn("Dostawa"),
-                                 "dni_olx": st.column_config.NumberColumn("Dni na OLX", format="%.0f"),
-                                 "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
+ev = C.tabela(view, wyroznij=True, height=C.table_height(len(view), 18, 46), row_height=46, on_select="rerun",
+              selection_mode="single-row", key=f"sz_tab_{prof}",
+              cfg={"podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
+                                                          help="Nasz podgląd: analiza i porównanie z bazą"),
+                   "foto": st.column_config.ImageColumn("", width=60),
+                   "title": st.column_config.TextColumn("Oferta", width="large"),
+                   "dup": C.COLS["dup"],
+                   "price": st.column_config.NumberColumn("Cena", format="%.0f zł"),
+                   "wartosc": st.column_config.NumberColumn("Sprzedamy za", format="%.0f zł",
+                                                            help=W.SLOWNICZEK["Za ile sprzedamy"]),
+                   "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł", help=W.SLOWNICZEK["Zarobek"]),
+                   "werdykt_ui": C.COLS["werdykt_ui"],
+                   "dni_olx": st.column_config.NumberColumn("Dni na OLX", format="%.0f"),
+                   "city": st.column_config.TextColumn("Miasto", width=130),
+                   "dost": C.COLS["dost_ik"],                         # SZ-05: tylko ikona, miasto obok
+                   "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
 if len(v) > 500:
     st.caption(f"Pokazano 500 z {len(v)} – zawęź wyszukiwanie albo filtry.")
 rows = ev.selection.rows

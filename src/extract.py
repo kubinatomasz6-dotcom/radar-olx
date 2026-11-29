@@ -129,9 +129,13 @@ def _parts_value(conn: sqlite3.Connection, parts_db: dict, m: dict) -> None:
     sellers = dict(conn.execute("SELECT seller_id, COUNT(*) FROM offers WHERE profile = 'komputery' AND active = 1 "
                                 "AND seller_id IS NOT NULL GROUP BY seller_id").fetchall())
     min_price, sus_pct = pc.get("min_cena_zl", 300), pc.get("podejrzany_pct", 150)
-    for oid, price, extra, score_now, flags, title, cond, biz, seller, target in conn.execute(
+    from . import lokalizacja, wycena
+    s_w, loc = wycena.settings(), lokalizacja.settings()          # koszt zakupu z dostawą / dojazdem (Z-4.1, DA-09)
+    for (oid, price, extra, score_now, flags, title, cond, biz, seller, target, city, olx_delivery, desc, lat,
+         lon) in conn.execute(
             """SELECT o.id, o.price, f.extra, f.score, f.flags, o.title, o.condition, o.is_business, o.seller_id,
-                      COALESCE(c.is_target, 1)
+                      COALESCE(c.is_target, 1), o.city, o.olx_delivery, o.description,
+                      json_extract(o.raw_json, '$.map.lat'), json_extract(o.raw_json, '$.map.lon')
                FROM features f JOIN offers o ON o.id = f.offer_id LEFT JOIN classification c ON c.offer_id = o.id
                WHERE o.profile = 'komputery' AND f.extra IS NOT NULL""").fetchall():
         ex = json.loads(extra)
@@ -173,13 +177,17 @@ def _parts_value(conn: sqlite3.Connection, parts_db: dict, m: dict) -> None:
         s = score_now
         # wycena ostrożna: brakująca część (za mało ofert tego modelu w bazie) liczy się jako 0 zł –
         # zysk może wyjść tylko NIŻSZY niż w rzeczywistości, nigdy wyższy
-        for k in ("wartosc_czesci", "cena_vs_czesci_pct", "zysk_zl", "rentownosc_pct", "uwaga_wyceny"):
+        for k in ("wartosc_czesci", "cena_vs_czesci_pct", "zysk_zl", "rentownosc_pct", "uwaga_wyceny", "koszt_zl",
+                  "dostawa"):
             ex.pop(k, None)                                          # stara wycena nie może zostać
         # adaptery / kable / "od 100 zł" za komputery – zbyt tanie, żeby to był cały komputer
         if target and ("procesor" in parts or "karta" in parts) and price and price >= min_price:
             value = sum(parts.values())
-            zysk = value * (1 - fee) - price
-            pct = zysk / price * 100
+            # Z-4.1 (DA-09): zarobek od kosztu zakupu z dostawą albo dojazdem (jak w innych działach), nie od samej ceny
+            cost, how = wycena.total_cost({"price": price, "city": city, "olx_delivery": olx_delivery, "title": title,
+                                           "description": desc, "lat": lat, "lon": lon}, s_w, loc)
+            zysk = value * (1 - fee) - cost
+            pct = zysk / cost * 100
             ok = zysk >= pc.get("oplacalny_min_zl", 150) and pct >= pc.get("oplacalny_min_pct", 15)
             rating = "oplacalny" if ok else "na_styk" if zysk >= 0 else "nieoplacalny"
             s = "swietna" if ok and pct >= pc.get("swietny_pct", 35) else "dobra" if ok else "droga"
@@ -190,7 +198,8 @@ def _parts_value(conn: sqlite3.Connection, parts_db: dict, m: dict) -> None:
             if pct <= pc.get("handlarz_strata_pct", -25) and not missing:   # niepełna wycena nie przesądza
                 reasons.append(f"totalnie nieopłacalny ({pct:+.0f}%)")
             ex.update(wartosc_czesci=round(value), cena_vs_czesci_pct=round((price / value - 1) * 100, 1),
-                      zysk_zl=round(zysk), rentownosc_pct=round(pct, 1), ocena_rent=rating, brakuje=missing)
+                      zysk_zl=round(zysk), rentownosc_pct=round(pct, 1), ocena_rent=rating, brakuje=missing,
+                      koszt_zl=round(cost), dostawa=how)
         else:
             ex.update(ocena_rent="brak_wyceny", brakuje=missing)
         ex.update(czesci=parts, handlarz=reasons)

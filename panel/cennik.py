@@ -69,7 +69,7 @@ def load() -> tuple[pd.DataFrame, str | None, pd.DataFrame]:
         m = (df.profile == "dyski") & df.nazwa.str.startswith(typ + " ")
         df.loc[m, "nazwa"] = label + df.loc[m, "nazwa"].str[len(typ):]
     df["zrodlo_txt"] = df.zrodlo.map(SRC).fillna("— brak danych")
-    df["zakres"] = [f"{a:.0f}–{b:.0f} zł" if pd.notna(a) else "" for a, b in zip(df.min_sprzedazy, df.max_sprzedazy)]
+    df["zakres"] = [f"{a:.0f}–{b:.0f}{C.NBSP}zł" if pd.notna(a) else "" for a, b in zip(df.min_sprzedazy, df.max_sprzedazy)]
     df["zmiana_7d"] = df.cena - df.cena_7d
     # katalog: kategoria, seria i porządek (src/katalog.py) – pozycja ogólna przed swoimi modelami
     d = [katalog.describe(k) if not k.endswith("|nierozpoznane") else (katalog.UNKNOWN, "bez modelu", katalog._pad(99), 0)
@@ -113,6 +113,9 @@ if df.empty:
 counts = {"wszystkie": len(df), **df.profile.value_counts().to_dict()}
 prof = C.profile_bar(counts, key="cn_bar")
 v = df if prof is None else df[df.profile == prof]
+# WY-05 (D-6): liczby przy działach to pozycje cennika (modele i warianty, także z 1 ogłoszeniem), nie suma grup niżej
+st.caption("Liczby przy działach: ile pozycji cennika (wszystkie modele i warianty, także z 1 ogłoszeniem); tabela niżej "
+           "domyślnie pokazuje pozycje z ≥ 3 ogłoszeniami.")
 
 # ---------- sprzedaże działu: liczby, które się sumują (każda sprzedaż raz) ----------
 rv = reg if prof is None or reg.empty else reg[reg.profile == prof]
@@ -121,13 +124,13 @@ if len(rv):
     n_clean = int((sold_v.do_ceny == 1).sum())
     n_unk = int(sold_v.klucz.str.endswith("|nierozpoznane").sum())
     m = st.columns(5)
-    m[0].metric("Zniknęło z OLX", len(rv), border=True, help="Wszystkie ogłoszenia działu, które zniknęły (cała historia)")
-    m[1].metric("Sprzedanych", len(sold_v), border=True,
+    m[0].metric("Zniknęło z OLX", C.liczba(len(rv)), border=True, help="Wszystkie ogłoszenia działu, które zniknęły (cała historia)")
+    m[1].metric("Sprzedanych", C.liczba(len(sold_v)), border=True,
                 help="Zdjęte przed wygaśnięciem + wpisane w panelu – WSZYSTKIE, także uszkodzone i bez rozpoznanego modelu")
-    m[2].metric("w tym do ceny", n_clean, border=True, help="Czyste sprzedaże rozpoznanych pozycji – z nich cena")
-    m[3].metric("tylko w statystykach", len(sold_v) - n_clean, border=True,
+    m[2].metric("w tym do ceny", C.liczba(n_clean), border=True, help="Czyste sprzedaże rozpoznanych pozycji – z nich cena")
+    m[3].metric("tylko w statystykach", C.liczba(len(sold_v) - n_clean), border=True,
                 help=f"Uszkodzone, komplety, podejrzane, nierozpoznane ({n_unk} bez modelu) – liczą się w sumach, nie w cenie")
-    m[4].metric("Wygasło", int((rv.rodzaj == "wygasla").sum()), border=True,
+    m[4].metric("Wygasło", C.liczba(int((rv.rodzaj == "wygasla").sum())), border=True,
                 help="Zniknęły przy końcu ważności ogłoszenia – nie liczymy jako sprzedaż")
     with st.expander("📊 Sprzedane wg kategorii i serii (każda sprzedaż liczona raz – te liczby się sumują)"):
         t = (sold_v.groupby(["p_order", "profile", "kategoria", "seria"]).agg(
@@ -145,8 +148,20 @@ if len(rv):
 
 SORTS = {"Porządek: kategorie i serie": None, "Najpopularniejsze (aktywne)": ("n_ofert", False),
          "Najwięcej sprzedanych": ("sprzedanych", False), "Najdroższe": ("cena", False), "Najtańsze": ("cena", True)}
-f = st.columns([2.1, 1.4, 1.6, 1.4, 1.5, 1.05, 1.2], vertical_alignment="center")
-szukaj = f[0].text_input("Szukaj", placeholder="🔍 Szukaj: np. 1050 Ti, i5-8500, DDR4 16GB", key="cn_q",
+MOB = C.telefon()
+if MOB:                                          # Z-2.9: telefon – filtry pod jednym „Filtry (n)”
+    ss = st.session_state                        # ile filtrów odbiega od domyślnych (wartości z poprzedniego przebiegu)
+    n_flt = (bool(ss.get("cn_q")) + (not str(ss.get("cn_kat") or "Kategoria:").startswith("Kategoria:"))
+             + (not str(ss.get("cn_ser") or "Seria:").startswith("Seria:"))
+             + (not str(ss.get("cn_zr") or "Źródło:").startswith("Źródło:"))
+             + (ss.get("cn_sort") not in (None, "Porządek: kategorie i serie"))
+             + (ss.get("cn_min") not in (None, "≥ 3 ogłosz.")))
+    with st.expander(f"Filtry ({n_flt})" if n_flt else "Filtry", icon=":material/tune:"):
+        f = [st.container() for _ in range(7)]
+else:                                            # PC: dwa rzędy (szukaj + kategoria + seria | źródło, sort, ile, przelicz)
+    f = [*st.columns([2.6, 1.5, 1.8], vertical_alignment="center"),
+         *st.columns([1.5, 1.7, 1.2, 1.1], vertical_alignment="center")]
+szukaj = f[0].text_input("Szukaj", placeholder="np. 1050 Ti, i5-8500", key="cn_q",
                          label_visibility="collapsed")
 kat_opts = ["Kategoria: wszystkie", *dict.fromkeys(v.sort_values(["p_order", "s0"]).kategoria)] if len(v) \
     else ["Kategoria: wszystkie"]
@@ -160,7 +175,8 @@ ser_opts = ["Seria: wszystkie", *[s for s in dict.fromkeys(
 if st.session_state.get("cn_ser") not in ser_opts:
     st.session_state.cn_ser = ser_opts[0]
 ser = f[2].selectbox("Seria", ser_opts, label_visibility="collapsed", key="cn_ser")
-zr = f[3].selectbox("Źródło", ["Źródło: każde", *SRC.values(), "— brak danych"], label_visibility="collapsed")
+zr = f[3].selectbox("Źródło", ["Źródło: każde", *SRC.values(), "— brak danych"], label_visibility="collapsed",
+                    key="cn_zr")
 sort = f[4].selectbox("Sortuj", list(SORTS), label_visibility="collapsed", key="cn_sort")
 MIN_N = {"≥ 3 ogłosz.": 3, "≥ 10 ogłosz.": 10, "≥ 1 ogłosz.": 1, "wszystkie": 0}
 min_n = MIN_N[f[5].selectbox("Pokaż", list(MIN_N), label_visibility="collapsed", key="cn_min",
@@ -201,8 +217,11 @@ with head:
     n_s = int((df.zrodlo == "sprzedaz").sum()) if len(df) else 0
     n_r = int((df.zrodlo == "reczna").sum()) if len(df) else 0
     n_o = int((df.zrodlo == "oferty").sum()) if len(df) else 0
-    C.header("Wyceny OLX – ceny sprzedaży", f"{len(df)} pozycji · 🟢 {n_s} z cen sprzedaży · 👤 {n_r} ustalonych · "
-                                        f"🟡 {n_o} tymczasowo z ofert · stan z {day or '—'}")
+    ile = C.liczba
+    stan = pd.to_datetime(day, errors="coerce")
+    C.header("Wyceny OLX – ceny sprzedaży", f"{ile(len(df))} pozycji · 🟢 ceny z prawdziwych sprzedaży: {ile(n_s)} · "
+                                        f"🟡 szacowane z ogłoszeń: {ile(n_o)} · 👤 ręczne: {ile(n_r)} · "
+                                        f"stan z {f'{stan:%d.%m}' if pd.notna(stan) else '—'}")
 
 if prof == "komputery":
     st.caption("Komputery: ceny CAŁYCH zestawów z rozpoznanym procesorem (także od handlarzy), bez niekompletnych i bez "
@@ -214,8 +233,9 @@ COLCFG = {
     "seria": st.column_config.TextColumn("Seria", width=170),
     "pozycja": st.column_config.TextColumn("Pozycja", width=260,
                                            help="↳ = model w obrębie pozycji ogólnej (typ+pojemność, klasa)"),
-    "dzial": st.column_config.TextColumn("Dział", width=100),
-    "cena": st.column_config.NumberColumn("Cena sprzedaży", format="%.0f zł", width=110,
+    "dzial": st.column_config.TextColumn("Dział", width=115),
+    # kwoty tylko do odczytu jako tekst „1 200 zł” (format NumberColumn w data_editor nie ma spacji tysięcy)
+    "cena": st.column_config.TextColumn("Cena sprzedaży", width=110,
                                           help="Tej ceny używa wycena (ręczna > mediana sprzedaży > tania ćwiartka ofert)"),
     "zrodlo_txt": st.column_config.TextColumn("Skąd", width=150),
     "sprzedanych": st.column_config.NumberColumn("Sprzedanych", format="%d", width=92,
@@ -225,12 +245,12 @@ COLCFG = {
                                                  help="Czyste sprzedaże z ostatnich okno_sprzedanych_dni, z których "
                                                       "liczona jest cena (wpisane ręcznie liczą się ×2)"),
     "zakres": st.column_config.TextColumn("Zakres sprzedaży", width=120),
-    "p25_ofert": st.column_config.NumberColumn("Tania ćwiartka ofert", format="%.0f zł", width=120,
+    "p25_ofert": st.column_config.TextColumn("Tania ćwiartka ofert", width=120,
                                                help="25% wystawionych jest tańszych – tylko do porównania"),
-    "med_ofert": st.column_config.NumberColumn("Mediana wystawionych", format="%.0f zł", width=120,
+    "med_ofert": st.column_config.TextColumn("Mediana wystawionych", width=120,
                                                help="Po ile wystawiają – NIE po ile się sprzedaje"),
     "n_ofert": st.column_config.NumberColumn("Aktywnych", format="%d", width=76),
-    "zmiana_7d": st.column_config.NumberColumn("Zmiana 7 d", format="%+.0f zł", width=86),
+    "zmiana_7d": st.column_config.TextColumn("Zmiana 7 d", width=86),
     "cena_reczna": st.column_config.NumberColumn("✏️ Wasza cena", format="%.0f zł", min_value=0, width=100,
                                                  help="Ustalona przez zespół – ma pierwszeństwo. Puste = z danych."),
     "notatka": st.column_config.TextColumn("✏️ Notatka", width=200),
@@ -241,18 +261,45 @@ EDITABLE = ("cena_reczna", "notatka")
 NO_WEEK = "zmiana_7d" not in df or df.zmiana_7d.isna().all()   # brak tygodnia historii -> kolumna same "None"
 
 
+LISTA_MAX = 150                                  # telefon: tyle pozycji na listę (reszta – zawęź filtry)
+
+
+def lista_tel(frame: pd.DataFrame) -> None:
+    """Telefon (Z-2.9): pozycja – cena sprzedaży – ile sprzedaży, klik = profil produktu (bez edycji cen)."""
+    rows = []
+    for r in frame.head(LISTA_MAX).itertuples():
+        cena = C.zl(r.cena)                      # spacje niełamiące – kwota nie łamie się na „606 / zł”
+        n = int(r.sprzedanych) if pd.notna(r.sprzedanych) else 0
+        rows.append(f'<a class="mb-r" href="{esc(W.link_produktu(r.klucz, "wyceny"))}" {W.cel()}>'
+                    f'<div style="min-width:0"><div class="mb-t">{esc(str(r.pozycja).strip())}</div>'
+                    f'<div class="mb-m">{esc(str(r.zrodlo_txt))} · {n} sprzedaży</div></div>'
+                    f'<div class="mb-p"><div class="c">{cena}</div></div></a>')
+    if rows:
+        st.markdown(W.LISTA_CSS + '<div class="mb-l">' + "".join(rows) + "</div>", unsafe_allow_html=True)
+    if len(frame) > LISTA_MAX:
+        st.caption(f"Pierwsze {LISTA_MAX} z {len(frame)} – zawęź filtry albo wpisz nazwę.")
+
+
 def editor(frame: pd.DataFrame, cols: list, key: str, rows: int = 22):
+    if MOB:                                      # telefon: lista zamiast szerokiej tabeli; ceny edytuje się na PC
+        lista_tel(frame)
+        shown = frame[["klucz", "cena_reczna", "notatka"]].reset_index(drop=True)
+        return shown, shown
     cols = [c for c in cols if not (c == "zmiana_7d" and NO_WEEK)]
     cols = C.kolumny(cols, ["klucz", "pozycja", "cena", "sprzedanych", "med_ofert", "cena_reczna", "notatka"])  # telefon
     shown = frame[cols].reset_index(drop=True)
     for c in shown.columns:                         # liczby jako liczby (puste = puste, nie „None”), tekst bez „None”
-        if c in ("cena", "sprzedanych", "n_sprzedazy", "p25_ofert", "med_ofert", "n_ofert", "zmiana_7d", "cena_reczna"):
+        if c in ("cena", "p25_ofert", "med_ofert"):         # „1 200 zł” (spacja tysięcy), brak -> „—”
+            shown[c] = pd.to_numeric(shown[c], errors="coerce").map(C.zl)
+        elif c == "zmiana_7d":
+            shown[c] = pd.to_numeric(shown[c], errors="coerce").map(lambda x: "—" if pd.isna(x) else C.zl_signed(x))
+        elif c in ("sprzedanych", "n_sprzedazy", "n_ofert", "cena_reczna"):
             shown[c] = pd.to_numeric(shown[c], errors="coerce")
         elif c == "notatka":
             shown[c] = shown[c].fillna("")
     if "klucz" in shown:                            # 🔍 = profil produktu (podgląd modelu) – dla każdego podzespołu
-        shown.insert(0, "profil", shown.klucz.map(W.link_produktu))
-    e = st.data_editor(shown, hide_index=True, width="stretch", key=key, row_height=C.ROW_H,
+        shown.insert(0, "profil", shown.klucz.map(lambda k: W.link_produktu(k, "wyceny")))
+    e = st.data_editor(shown, hide_index=True, width="stretch", key=key, row_height=C.ROW_H, placeholder="—",
                        height=C.table_height(len(shown), rows),
                        disabled=[c for c in shown.columns if c not in EDITABLE],
                        column_config={**COLCFG, "profil": st.column_config.LinkColumn(
@@ -287,8 +334,8 @@ if prof is not None and SORTS[sort] is None and len(v):
         for sek in sekcje:
             g = vg[vg.sekcja == sek]
             ceny = g.cena.dropna()
-            rng = (f" · {ceny.min():,.0f}–{ceny.max():,.0f} zł".replace(",", " ") if len(ceny) > 1
-                   else f" · {ceny.iloc[0]:,.0f} zł".replace(",", " ") if len(ceny) else "")
+            rng = (f" · {C.liczba(ceny.min())}\u2060–\u2060{C.zl(ceny.max())}" if len(ceny) > 1    # bez łamania „1 200 / zł”
+                   else f" · {C.zl(ceny.iloc[0])}" if len(ceny) else "")
             n = len(g)
             label = (f"**{sek or 'inne'}** · {n} {'pozycja' if n == 1 else 'pozycje' if n < 5 else 'pozycji'}"
                      f" · {int(g.sprzedanych.sum())} sprzedanych{rng}")
@@ -306,7 +353,8 @@ changed = [(r, o) for e, shown in pairs for r, o in zip(e.itertuples(), shown.it
            if (num(r.cena_reczna), txt(r.notatka)) != (num(o.cena_reczna), txt(o.notatka))]
 a = st.columns([3, 1.4], vertical_alignment="center")
 a[0].caption(f"{len(v)} pozycji po filtrach" + (" (w tabeli pierwsze 3000)" if len(v) > 3000 and prof not in GROUPED else "")
-             + " · ✏️ = do edycji · zmiany działają od najbliższej wyceny („Przelicz” albo aktualizacja z OLX)")
+             + (" · ceny ręczne zmienia się na komputerze" if MOB else
+                " · ✏️ = do edycji · zmiany działają od najbliższej wyceny („Przelicz” albo aktualizacja z OLX)"))
 if a[1].button(f"💾 Zapisz ceny ({len(changed)})", type="primary", disabled=not changed, width="stretch"):
     try:
         conn = dbmod.connect(C.DB)
@@ -332,6 +380,11 @@ if a[1].button(f"💾 Zapisz ceny ({len(changed)})", type="primary", disabled=no
 st.html('<div class="sec" style="margin-top:18px">📜 Historia sprzedaży</div>')
 names = dict(zip(df.klucz, df.nazwa)) if len(df) else {}
 pos_opts = list(v.klucz.head(3000)) if len(v) else []
+# WY-04 (D-6): domyślna historia = pozycja z największą liczbą sprzedaży (bez „nierozpoznanych”), także spoza 3000
+_zn = v[~v.klucz.str.endswith("|nierozpoznane")] if len(v) and "sprzedanych" in v else v.iloc[0:0]
+top_k = _zn.klucz.iloc[int(_zn.sprzedanych.to_numpy().argmax())] if len(_zn) and _zn.sprzedanych.max() > 0 else None
+if top_k and top_k not in pos_opts:
+    pos_opts.insert(0, top_k)
 h_opts = ([f"seria::{p}::{s}" for p, s in dict.fromkeys(zip(v.profile, v.seria)) if s] + pos_opts) if len(v) else []
 
 
@@ -345,8 +398,8 @@ def h_label(o: str) -> str:
 left = st.container()                                   # historia na całą szerokość (bez formularza)
 pick = None
 with left:
-    if st.session_state.get("cn_hist") not in h_opts:
-        st.session_state.cn_hist = h_opts[0] if h_opts else None
+    if st.session_state.get("cn_hist") not in h_opts:   # WY-04: domyślnie top_k (wyżej), inaczej pierwszy typ
+        st.session_state.cn_hist = top_k if top_k in h_opts else (h_opts[0] if h_opts else None)
     pick = st.selectbox("Co pokazać", h_opts, format_func=h_label, key="cn_hist", label_visibility="collapsed",
                         placeholder="wybierz typ albo model")
     if pick:
@@ -377,13 +430,13 @@ with left:
             clean = s[s.do_ceny == 1]
             week = int((s.d >= pd.Timestamp.now() - pd.Timedelta(days=7)).sum())
             k = st.columns(4)
-            k[0].metric("Sprzedanych", len(s), border=True, help=f"Wszystkie sprzedaże; osobno {n_exp} wygasłych ogłoszeń")
-            k[1].metric("Mediana ceny", f"{clean.price.median():,.0f} zł".replace(",", " ") if len(clean) else "—",
+            k[0].metric("Sprzedanych", C.liczba(len(s)), border=True, help=f"Wszystkie sprzedaże; osobno {n_exp} wygasłych ogłoszeń")
+            k[1].metric("Mediana ceny", C.zl(clean.price.median()) if len(clean) else "—",
                         border=True, help="Z czystych sprzedaży (bez uszkodzonych, kompletów itp.)")
             k[2].metric("Najtaniej – najdrożej",
-                        f"{clean.price.min():,.0f}–{clean.price.max():,.0f}".replace(",", " ") if len(clean) else "—",
+                        f"{C.liczba(clean.price.min())}⁠–⁠{C.zl(clean.price.max())}" if len(clean) else "—",
                         border=True)
-            k[3].metric("Ostatnie 7 dni", week, border=True)
+            k[3].metric("Ostatnie 7 dni", C.liczba(week), border=True)
             TYP = ["Sprzedaż – liczy się do ceny", "Sprzedaż – tylko statystyki", "Cena w cenniku"]
             s["typ"] = np.where(s.do_ceny == 1, TYP[0], TYP[1])
             span = (s.d.max() - s.d.min()).days if len(s) > 1 else 0

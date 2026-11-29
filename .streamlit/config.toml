@@ -10,7 +10,8 @@ showWidgetBorder = true
 showSidebarBorder = true
 
 [theme.light]
-primaryColor = "#3B6BF5"
+# akcent ciemniejszy niż w projekcie (#3B6BF5): biały tekst na nim i on na jasnym tle ≥ 4,5:1 (weryfikacja etapu 3)
+primaryColor = "#2A58D6"
 backgroundColor = "#F6F7F9"
 secondaryBackgroundColor = "#EDEFF3"
 textColor = "#111827"
@@ -27,7 +28,8 @@ backgroundColor = "#F7F8FA"
 secondaryBackgroundColor = "#ECEEF2"
 
 [theme.dark]
-primaryColor = "#3B6BF5"
+# wypełnienie przycisku głównego: biały tekst 5,5:1 (było 4,0–4,2); tekst wybranych chipów – CSS w panel/common.py
+primaryColor = "#2F5FE0"
 backgroundColor = "#0B0E13"
 secondaryBackgroundColor = "#161B22"
 textColor = "#EEF1F5"

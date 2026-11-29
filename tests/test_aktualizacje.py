@@ -238,9 +238,11 @@ def test_pc_profitability_and_dealer(conn):
     run(conn, dump(ads + pcs, ts), "a")
     ex = {i: json.loads(e) for i, e in conn.execute("SELECT offer_id, extra FROM features WHERE offer_id >= 500")}
     fl = {i: json.loads(f) for i, f in conn.execute("SELECT offer_id, flags FROM features WHERE offer_id >= 500")}
-    # 400 + 1000 + 16 GB × 10 zł + 1 TB × 250 zł + 200 (reszta) = 2010 zł; po 10% kosztów 1809 -> zysk 309 zł
+    # 400 + 1000 + 16 GB × 10 zł + 1 TB × 250 zł + 200 (reszta) = 2010 zł; po 10% kosztów 1809 -> minus koszt zakupu
+    # Z DOSTAWĄ (Z-4.1: 1500 + 15 zł Przesyłki OLX) -> zysk 294 zł
     assert ex[500]["czesci"] == {"procesor": 400, "karta": 1000, "RAM": 160, "dyski": 250, "reszta": 200}
-    assert ex[500]["wartosc_czesci"] == 2010 and ex[500]["zysk_zl"] == 309 and ex[500]["ocena_rent"] == "oplacalny"
+    assert ex[500]["wartosc_czesci"] == 2010 and ex[500]["zysk_zl"] == 294 and ex[500]["ocena_rent"] == "oplacalny"
+    assert ex[500]["koszt_zl"] == 1515 and ex[500]["dostawa"].startswith("Przesyłka OLX")
     assert "handlarz" not in fl[500]
     assert ex[501]["ocena_rent"] == "nieoplacalny" and any("totalnie" in r for r in ex[501]["handlarz"])
     assert "handlarz" in fl[501] and "handlarz" in fl[502]

@@ -51,8 +51,10 @@ def render_dziennik() -> None:
     if not rows:
         st.caption("Nic w tym okresie.")
         return
+    z_kto = any(r.get("kto") for r in rows)              # pole imienia usunięte 16.11 – pustej kolumny nie pokazujemy
     st.dataframe(pd.DataFrame([{"Kiedy": _kiedy(r["kiedy"]), "Rodzaj": admin.DZIENNIK_RODZAJE[r["rodzaj"]],
-                                "Dział": r["dzial_nazwa"] or "", "Co": r["co"], "Kto": r["kto"] or ""} for r in rows]),
+                                "Dział": r["dzial_nazwa"] or "", "Co": r["co"],
+                                **({"Kto": r["kto"] or ""} if z_kto else {})} for r in rows]),
                  hide_index=True, width="stretch", height=C.table_height(len(rows), 22),
                  column_config={"Co": st.column_config.TextColumn(width="large"),
                                 "Rodzaj": st.column_config.TextColumn(width="small")})

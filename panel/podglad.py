@@ -1,10 +1,13 @@
 """🔍 Podgląd oferty (/oferta?id=…) – projekt od zera (Claude Design „Podgląd oferty – kupić czy nie i za ile”, 28.11).
 
-Kolejność = kolejność decyzji: 1) werdykt + rachunek (zapłacimy → sprzedamy za → zarobek) i „opłaca się od X zł”
-z gotową wiadomością do sprzedawcy, 2) pasek: gdzie ta cena leży na tle sprzedanych i wystawionych egzemplarzy,
+Kolejność = kolejność decyzji: 1) werdykt + rachunek (zapłacimy → sprzedamy za → zarobek) i JEDNA kwota do
+zaproponowania („Zaproponuj ok. X · opłaca się do Y”) z wiadomością do sprzedawcy; oferta zniknięta z OLX – bez kwoty,
+bez AI, przycisk OLX wyłączony, 2) pasek: gdzie ta cena leży na tle sprzedanych i wystawionych egzemplarzy,
 3) rynek modelu: 4 liczby + tańsze oferty teraz + ostatnie sprzedaże (+ wykresy), 4) opis, jak bot liczył, agent AI.
 Dane: src/podglad.dane (to samo co wcześniej – nic nie ucięte)."""
 import html
+import math
+import re
 
 import pandas as pd
 import streamlit as st
@@ -27,9 +30,27 @@ def _dane(i):
 
 
 e = html.escape
+
+
+def _dni_olx(n) -> str | None:
+    """0 -> „dziś na OLX”, 1 -> „1 dzień na OLX”, inaczej „N dni na OLX”."""
+    if n is None:
+        return None
+    return "dziś na OLX" if n <= 0 else "1 dzień na OLX" if n == 1 else f"{n} dni na OLX"
+
+
+def _okres(w: dict) -> str:
+    """Okres liczby sprzedaży: „w 60 dni” albo „od 04.11”, gdy rejestr zniknięć jest krótszy niż okno wyceny."""
+    okno = w.get("okno_dni") or 60
+    od = pd.to_datetime(w.get("rejestr_od"), utc=True, errors="coerce")
+    if pd.notna(od) and (pd.Timestamp.now(tz="UTC") - od).days < okno:
+        return f"od {od.tz_convert('Europe/Warsaw'):%d.%m}"
+    return f"w {okno} dni"
+
+
 d = _dane(oid) if oid else None
 if not d:
-    st.page_link("panel/swieze.py", label="Świeże ogłoszenia", icon=":material/arrow_back:")
+    W.powrot("swieze")
     st.error("Nie ma takiej oferty w naszej bazie.")
     st.stop()
 o, w, m = d["oferta"], d["werdykt"], d["model"]
@@ -85,7 +106,8 @@ st.html("""<style>
 
 # ---------------- nawigacja ----------------
 nav = st.columns([1.2, 3], vertical_alignment="center")
-nav[0].page_link("panel/swieze.py", label="Świeże ogłoszenia", icon=":material/arrow_back:")
+W.powrot("swieze", nav[0])                          # Z-3.9: „wróć” wg ?z= (Świeże, Wszystkie, Szukaj, Profil…)
+Z_ = (st.query_params.get("z"), st.query_params.get("zk"))   # inne oferty z tej strony wracają tam, skąd przyszliśmy
 widziana = "aktywne na OLX" if o["aktywna"] else "już zniknęło z OLX"
 nav[1].html(f'<div class="pg-crumb" style="justify-content:flex-end">{e(C.dzial(o["dzial"]))}'
             + (f' · {e(W.nazwa_produktu(m))}' if m else "")
@@ -103,16 +125,20 @@ with left:
                 'justify-content:center;color:var(--muted)">brak zdjęć</div>')
 with right:
     chipy = [o.get("stan"), o.get("miasto"), "Przesyłka OLX" if o["przesylka"] else "tylko odbiór",
-             f"{o['dni_na_olx']} dni na OLX" if o.get("dni_na_olx") is not None else None,
+             _dni_olx(o.get("dni_na_olx")),
              ("firma" if o.get("firma") else "sprzedawca prywatny")]
     hist = o.get("historia_ceny") or []
     zmiana = (f"cena zmieniana {len(hist) - 1}×, była {W.zl(hist[0]['cena'])}" if len(hist) > 1
               else "cena bez zmian od wystawienia")
     dost = w.get("dostawa") or ""
     plus = dost.split("+", 1)[1].strip() if "+" in dost else ""
+    if not o["aktywna"]:                            # Z-2.7: zniknęła z OLX – nie do kupienia, bez kwoty i bez AI
+        wid = pd.to_datetime(o.get("widziana"), utc=True, errors="coerce")
+        st.error("Ogłoszenie zniknęło z OLX" + (f" {wid.tz_convert('Europe/Warsaw'):%d.%m}" if pd.notna(wid) else "")
+                 + " – nie do kupienia. Rachunek niżej tylko dla porównania.", icon=":material/block:")
     st.html('<div class="pg-chips">' + "".join(f"<span>{e(str(c))}</span>" for c in chipy if c) + "</div>"
             f'<div class="pg-t">{e(o["tytul"])}</div>'
-            f'<div class="pg-c"><b>{W.zl(cena)}</b><span>{("+" + e(plus) + " · ") if plus else ""}{e(zmiana)}</span></div>')
+            f'<div class="pg-c"><b>{W.zl(cena)}</b><span>{("+" + e(plus) + " dostawa · ") if plus else ""}{e(zmiana)}</span></div>')
 
     etyk = (w.get("etykieta") or "").split(" ", 1)[-1]
     docel = w.get("cena_docelowa")
@@ -126,9 +152,30 @@ with right:
     pew_k = {"wysoka": "var(--good)", "srednia": "var(--warn)", "niska": "var(--bad)"}.get(pew, "var(--muted)")
     zar = w.get("zarobek")
     zk = "var(--good)" if zar and zar > 0 else "var(--bad)" if zar and zar < 0 else "var(--ink)"
-    s30 = w.get("sprzedanych_30d")
-    ok = (f'<div class="pg-ok"><b style="color:var(--acc)">✓</b><div style="flex:1">Opłaca się od <b>{W.zl(docel)}</b> – '
-          f'zaproponuj sprzedawcy tę kwotę (wiadomość niżej)</div></div>' if docel and docel < cena else "")
+    s30 = w.get("sprzedanych")                          # liczba z okna wyceny (okno_dni, Z-4.6)
+    okres = _okres(w)
+    sp_opis = f"{s30} sprzedanych {okres}" if s30 is not None else "wycena bota"
+    poz = w.get("poziomy") or []
+    if pew == "niska" and w.get("zrodlo") == "sprzedaz" and len(poz) > 1:     # Z-4.4: mało sprzedaży modelu
+        sp_opis = f"wycena z {s30 or 0} sprzedaży + poziom „{poz[0].get('poziom')}”"
+    kor = w.get("korekty") or []                        # Z-4.3 (PG-04): skąd różnica względem ceny z Wycen
+    xs = [float(x) for k in kor for x in re.findall(r"×([\d.]+)", k)]
+    if kor and xs and w.get("wartosc"):
+        sp_opis = (f"{C.zl(w['wartosc'] / math.prod(xs))} · " + ", ".join(k.replace(".", ",") for k in kor)
+                   + f" · {sp_opis}")
+    # Z-2.6: jedna kwota do zaproponowania (negocjacje.kwota_startowa) + górna granica opłacalności (cena docelowa)
+    from src import negocjacje, wiadomosci
+    kw = negocjacje.kwota_startowa(cena, docel, (m or {}).get("cena_sprzedazy"))         if w.get("wartosc") or zar is not None else None             # komputery: wycena z części (zarobek)
+    if not o["aktywna"]:
+        ok = ""
+    elif kw is None:                                  # PG-09: bez wyceny nie podajemy kwoty
+        ok = ('<div class="pg-ok"><b style="color:var(--muted)">?</b><div style="flex:1">Wycena nieznana – oceń '
+              'ręcznie (bot nie ma z czym porównać tej oferty)</div></div>')
+    else:
+        gr = (f' · opłaca się do <b>{W.zl(docel)}</b> (górna granica)' if docel and docel < cena
+              else " · opłaca się już przy obecnej cenie" if (zar or 0) > 0 else "")
+        ok = (f'<div class="pg-ok"><b style="color:var(--acc)">✓</b><div style="flex:1">Zaproponuj ok. '
+              f'<b>{W.zl(kw)}</b>{gr}</div></div>')
     st.html(f'<div class="pg-w"><div class="pg-wh"><span class="k" style="background:{KOLOR}"></span>'
             f'<div><div class="l">{e(etyk)}</div><div class="s">{e(pod)}</div></div>'
             f'<span class="p" style="color:{pew_k};background:color-mix(in srgb,{pew_k} 12%,transparent)">wycena: '
@@ -136,41 +183,58 @@ with right:
             f'<div class="pg-r"><div><div class="a">Zapłacimy</div><div class="v">{W.zl(w.get("koszt_z_dostawa"))}</div>'
             f'<div class="b">cena + {e("dostawa" if o["przesylka"] else "dojazd")}</div></div>'
             f'<div><div class="a">Sprzedamy za</div><div class="v">{W.zl(w.get("wartosc"))}</div>'
-            f'<div class="b">{f"{s30} sprzedanych w 30 dni" if s30 is not None else "wycena bota"}</div></div>'
-            f'<div><div class="a">Zarobek</div><div class="v" style="color:{zk}">{W.zl(zar) if zar is None else f"{zar:+,.0f} zł".replace(",", " ")}</div>'
+            f'<div class="b">{e(sp_opis)}</div></div>'
+            f'<div><div class="a">Zarobek</div><div class="v" style="color:{zk}">{C.zl_signed(zar)}</div>'
             f'<div class="b">po prowizji i rabacie</div></div></div>{ok}</div>')
 
-    b = st.columns(2)
-    b[0].link_button("Otwórz na OLX ↗", o["link"], type="primary", width="stretch")
+    def _napisz() -> None:
+        """Jedno kliknięcie = jedno wywołanie AI (negocjacje.napisz); wynik w sekcji „Wiadomość do sprzedawcy”."""
+        with st.spinner("AI pisze wiadomość…"):
+            try:
+                st.session_state[f"msg_{oid}"] = ("ai", negocjacje.napisz(o, w, m))
+            except Exception as ex:                             # noqa: BLE001 – brak klucza / błąd API -> szablon
+                st.session_state[f"msg_{oid}"] = ("blad", str(ex)[:200])
+
+    # PG-11 (D-6): „Napisz do sprzedawcy (AI)” obok „Otwórz na OLX” – od razu, bez rozwijania sekcji; oferta zniknięta
+    # z OLX – bez przycisku (Z-2.7)
+    b = st.columns(max(2, 1 + bool(o["aktywna"]) + bool(m)))        # OLX · (AI) · (Profil produktu)
+    b[0].link_button("Otwórz na OLX ↗", o["link"], type="primary", width="stretch", disabled=not o["aktywna"],
+                     help=None if o["aktywna"] else "Ogłoszenie zniknęło z OLX")
+    if o["aktywna"] and b[1].button("✉️ Napisz do sprzedawcy (AI)", key=f"msg_top_{oid}", width="stretch",
+                                    help="AI czyta opis i dane z naszej bazy i pisze wiadomość, która zbija cenę "
+                                         "(jedno kliknięcie = jedno zapytanie do AI)"):
+        _napisz()
     if m:
-        b[1].link_button(f"Profil produktu: {W.nazwa_produktu(m)}", W.link_produktu(m["klucz"]), width="stretch")
-    # ✉️ wiadomość do sprzedawcy (28.11): pisze AI na podstawie opisu i wszystkich danych, zawsze celuje w niższą cenę
-    from src import negocjacje, wiadomosci
-    kw = negocjacje.kwota_startowa(cena, docel, (m or {}).get("cena_sprzedazy"))
-    with st.expander(f"Wiadomość do sprzedawcy – propozycja ok. {W.zl(kw)}", icon=":material/mail:",
-                     expanded=bool(st.session_state.get(f"msg_{oid}"))):
-        if st.button("Napisz wiadomość (AI)", key=f"msg_btn_{oid}", type="primary", icon=":material/auto_awesome:",
-                     help="AI czyta opis i dane z naszej bazy i pisze wiadomość, która zbija cenę"):
-            with st.spinner("AI pisze wiadomość…"):
-                try:
-                    st.session_state[f"msg_{oid}"] = ("ai", negocjacje.napisz(o, w, m))
-                except Exception as ex:                     # noqa: BLE001 – brak klucza / błąd API -> szablon
-                    st.session_state[f"msg_{oid}"] = ("blad", str(ex)[:200])
-        stan_msg = st.session_state.get(f"msg_{oid}")
-        tekst = None
-        if not stan_msg:                                    # domyślnie pusto – wiadomość pisze dopiero AI
-            st.caption("Kliknij „Napisz wiadomość (AI)” – AI przeczyta opis i dane z naszej bazy i napisze wiadomość.")
-        elif stan_msg[0] == "ai":
-            tekst = stan_msg[1]
-            st.caption("Napisane przez AI – przeczytaj przed wysłaniem. Kliknij ponownie, żeby dostać inną wersję.")
-        else:                                               # tylko gdy AI zawiodło: zapasowy szablon
-            st.warning(f"AI niedostępne ({stan_msg[1]}) – poniżej zapasowy szablon.", icon=":material/info:")
-            tekst, _ = wiadomosci.generate({"id": o["id"], "profile": o["dzial"], "title": o["tytul"], "price": o["cena"],
-                                            "market_median": w.get("wartosc"), "przesylka": o["przesylka"],
-                                            "lokalnie": not o["przesylka"], "city": o.get("miasto")}, o["opis"],
-                                           target=kw)
-        if tekst:
-            st.code(tekst, language=None, wrap_lines=True)
+        if C.telefon():                             # D-8: telefon – ta sama karta (bez mnożenia kart)
+            b[-1].page_link("panel/produkt.py", label=f"Profil produktu: {W.nazwa_produktu(m)}", width="stretch",
+                           query_params={"klucz": m["klucz"], "z": "oferta", "zid": str(oid)})
+        else:
+            b[-1].link_button(f"Profil produktu: {W.nazwa_produktu(m)}", W.link_produktu(m["klucz"], "oferta", oid),
+                             width="stretch")
+    # ✉️ wiadomość do sprzedawcy (28.11): pisze AI na podstawie opisu i wszystkich danych, zawsze celuje w niższą cenę;
+    # kwota tylko w ramce wyżej (Z-2.6). Oferta zniknięta z OLX – bez wiadomości i bez wywołania AI (Z-2.7).
+    if o["aktywna"]:
+        with st.expander("Wiadomość do sprzedawcy", icon=":material/mail:",
+                         expanded=bool(st.session_state.get(f"msg_{oid}"))):
+            if st.button("Napisz wiadomość (AI)", key=f"msg_btn_{oid}", type="primary", icon=":material/auto_awesome:",
+                         help="AI czyta opis i dane z naszej bazy i pisze wiadomość, która zbija cenę"):
+                _napisz()
+            stan_msg = st.session_state.get(f"msg_{oid}")
+            tekst = None
+            if not stan_msg:                                    # domyślnie pusto – wiadomość pisze dopiero AI
+                st.caption("Kliknij „✉️ Napisz do sprzedawcy (AI)” wyżej albo „Napisz wiadomość (AI)” – AI przeczyta opis i "
+                           "dane z naszej bazy i napisze wiadomość.")
+            elif stan_msg[0] == "ai":
+                tekst = stan_msg[1]
+                st.caption("Napisane przez AI – przeczytaj przed wysłaniem. Kliknij ponownie, żeby dostać inną wersję.")
+            else:                                               # tylko gdy AI zawiodło: zapasowy szablon
+                st.warning(f"AI niedostępne ({stan_msg[1]}) – poniżej zapasowy szablon.", icon=":material/info:")
+                tekst, _ = wiadomosci.generate({"id": o["id"], "profile": o["dzial"], "title": o["tytul"], "price": o["cena"],
+                                                "market_median": w.get("wartosc"), "przesylka": o["przesylka"],
+                                                "lokalnie": not o["przesylka"], "city": o.get("miasto")}, o["opis"],
+                                               target=kw)
+            if tekst:
+                st.code(tekst, language=None, wrap_lines=True)
 
 # ---------------- ryzyka ----------------
 if w["ryzyka"]:
@@ -181,7 +245,7 @@ if m and (m.get("ceny_sprzedazy") or m.get("ceny_ofert")):
     sp = pd.Series(m.get("ceny_sprzedazy") or [], dtype=float)
     of = pd.Series(m.get("ceny_ofert") or [], dtype=float)
     wsz = pd.concat([sp, of])
-    znaczniki = [("opłaca się od", docel, "var(--acc)", True, False) if docel and docel < cena else None,
+    znaczniki = [("opłaca się do", docel, "var(--acc)", True, False) if docel and docel < cena else None,
                  ("realna cena", m.get("cena_sprzedazy"), "var(--good)", False, False),
                  ("ta oferta", cena, "var(--ink)", True, True),
                  ("mediana ofert", m.get("mediana_ofert"), "var(--warn)", False, False)]
@@ -199,7 +263,8 @@ if m and (m.get("ceny_sprzedazy") or m.get("ceny_ofert")):
     zd = []
     if m.get("taniej_sprzedanych_proc") is not None:
         zd.append(f"taniej sprzedało się <b>{m['taniej_sprzedanych_proc']}%</b> egzemplarzy")
-    zd.append(f"teraz <b>{m['taniej_ofert']}</b> tańszych ofert" if m["taniej_ofert"] else "to <b>najtańsza</b> oferta teraz")
+    zd.append(f"teraz <b>{m['taniej_ofert']}</b> tańszych ofert tego modelu" if m["taniej_ofert"]
+              else "to <b>najtańsza</b> oferta tego modelu teraz")
     st.html(f'<div class="pg-sec"><div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 14px">'
             f'<h2 class="pg-h">Gdzie jest ta cena na rynku</h2><span class="pg-hs">{" · ".join(zd)}</span></div>'
             f'<div class="pg-bar"><div class="t"></div>{pas}{zn}</div>'
@@ -212,14 +277,14 @@ if m:
     md = m.get("mediana_dni_do_sprzedazy")
     s60 = m.get("sprzedazy_60d")
     kafle = [("Realna cena sprzedaży", W.zl(m.get("cena_sprzedazy"))),
-             ("Sprzedanych w 60 dni", f"{s60:.0f}" if s60 is not None else "—"),
+             (f"Sprzedanych {okres}", f"{s60:.0f}" if s60 is not None else "—"),
              ("Schodzi średnio w", f"{md:.1f} dnia".replace(".", ",") if md is not None else "—"),
              ("Ofert teraz", str(m.get("ofert_teraz") or 0))]
     st.html('<div class="pg-kaf">' + "".join(f"<div><small>{a}</small><b>{v}</b></div>" for a, v in kafle) + "</div>")
     tansze = sorted([k for k in m["konkurencja"] if (k.get("cena") or 0) < cena], key=lambda k: k["cena"])
     l1, l2 = st.columns(2, gap="medium")
-    l1.html(f'<div class="pg-li"><div class="h">Tańsze oferty teraz <span>({len(tansze)})</span></div>'
-            + ("".join(f'<a href="{W.link_oferty(k["id"])}" target="_blank" rel="noopener"><span style="min-width:0">'
+    l1.html(f'<div class="pg-li"><div class="h">Najtańsze teraz <span>({min(6, len(tansze))} z {max(m.get("taniej_ofert") or 0, len(tansze))})</span></div>'
+            + ("".join(f'<a href="{W.link_oferty(k["id"], *Z_)}" {W.cel()}><span style="min-width:0">'
                        f'<span class="n">{e(k["tytul"])}</span><span class="m">{e(k.get("miasto") or "")} · '
                        f'{"Przesyłka OLX" if k.get("przesylka") else "odbiór"}</span></span>'
                        f'<span class="c">{W.zl(k["cena"])}</span></a>' for k in tansze[:6])
@@ -229,24 +294,39 @@ if m:
 
     def _sprz_opis(s: dict) -> str:
         kiedy = pd.to_datetime(s.get("kiedy"), utc=True, errors="coerce")
-        czesci = [f"{kiedy.tz_convert('Europe/Warsaw'):%d.%m}" if pd.notna(kiedy) else "",
+        wykryto = pd.to_datetime(s.get("wykryto"), utc=True, errors="coerce")
+        if pd.notna(kiedy) and pd.notna(wykryto) and (wykryto - kiedy) > pd.Timedelta(days=1):   # Z-4.2: przedział
+            data = (f"zniknęła między {kiedy.tz_convert('Europe/Warsaw'):%d.%m} "
+                    f"a {wykryto.tz_convert('Europe/Warsaw'):%d.%m}")
+        else:
+            data = f"{kiedy.tz_convert('Europe/Warsaw'):%d.%m}" if pd.notna(kiedy) else ""
+        czesci = [data,
                   (s.get("stan") or "").lower(),
                   f"wisiała {s['dni_na_olx']:.0f} dni" if s.get("dni_na_olx") else ""]
         return " · ".join(c for c in czesci if c)
 
-    l2.html(f'<div class="pg-li"><div class="h">Ostatnie sprzedaże <span>({(s60 or len(sprz)):.0f} w 60 dni)</span></div>'
+    l2.html(f'<div class="pg-li"><div class="h">Ostatnie sprzedaże <span>({(s60 or len(sprz)):.0f} {okres})</span></div>'
             + ("".join(f'<div class="r"><span class="m" style="color:var(--ink)">{e(_sprz_opis(s))}</span>'
                        f'<span class="c">{W.zl(s["cena"])}</span></div>' for s in sprz[:6])
                or '<div class="r"><span class="m">Brak sprzedaży w naszej bazie.</span><span></span></div>')
             + "</div>")
-    with st.expander("Wykresy: ceny na rynku i cena w czasie", icon=":material/show_chart:"):
-        W.wykres_rynku(m, cena)
-        W.wykres_trendu(m)
-        t1, t2 = st.tabs([f"Wszystkie sprzedaże ({len(sprz)})", f"Wszystkie inne oferty ({len(m['konkurencja'])})"])
-        with t1:
-            W.tabela_sprzedazy(m)
-        with t2:
-            W.tabela_ofert(m["konkurencja"])
+    # Z-5.3 (GL-10): wykresy i tabele liczone dopiero po otwarciu (on_change="rerun" -> `.open`), jak serie w Ofertach;
+    # zwinięty expander nic nie wysyła do przeglądarki („rozwiń wszystko” = wykresy tylko tu, nie przy każdym wejściu)
+    ex_w = st.expander("Wykresy: ceny na rynku i cena w czasie", icon=":material/show_chart:", key=f"pg_wyk_{oid}",
+                       on_change="rerun")
+    with ex_w:
+        if ex_w.open is not False:                # None = bez śledzenia stanu: liczymy jak dawniej
+            W.wykres_rynku(m, cena)
+            W.wykres_trendu(m)
+            n_spr = round(s60) if s60 else len(sprz)
+            n_inne = len(m.get("ceny_ofert") or [])
+            t1, t2 = st.tabs([f"Ostatnie {len(sprz)} z {n_spr} sprzedaży" if n_spr > len(sprz) else f"Sprzedaże ({len(sprz)})",
+                              f"Inne oferty ({n_inne}) – pierwsze {len(m['konkurencja'])}" if n_inne > len(m["konkurencja"])
+                              else f"Inne oferty ({n_inne})"])
+            with t1:
+                W.tabela_sprzedazy(m)
+            with t2:
+                W.tabela_ofert(m["konkurencja"], z=Z_[0], zk=Z_[1])
 else:
     st.info("Bot nie rozpoznał modelu tej oferty, więc nie ma z czym porównać (sprawdź tytuł i opis).")
 

@@ -43,7 +43,7 @@ Zasady pracy:
    haczyków: uszkodzenie, brak części, „kupię”, zamiana, sam box/chłodzenie, inny model niż w tytule, handlarz,
    cena podejrzanie niska. Oferta z haczykiem idzie do „Uważaj” albo wypada.
 4. Liczy się zysk_ostrozny (po rabacie przy sprzedaży i prowizji – z transakcji firmy) oraz to, jak szybko model
-   schodzi (sprzedanych_30d_modelu, dni_do_sprzedazy_modelu). Pewność wyceny „niska” = mało danych. Komputery mają
+   schodzi (sprzedanych_modelu w okno_dni dni, dni_do_sprzedazy_modelu). Pewność wyceny „niska” = mało danych. Komputery mają
    zysk z wyceny części – często zawyżony, chyba że agent AI dał KUPUJ. Pole uwagi czytaj zawsze.
 5. Gdy użytkownik poda budżet – przekaż go w argumencie budzet.
 
@@ -209,7 +209,7 @@ class Tools:
         wiek = {DZIALY.get(p, p): round((now - pd.Timestamp(t)).total_seconds() / 3600, 1)
                 for p, t in r["dane_z"].items() if p in DZIALY and (not dzial or p == dzial)}
         keep = ("id", "dzial", "poziom", "tytul", "link", "cena", "cena_docelowa", "wartosc", "zysk_ostrozny", "zysk",
-                "roi_proc", "pewnosc_wyceny", "sprzedanych_30d_modelu", "dni_do_sprzedazy_modelu", "dostawa", "miasto",
+                "roi_proc", "pewnosc_wyceny", "sprzedanych_modelu", "okno_dni", "dni_do_sprzedazy_modelu", "dostawa", "miasto",
                 "dni_na_olx", "widziana_aktywna_min_temu", "potwierdzona", "werdykt_ai", "uwagi")
         show = [{k: _v(o[k]) for k in keep if o.get(k) not in (None, [], "")} for o in oo[:min(int(limit), 30)]]
         res = {"dane_dzialow_sprzed_godzin": wiek,

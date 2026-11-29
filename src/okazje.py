@@ -32,6 +32,23 @@ NEGOCJUJ_OK = {"ai_negocjuj"}    # jedyna flaga HOT_BAD, która przy poziomie �
 CONF_W = {"wysoka": 1.0, "srednia": 0.8, "niska": 0.5}
 
 
+def zarobek(wartosc, koszt, profil=None, zysk_pc=None):
+    """Jeden „Zarobek” całego panelu (D-1 = A, 29.11): ostrożny – wartość × (1 − RABAT) × (1 − PROWIZJA) − koszt
+    z dostawą, zaokrąglony do złotówki; komputery – zysk z części (`extra.zysk_zl`, już po kosztach sprzedaży).
+    Działa na liczbach (brak wartości -> None) i na kolumnach pandas (profil, zysk_pc też kolumny; brak -> NaN)."""
+    k = (1 - RABAT_SPRZEDAZY) * (1 - PROWIZJA)
+    if hasattr(wartosc, "where"):                              # pandas.Series
+        z = (wartosc * k - koszt).round()
+        if profil is not None:
+            z = z.where(profil != "komputery", zysk_pc.round() if hasattr(zysk_pc, "round") else zysk_pc)
+        return z
+    if profil == "komputery":
+        return None if zysk_pc is None or zysk_pc != zysk_pc else round(zysk_pc)
+    if wartosc is None or koszt is None or wartosc != wartosc or koszt != koszt:
+        return None
+    return round(wartosc * k - koszt)
+
+
 def _ts(s: str | None) -> datetime | None:
     if not s:
         return None
@@ -99,7 +116,7 @@ def lista(conn, profile: str | None = None, budzet: float | None = None, max_neg
         szer_ok = False
         if szeroko and not (fl & twarde) and val:
             k0 = (cost or price)
-            o0 = (gain if prof == "komputery" else (val or 0) * (1 - RABAT_SPRZEDAZY) * (1 - PROWIZJA) - k0)
+            o0 = zarobek(val, k0, prof, gain)
             szer_ok = o0 >= min_zysk
         if szer_ok if szeroko else (score in ("swietna", "dobra") and not (fl & twarde)):
             poziom, cel = "kupuj", None
@@ -127,12 +144,8 @@ def lista(conn, profile: str | None = None, budzet: float | None = None, max_neg
             continue
         extra_cost = (cost or price) - price                     # dostawa / dojazd
         koszt = pay + extra_cost
-        if prof == "komputery":
-            zysk = gain + (price - pay)                           # zysk z części, już po 10% kosztów sprzedaży
-            ostrozny = zysk
-        else:
-            zysk = gain + (price - pay)
-            ostrozny = round((val or 0) * (1 - RABAT_SPRZEDAZY) * (1 - PROWIZJA) - koszt)
+        zysk = gain + (price - pay)                               # komputery: z części, już po kosztach sprzedaży
+        ostrozny = zarobek(val or 0, koszt, prof, zysk)
         if poziom == "negocjuj" and ostrozny < min_zysk:                # po zbiciu ceny i tak za mało
             continue
         seen_at = _ts(last_seen)
@@ -157,7 +170,8 @@ def lista(conn, profile: str | None = None, budzet: float | None = None, max_neg
              "koszt_z_dostawa": round(koszt), "zysk": round(zysk), "zysk_ostrozny": round(ostrozny),
              "roi_proc": round(100 * ostrozny / koszt, 1) if koszt else None,
              "pewnosc_wyceny": w.get("pewnosc") or ("z części" if prof == "komputery" else None),
-             "sprzedanych_30d_modelu": pl.get("sprzedanych_30d"), "dni_do_sprzedazy_modelu": pl.get("dni_do_sprzedazy"),
+             "sprzedanych_modelu": pl.get("sprzedanych", pl.get("sprzedanych_30d")), "okno_dni": pl.get("okno_dni"),
+             "dni_do_sprzedazy_modelu": pl.get("dni_do_sprzedazy"),
              "dostawa": "Przesyłka OLX" if deliv else "odbiór w moim mieście" if local else "tylko odbiór osobisty",
              "miasto": city,
              "km": round(km) if km is not None else None,

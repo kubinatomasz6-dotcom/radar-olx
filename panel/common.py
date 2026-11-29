@@ -8,6 +8,7 @@ CSS liczonych od koloru tekstu (currentColor), więc same pasują do obu motywó
 """
 import json
 import os
+import re
 import sqlite3
 import threading
 import time
@@ -21,24 +22,26 @@ import streamlit as st
 from src import lokalizacja
 from src import db as dbmod
 from src import llm
-from src.score import load_config
+from src import jakosc, okazje
+from src.score import CONFIG_PATH, load_config
 
 ROOT = Path(__file__).resolve().parent.parent
 DB = Path(os.getenv("OLX_DB") or ROOT / "data" / "olx.db")
 
+# Z-3.5 (GL-09): JEDNA nazwa działu wszędzie (menu, chipy, nagłówki, Ekwipunek, Update, Discord): name == short
 PROFILE_UI = {
     "dyski": {"name": "Dyski", "short": "Dyski", "icon": "💽", "typ": "Typ dysku", "cap": "Pojemność [GB]"},
-    "karty_graficzne": {"name": "Karty graficzne", "short": "Karty", "icon": "🎮", "typ": "Producent układu",
+    "karty_graficzne": {"name": "Karty graficzne", "short": "Karty graficzne", "icon": "🎮", "typ": "Producent układu",
                         "cap": "VRAM [GB]"},
     "procesory": {"name": "Procesory", "short": "Procesory", "icon": "🧠", "typ": "Socket", "cap": None},
-    "ram": {"name": "Pamięci RAM", "short": "RAM", "icon": "🧩", "typ": "Typ pamięci", "cap": "Pojemność [GB]"},
+    "ram": {"name": "RAM", "short": "RAM", "icon": "🧩", "typ": "Typ pamięci", "cap": "Pojemność [GB]"},
     "komputery": {"name": "Komputery", "short": "Komputery", "icon": "🖥️", "typ": "Typ", "cap": "RAM [GB]"},
 }
 TYPE_LABELS = {
-    "nvme_gen5": "NVMe Gen5", "nvme_gen4": "NVMe Gen4", "nvme_gen3": "NVMe Gen3", "nvme": "NVMe (gen. ?)",
+    "nvme_gen5": "NVMe Gen5", "nvme_gen4": "NVMe Gen4", "nvme_gen3": "NVMe Gen3", "nvme": "NVMe – gen. nieznana",
     "m2_sata": "M.2 SATA", "sata_25": "SATA 2,5\"", "zewnetrzny_ssd": "SSD zewnętrzny", "sas_ssd": "SSD SAS",
-    "ssd": "SSD (typ ?)", "hdd_35": "HDD 3,5\"", "hdd_25": "HDD 2,5\"", "zewnetrzny_hdd": "HDD zewnętrzny",
-    "sas_hdd": "HDD SAS", "hdd": "HDD (typ ?)",
+    "ssd": "SSD – typ nieznany", "hdd_35": "HDD 3,5\"", "hdd_25": "HDD 2,5\"", "zewnetrzny_hdd": "HDD zewnętrzny",
+    "sas_hdd": "HDD SAS", "hdd": "HDD – typ nieznany",
 }
 SCORE_LABELS = {"swietna": "🟢 świetna", "dobra": "🟡 dobra", "droga": "⚪ droga"}
 VERDICT_LABELS = {"KUPUJ": "🟢 KUPUJ", "NEGOCJUJ": "🟡 NEGOCJUJ", "ODPUŚĆ": "🔴 ODPUŚĆ"}
@@ -64,8 +67,20 @@ COND_SHORT = {"Nowe": "nowy", "Używane": "używany", "Uszkodzone": "uszkodzony"
 ROW_H = 30                                   # wysokość wiersza w tabelach (gęsto, ale czytelnie)
 
 
+_CFG: dict = {"mt": None, "v": None}
+
+
 def cfg() -> dict:
-    return load_config()
+    """config.yaml – parsowany ponownie tylko po zmianie pliku (Z-5.2: YAML przy każdym `pref_city()` to ~40 ms,
+    kilka razy na przebieg). Kopia, żeby nikt nie zmienił wspólnej wersji."""
+    import copy
+    try:
+        mt = CONFIG_PATH.stat().st_mtime_ns
+    except OSError:
+        return load_config()
+    if _CFG["mt"] != mt:
+        _CFG.update(mt=mt, v=load_config())
+    return copy.deepcopy(_CFG["v"])
 
 
 def pref_city() -> str:
@@ -77,12 +92,23 @@ def dzial(p: str) -> str:
     return f"{u['icon']} {u['name']}" if u else p
 
 
+NBSP = "\u00a0"                                # spacja niełamiąca: „1 799 zł” nie łamie się na „1 799 / zł”
+
+
 def zl(v) -> str:
-    return f"{v:,.0f} zł".replace(",", " ") if v is not None and pd.notna(v) else "—"
+    """1799 -> „1 799 zł” (spacje niełamiące – tysiące i przed „zł”), brak -> „—”."""
+    return f"{v:,.0f} zł".replace(",", NBSP).replace(" ", NBSP) if v is not None and pd.notna(v) else "—"
 
 
 def zl_signed(v) -> str:
-    return "—" if v is None or pd.isna(v) else f"{v:+,.0f} zł".replace(",", " ").replace("-", "−")
+    """Zarobek: „+1 495 zł” / „−24 zł” (prawdziwy minus, spacje niełamiące)."""
+    return "—" if v is None or pd.isna(v) else (f"{v:+,.0f} zł".replace(",", NBSP).replace(" ", NBSP)
+                                                .replace("-", "−"))
+
+
+def liczba(v) -> str:
+    """43908 -> „43 908” (spacja niełamiąca), brak -> „—”."""
+    return "—" if v is None or pd.isna(v) else f"{v:,.0f}".replace(",", NBSP)
 
 
 def pct(v) -> str:
@@ -114,18 +140,24 @@ def dark() -> bool:
 def colors() -> dict:
     """Kolory dla tabel (pandas Styler nie zna zmiennych CSS) – te same co w config.toml."""
     if dark():
-        return {"good": "#34D399", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF", "muted": "#98A2B3"}
-    return {"good": "#047857", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8", "muted": "#5B6472"}
+        return {"good": "#34D399", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF", "muted": "#A9B2C1"}
+    return {"good": "#047857", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8", "muted": "#4B5363"}
 
 
 # ---------------- MOTYW (jeden dla całej strony, projekt Claude Design „Radar OLX – nowe menu”, 28.11) ----------------
 # Czcionki: Inter (tekst), Space Grotesk (nagłówki, duże liczby), JetBrains Mono (ceny, kody) – ładowane przez
 # .streamlit/config.toml. Kolory: tokeny niżej (jasny/ciemny z TOKENY) + semantyczne liczone od currentColor.
 TOKENY = {
-    "light": {"acc": "#3B6BF5", "acc2": "#1D3FAF", "card": "#FFFFFF", "soft": "#F1F3F6", "line": "#E4E7EC",
-              "line2": "#D3D8E0", "ink": "#111827", "muted": "#5B6472", "shadow": "0 1px 2px rgba(16,24,40,.06)"},
+    # acc #2A58D6 (było #3B6BF5): biały na akcencie 6,1:1, akcent na białym/jasnym tle ≥ 5,4:1 (wybrane chipy, zakładki)
+    "light": {"acc": "#2A58D6", "acc2": "#1D3FAF", "card": "#FFFFFF", "soft": "#F1F3F6", "line": "#E4E7EC",
+              # muted: ≥ 6,7:1 na kartach i torach przełączników (Z-3.3, było #5B6472 – stany „niewybrane” 4,3:1)
+              "line2": "#D3D8E0", "ink": "#111827", "muted": "#4B5363", "shadow": "0 1px 2px rgba(16,24,40,.06)",
+              "on-acc": "#FFFFFF", "sel": "#FFFFFF", "tab": "#1D3FAF"},
     "dark": {"acc": "#6E9BFF", "acc2": "#C9D8FF", "card": "#12161D", "soft": "#161B22", "line": "#262C37",
-             "line2": "#343B48", "ink": "#EEF1F5", "muted": "#98A2B3", "shadow": "0 1px 2px rgba(0,0,0,.4)"},
+             "line2": "#343B48", "ink": "#EEF1F5", "muted": "#A9B2C1", "shadow": "0 1px 2px rgba(0,0,0,.4)",
+             # ciemny: tekst na akcencie = tło strony (7,2:1 zamiast białego 2,7:1), wybrane okno wyraźnie jaśniejsze
+             # od toru (#434E64 na #161B22 ≈ 2,1:1; było #2A3140 ≈ 1,35:1), tekst na nim 7,4:1
+             "on-acc": "#0B0E13", "sel": "#434E64", "tab": "#6E9BFF"},
 }
 
 
@@ -182,10 +214,11 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 
 /* zakładki */
 [data-testid="stTabs"] [role="tablist"]{gap:4px;border-bottom:1px solid var(--line)}
-[data-testid="stTabs"] button[role="tab"]{font-weight:600;padding:8px 12px;border-radius:var(--r-s) var(--r-s) 0 0}
-[data-testid="stTabs"] button[role="tab"] p{font-weight:600;font-size:14px}
-[data-testid="stTabs"] button[role="tab"][aria-selected="true"] p{color:var(--acc)}
-[data-testid="stTabs"] button[role="tab"]:hover{background:var(--soft)}
+/* Streamlit 1.66: zakładka to div role=tab data-testid=stTab (react-aria), nie button – poprawka po weryfikacji 4.
+   UWAGA: w CSS dla st.html bez nawiasów kątowych (DOMPurify wycina wtedy cały blok style). */
+[data-testid="stTab"]{font-weight:600;padding:0 12px !important;border-radius:var(--r-s) var(--r-s) 0 0}
+[data-testid="stTab"] p{font-weight:600;font-size:14px}
+[data-testid="stTab"]:hover{background:var(--soft)}
 
 /* rozwijane, ramki, popover */
 [data-testid="stExpander"] details{border-radius:var(--r-l) !important;border-color:var(--line) !important;background:var(--card)}
@@ -209,6 +242,19 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 [data-testid="stMarkdownContainer"] th{font-weight:600;font-size:12px;color:var(--muted);text-align:left;border:0;border-bottom:1px solid var(--line);padding:6px 10px 6px 0;background:none}
 [data-testid="stMarkdownContainer"] td{border:0;border-bottom:1px solid var(--line);padding:6px 10px 6px 0;vertical-align:top}
 
+/* stany „niewybrane” (chipy, przełączniki, zakładki) i komentarze w kodzie: --muted ≥ 4,5:1 (Z-3.3, GL-06, UP-02) */
+[data-testid="stButtonGroup"] button:not([data-selected]) p{color:var(--muted)}
+[data-testid="stTab"]:not([data-selected]) p{color:var(--muted)}
+/* stany „wybrane” w akcencie (weryfikacja etapu 3): tekst wybranego chipu/przełącznika ciemniejszym (jasny) albo
+   jaśniejszym (ciemny) odcieniem akcentu – ≥ 7:1 na jego podświetleniu; wypełnione akcentem mają własne reguły niżej */
+[data-testid="stButtonGroup"] button[data-selected] p{color:var(--acc2)}
+/* wybrana zakładka: --tab (jasny #1D3FAF ≥ 9:1, ciemny #6E9BFF ≈ 7:1 – jak pigułka „Wszystkie”); Streamlit barwi ją
+   primaryColor (ciemny #2F5FE0 = 3,4:1), więc nadpisujemy tekst, hover i podkreślenie */
+[data-testid="stTab"]:is([data-selected],[data-hovered],[data-focus-visible]),[data-testid="stTab"]:is([data-selected],[data-hovered]) p{color:var(--tab) !important}
+[data-testid="stTab"][data-selected] .react-aria-SelectionIndicator{background-color:var(--tab) !important}
+[data-testid="stCode"] :is(.comment,.token.comment,.hljs-comment,.prolog,.doctype,.cdata){color:var(--muted) !important;
+  font-style:italic}
+
 /* własne elementy panelu */
 /* nagłówek-karta (hero) + pasek okna i działów – projekt „Swieze-Naglowek” */
 .hx{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;align-items:center;gap:16px 28px;padding:18px 22px;
@@ -216,7 +262,7 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
   background:linear-gradient(120deg,var(--card) 0%,var(--card) 52%,color-mix(in srgb,var(--acc) 10%,var(--card)) 100%)}
 .hx-t{display:flex;flex-direction:column;gap:5px;min-width:240px;flex:1}
 .hx-e{display:inline-flex;align-items:center;gap:8px;font-size:11.5px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--good)}
-.hx-e.old{color:var(--warn)}
+.hx-e.old{color:var(--warn)}.hx-e.bad{color:var(--bad)}
 .hx-dot{width:8px;height:8px;border-radius:50%;background:currentColor;box-shadow:0 0 0 4px color-mix(in srgb,currentColor 18%,transparent)}
 .hx-h{font-family:var(--head);font-size:29px;font-weight:700;letter-spacing:-.025em;line-height:1.15}
 .hx-s{font-size:13px;color:var(--muted)}.hx-s b{color:var(--ink)}
@@ -227,7 +273,9 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 .hx-k.zy{background:color-mix(in srgb,#1E9E57 12%,var(--card))}.hx-k.zy b{color:var(--good)}
 .hx-k.top{background:color-mix(in srgb,#F59E0B 14%,var(--card))}.hx-k.top b{color:var(--warn)}
 .hx-k.ak{background:var(--acc-soft)}.hx-k.ak b{color:var(--acc)}
-.st-key-hx_bar{gap:10px 14px !important;align-items:center;flex-wrap:wrap}
+a.hx-k{color:inherit !important;text-decoration:none !important;outline:1px solid transparent;transition:outline-color .15s}
+a.hx-k:hover{outline-color:var(--acc)}
+.st-key-hx_bar,.st-key-hx_bar2{gap:10px 14px !important;align-items:center;flex-wrap:wrap}
 .hx-l{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 /* okno czasu: tor jak w iOS */
 :is(.st-key-sw_okno,.st-key-of_okno) [data-testid="stButtonGroup"]>div{background:var(--soft);border:1px solid var(--line);
@@ -235,9 +283,9 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 :is(.st-key-sw_okno,.st-key-of_okno) button{border:0 !important;background:transparent !important;border-radius:9px !important;
   min-height:30px !important;padding:0 14px !important;box-shadow:none !important}
 :is(.st-key-sw_okno,.st-key-of_okno) button p{color:var(--muted) !important;font-weight:600 !important;font-size:12.5px !important}
-:is(.st-key-sw_okno,.st-key-of_okno) button[data-testid="stBaseButton-segmented_controlActive"]{background:var(--card) !important;
+:is(.st-key-sw_okno,.st-key-of_okno) button[data-selected]{background:var(--sel) !important;
   box-shadow:0 1px 3px rgba(16,24,40,.14) !important}
-:is(.st-key-sw_okno,.st-key-of_okno) button[data-testid="stBaseButton-segmented_controlActive"] p{color:var(--ink) !important}
+:is(.st-key-sw_okno,.st-key-of_okno) button[data-selected] p{color:var(--ink) !important}
 /* działy: chipy z licznikiem w plakietce */
 .st-key-profil_bar [data-testid="stButtonGroup"]>div{gap:6px !important}
 .st-key-profil_bar button{border-radius:99px !important;border:1px solid var(--line) !important;background:var(--card) !important;
@@ -246,10 +294,14 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 .st-key-profil_bar button p{font-weight:600 !important;font-size:12.5px !important;color:var(--ink) !important}
 .st-key-profil_bar button code{font:600 11.5px var(--mono) !important;padding:2px 7px !important;margin-left:4px;border-radius:99px !important;
   border:0 !important;background:var(--soft) !important;color:var(--muted) !important}
-.st-key-profil_bar button[data-testid="stBaseButton-segmented_controlActive"]{background:var(--acc) !important;border-color:var(--acc) !important;
+.st-key-profil_bar button[data-selected]{background:var(--acc) !important;border-color:var(--acc) !important;
   box-shadow:0 2px 8px color-mix(in srgb,var(--acc) 35%,transparent) !important}
-.st-key-profil_bar button[data-testid="stBaseButton-segmented_controlActive"] p{color:#fff !important}
-.st-key-profil_bar button[data-testid="stBaseButton-segmented_controlActive"] code{background:rgba(255,255,255,.22) !important;color:#fff !important}
+.st-key-profil_bar button[data-selected] p{color:var(--on-acc) !important}
+.st-key-profil_bar button[data-selected] code{background:color-mix(in srgb,var(--on-acc) 22%,transparent) !important;color:var(--on-acc) !important}
+/* grupy w dziale i widok Grupami/Lista: wybrany = wypełnienie akcentem (Streamlit 1.66: data-selected) */
+:is([class*="st-key-sw_grp_"],[class*="st-key-of_grp_"],.st-key-sw_widok,.st-key-of_widok) button[data-selected]{
+  background:var(--acc) !important;border-color:var(--acc) !important}
+:is([class*="st-key-sw_grp_"],[class*="st-key-of_grp_"],.st-key-sw_widok,.st-key-of_widok) button[data-selected] p{color:var(--on-acc) !important}
 .rh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 14px;margin-bottom:2px}
 .rh .t{font-family:var(--head);font-size:22px;font-weight:700;letter-spacing:-.02em}
 .rh .s{font-size:13px;color:var(--muted)}
@@ -321,28 +373,116 @@ def _sprawdz_szerokosc() -> None:
         st.iframe(kod, height=1)
 
 
-def bez_duplikatow(d: pd.DataFrame) -> pd.DataFrame:
-    """Ta sama oferta wystawiona wiele razy (ten sam tytuł i cena; krótki tytuł – też ten sam sprzedawca) -> jedno:
-    pierwsze w kolejności ramki (sortowanie z priorytetem Warszawa / Przesyłka OLX), w tytule „×N ogłoszeń (duplikaty)”.
-    Kolumna kopii = ile takich ogłoszeń."""
+def _grupy_duplikatow(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """(id grupy, sprzedawca) dla każdego wiersza: ten sam sprzedawca + tytuł z ceną ±2% (229 i 230 zł to jedna oferta)
+    albo długi, szczegółowy tytuł (≥ 30 znaków) + ta sama cena z dowolnego konta (sieci kont z jedną ofertą)."""
+    kto = p["seller_id"].astype("string") if "seller_id" in p else pd.Series(pd.NA, index=p.index, dtype="string")
+    if "seller_name" in p:
+        kto = kto.fillna(p["seller_name"].astype("string"))
+    kto = kto.fillna("#" + p.index.to_series().astype("string"))     # bez sprzedawcy: nie łączymy po sprzedawcy
+    tyt = p.title.fillna("").str.lower().str.replace(r"[^0-9a-ząćęłńóśźż]+", " ", regex=True).str.strip()
+    cena = pd.to_numeric(p.price, errors="coerce").fillna(-1.0)
+    o = pd.DataFrame({"kto": kto, "tyt": tyt, "c": cena}).sort_values(["kto", "tyt", "c"])
+    nowa = (o.kto != o.kto.shift()) | (o.tyt != o.tyt.shift()) | (o.c > o.c.shift() * 1.02 + 0.5)
+    c1 = nowa.cumsum().reindex(p.index)
+    g = c1.copy()
+    # poprawka po weryfikacji 4 (prawie-duplikaty): ten sam sprzedawca, cena ±2%, a tytuł jeden zawiera drugi albo
+    # jest bardzo podobny (≥ 0,9) – np. 849 i 850 zł z dopiskiem w tytule. Porównujemy tylko sąsiadów w kolejności
+    # (sprzedawca, cena), krótkie tytuły (< 20 znaków) nigdy – „Dysk 512GB” i „Dysk 512GB Samsung” to różne rzeczy.
+    o2 = o.sort_values(["kto", "c"])
+    t2, k2_, c2 = o2.tyt.tolist(), o2.kto.tolist(), o2.c.tolist()
+    lacz = [False] + [k2_[i] == k2_[i - 1] and c2[i - 1] > 0 and c2[i] <= c2[i - 1] * 1.02 + 0.5
+                      and t2[i] != t2[i - 1] and _podobne(t2[i], t2[i - 1]) for i in range(1, len(t2))]
+    if any(lacz):
+        c3 = (~pd.Series(lacz, index=o2.index)).cumsum().reindex(p.index)
+        for _ in range(2):
+            g = g.groupby(c3).transform("min")
+            g = g.groupby(c1).transform("min")
+    dlugi = tyt.str.len() >= 30
+    if dlugi.any():                                  # łączenie kont: dwa przejścia wystarczą (grupy są małe)
+        k2 = tyt[dlugi] + "|" + cena[dlugi].round().astype("string")
+        c0 = g.copy()
+        for _ in range(2):
+            g.loc[dlugi] = g[dlugi].groupby(k2).transform("min")
+            g = g.groupby(c0).transform("min")
+    return g, kto
+
+
+_LICZBY = re.compile(r"\d+")
+
+
+_GRUPY: dict = {}
+
+
+def _grupy_pamiec(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
+    """_grupy_duplikatow z pamięcią (Z-5.2): klucz = skrót treści (indeks, sprzedawca, tytuł, cena) – ta sama pula przy
+    kolejnym kliknięciu (np. „Wszystkie”, ~20 tys. ofert) nie jest grupowana od nowa (~0,7 s -> ~0,05 s)."""
+    kol = [c for c in ("seller_id", "seller_name", "title", "price") if c in p]
+    try:
+        klucz = (len(p), int(pd.util.hash_pandas_object(p[kol], index=True).sum()))
+    except TypeError:
+        return _grupy_duplikatow(p)
+    if klucz not in _GRUPY:
+        if len(_GRUPY) >= 16:
+            _GRUPY.pop(next(iter(_GRUPY)))
+        _GRUPY[klucz] = _grupy_duplikatow(p)
+    g, kto = _GRUPY[klucz]                           # skrót nie zależy od kolejności wierszy -> ułożenie jak w `p`
+    return g.reindex(p.index), kto.reindex(p.index)
+
+
+def _podobne(a: str, b: str) -> bool:
+    """Prawie ten sam tytuł (po normalizacji): krótszy ≥ 20 znaków zawarty w dłuższym i te same liczby w obu
+    („sprzedam kartę graficzną” / „witam sprzedam kartę graficzną” – tak; „…hynix” / „…hynix #47”, „GTX750 2GB” /
+    „4GB”, „Samsung” / „Micron” – nie: samo podobieństwo liter łączyło różne sztuki)."""
+    if min(len(a), len(b)) < 20 or not (a in b or b in a):
+        return False
+    return set(_LICZBY.findall(a)) == set(_LICZBY.findall(b))
+
+
+def bez_duplikatow(d: pd.DataFrame, pula: pd.DataFrame | None = None, ukryj: bool = False) -> pd.DataFrame:
+    """Ta sama oferta wystawiona wiele razy -> jeden wiersz: pierwszy w kolejności ramki (sortowanie z priorytetem
+    Warszawa / Przesyłka OLX). Z-4.5 (DA-12): flagi WSZYSTKICH kopii (także ukrytych z `pula`) – najgorsza wygrywa
+    (werdykt AI, ryzyka), etykieta „ta sama oferta z N kont” (różni sprzedawcy) albo „×N u sprzedawcy” w kolumnach
+    `dup` (krótko: „👥N” / „×N”) i `dup_opis` – tytuł bez zmian.
+    ukryj=True: grupa, która po połączeniu flag jest „ukryta” (C.ukryte), znika. Kolumna kopii = ile ogłoszeń."""
     if d is None or d.empty or "title" not in d or "price" not in d:
         return d
-    kto = d["seller_id"].astype("string") if "seller_id" in d else pd.Series(pd.NA, index=d.index, dtype="string")
-    if "seller_name" in d:
-        kto = kto.fillna(d["seller_name"].astype("string"))
-    kto = kto.fillna(d.index.to_series().astype("string"))        # bez sprzedawcy: nie łączymy
-    tyt = d.title.fillna("").str.lower().str.replace(r"[^0-9a-ząćęłńóśźż]+", " ", regex=True).str.strip()
-    # długi, szczegółowy tytuł + ta sama cena = ta sama oferta, nawet z różnych kont (sieci handlarzy wystawiają
-    # identyczne ogłoszenia z wielu kont); krótkie ogólne tytuły („rtx 3060”) łączymy tylko u tego samego sprzedawcy
-    kto = kto.where(tyt.str.len() < 30, "")
-    klucz = kto + "|" + tyt + "|" + d.price.round().astype("string")
-    n = klucz.map(klucz.value_counts())
-    out = d.assign(_k=klucz, kopii=n.values).drop_duplicates("_k", keep="first").drop(columns="_k")
+    pula = d if pula is None else pd.concat([d, pula[~pula.index.isin(d.index)]])
+    g, kto = _grupy_pamiec(pula)
+    rozm = g.map(g.value_counts())
+    out = d.assign(_g=g.reindex(d.index).values).drop_duplicates("_g", keep="first")
+    out = out.assign(kopii=rozm.reindex(out.index).values, dup="", dup_opis="")
     wiele = out.kopii > 1
     if wiele.any():
         out = out.copy()
-        out.loc[wiele, "title"] = out.loc[wiele, "title"] + " · ×" + out.loc[wiele, "kopii"].astype(str) + " ogłoszeń (duplikaty)"
+        gw = out.loc[wiele, "_g"]
+        w_puli = pula[g.isin(set(gw))]
+        gp = g[w_puli.index]
+        kont = kto[w_puli.index].groupby(gp).nunique()
+        if "fl" in out:
+            fl = w_puli.fl.groupby(gp).agg(lambda xs: sorted(set().union(*map(set, xs))))
+            out.loc[wiele, "fl"] = gw.map(fl).values
+            try:                                     # werdykt od nowa z połączonymi flagami
+                out.loc[wiele, "werdykt_ui"] = werdykt_ui(out.loc[wiele]).values
+            except (AttributeError, KeyError):
+                pass
+        n_k = gw.map(kont)
+        # poprawka po weryfikacji 4: dopisek osobno (nie na końcu tytułu, który tabela ucina) – „dup” = krótka ikona
+        # w kolumnie „Kopie” (komputer), „dup_opis” = linia meta karty na telefonie i dymek
+        kk_, nn_ = n_k.astype(int).tolist(), out.loc[wiele, "kopii"].astype(int).tolist()
+        out.loc[wiele, "dup"] = [f"👥{k}" if k > 1 else f"×{n}" for k, n in zip(kk_, nn_)]
+        out.loc[wiele, "dup_opis"] = [f"ta sama oferta z {k} kont" if k > 1 else f"×{n} u sprzedawcy"
+                                      for k, n in zip(kk_, nn_)]
+    out = out.drop(columns="_g")
+    if ukryj and "fl" in out:
+        out = out[~ukryte(out)]
     return out
+
+
+def dost_ikona(d: pd.DataFrame) -> pd.Series:
+    """Dostawa w tabelach samą ikoną (Z-3.7, SZ-05): 📦 Przesyłka OLX · 📍 moje miasto · odbiór (miasto obok).
+    Liczone przy rysowaniu – wspólna ramka ofert w pamięci serwera zostaje bez zmian."""
+    return pd.Series(np.where(d.przesylka, "📦", np.where(d.lokalnie, "📍", "odbiór")), index=d.index)
 
 
 def kolumny(pelne: list, telefon_: list) -> list:
@@ -377,6 +517,7 @@ def _nakladka_tabel() -> None:
     org = DeltaGenerator.dataframe
 
     def dataframe(self, data=None, *a, **k):
+        k.setdefault("placeholder", "—")            # puste komórki liczbowe: „—” zamiast „None” (GL-01, Z-3.1)
         return org(self, _bez_none(data), *a, **k)
     dataframe._radar = True
     DeltaGenerator.dataframe = dataframe
@@ -403,12 +544,43 @@ MOBILE_CSS = """<style>
   [data-testid="stButtonGroup"]>div{flex-wrap:nowrap !important;overflow-x:auto;scrollbar-width:none;
     -webkit-overflow-scrolling:touch;padding-bottom:2px}
   [data-testid="stButtonGroup"]>div::-webkit-scrollbar{display:none}
-  [data-testid="stButtonGroup"] button{flex:0 0 auto !important;min-height:34px !important;padding:0 11px !important;
+  /* pasek działów przewijany w bok: wygaszony prawy koniec = „jest więcej” (SW-16) */
+  .st-key-profil_bar [data-testid="stButtonGroup"]>div{-webkit-mask-image:linear-gradient(to right,#000 82%,transparent);
+    mask-image:linear-gradient(to right,#000 82%,transparent);padding-right:40px}
+  /* nagłówek-karta: kafle jako jedna linia tekstu (Z-3.6, SW-15) */
+  .hx-kl{font-size:13px;color:var(--muted);line-height:1.5;width:100%}
+  .hx-kl b{font-family:var(--mono);font-weight:600;color:var(--ink)}.hx-kl .zy{color:var(--good)}.hx-kl .top{color:var(--warn)}
+  .hx-kl a{color:inherit !important;text-decoration:underline;text-underline-offset:3px}
+  [data-testid="stButtonGroup"] button{flex:0 0 auto !important;min-height:44px !important;padding:0 12px !important;
     white-space:nowrap;max-width:78vw}
   [data-testid="stButtonGroup"] button p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   [data-testid="stButtonGroup"] button p{font-size:13px !important}
-  /* pola: niższe, bez −/+ przy liczbach */
-  [data-baseweb="select"]>div,[data-baseweb="input"],[data-testid="stNumberInputContainer"]{min-height:40px !important}
+  /* pola: cel dotykowy ≥ 44 px (Z-3.4, GL-07), bez −/+ przy liczbach */
+  [data-baseweb="select"]>div,[data-baseweb="input"],[data-testid="stNumberInputContainer"]{min-height:44px !important}
+  [data-baseweb="select"]>div{align-items:center}
+  /* poprawka po weryfikacji etapu 3: wysokość mają same elementy (input, przycisk, summary, zakładka), nie tylko ramki */
+  [data-baseweb="input"] input,[data-baseweb="base-input"] input,[data-testid="stNumberInputContainer"] input,
+    [data-baseweb="select"] input{min-height:44px !important;box-sizing:border-box}
+  [data-baseweb="input"] input,[data-baseweb="base-input"] input{height:44px !important}
+  [data-baseweb="select"]>div{height:auto !important}
+  :is(.stButton,[data-testid="stPopover"],[data-testid="stFormSubmitButton"],[data-testid="stDownloadButton"]) button,
+    [data-testid="stLinkButton"] a{min-height:44px !important}
+  [data-testid="stExpander"] summary{min-height:44px !important;box-sizing:border-box;display:flex;align-items:center}
+  [data-testid="stTab"]{height:auto !important;min-height:44px !important}
+  /* poprawka po weryfikacji 4: w 1.66 pole tekstowe i select mają stałe `height` na ramce (overflow:hidden),
+     więc min-height na samym polu input nic nie daje – podnosimy samą ramkę */
+  [data-testid="stTextInputRootElement"],[data-testid="stSelectbox"] [role="group"],
+    [data-testid="stMultiSelect"] [role="group"]{height:auto !important;min-height:44px !important}
+  [data-baseweb="select"] svg{min-width:24px}
+  /* przełączniki i pola wyboru: cała linia z etykietą klikalna, ≥ 44 px */
+  [data-testid="stCheckbox"] label,[data-testid="stToggle"] label{min-height:44px;align-items:center}
+  /* okno czasu i działy: wyższe przyciski (tor okna ma 3 px marginesu -> 50 px) */
+  :is(.st-key-sw_okno,.st-key-of_okno) button{min-height:44px !important}
+  .st-key-profil_bar button{min-height:44px !important}
+  /* menu „>>”, „<<” i „⋮” 44×44 */
+  :is([data-testid="stExpandSidebarButton"],[data-testid="stSidebarCollapsedControl"] button,
+    [data-testid="stSidebarCollapseButton"] button,[data-testid="stMainMenu"] button){min-width:44px !important;
+    min-height:44px !important;display:inline-flex;align-items:center;justify-content:center}
   [data-baseweb="select"] div,[data-baseweb="input"] input{font-size:14px !important}
   [data-testid="stNumberInputStepDown"],[data-testid="stNumberInputStepUp"]{display:none !important}
   [data-testid="stWidgetLabel"] p{font-size:12.5px}
@@ -417,13 +589,19 @@ MOBILE_CSS = """<style>
   [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"]){flex-wrap:wrap !important}
   [data-testid="stHorizontalBlock"]:has([data-testid="stMetric"])>[data-testid="stColumn"]{flex:1 1 calc(50% - .5rem) !important;
     min-width:calc(50% - .5rem) !important;width:calc(50% - .5rem) !important}
+  /* Statystyki: kafle 3×2 (Z-3.6) */
+  .st-key-st_kafle [data-testid="stHorizontalBlock"]>[data-testid="stColumn"]{flex:1 1 calc(33.3% - .5rem) !important;
+    min-width:calc(33.3% - .5rem) !important;width:calc(33.3% - .5rem) !important}
+  .st-key-st_kafle [data-testid="stMetric"]{padding:7px 8px}
+  .st-key-st_kafle [data-testid="stMetricValue"]{font-size:1rem}
+  .st-key-st_kafle [data-testid="stMetricLabel"] p{font-size:11px}
   [data-testid="stMetric"]{padding:8px 10px}
   [data-testid="stMetricLabel"] p{font-size:11.5px}
   [data-testid="stMetricValue"]{font-size:1.1rem}
   /* zakładki, rozwijane, tabele, przyciski */
   [data-testid="stTabs"] [role="tablist"]{overflow-x:auto;flex-wrap:nowrap;scrollbar-width:none}
-  [data-testid="stTabs"] button[role="tab"]{padding:6px 9px;white-space:nowrap}
-  [data-testid="stTabs"] button[role="tab"] p{font-size:13px}
+  [data-testid="stTab"]{padding:0 9px !important;white-space:nowrap}
+  [data-testid="stTab"] p{font-size:13px}
   [data-testid="stExpander"] summary{padding:9px 10px;gap:6px}
   [data-testid="stExpander"] summary p{font-size:13.5px;line-height:1.35}
   [data-testid="stExpanderDetails"]{padding:.4rem .4rem .6rem !important}
@@ -442,7 +620,7 @@ MOBILE_CSS = """<style>
   .pg-wh{flex-wrap:wrap;padding:12px 14px}.pg-r .a{font-size:11px}.pg-r .b{font-size:10.5px}
   .pg-sec{padding:14px}.pg-leg{gap:4px 12px;font-size:12px}
   [data-testid="stDataFrame"],[data-testid="stDataFrameResizable"]{border-radius:10px}
-  [data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-tertiary"]){min-height:40px}
+  [data-testid^="stBaseButton-"]:not([data-testid="stBaseButton-tertiary"]){min-height:44px}
   [data-testid="stPopoverBody"]{max-width:calc(100vw - 24px)}
   .ek-strip{gap:4px 12px;padding:9px 11px}.ek-strip span{font-size:11.5px}.ek-strip b{font-size:14px}
   .sz-prod{grid-template-columns:1fr}
@@ -531,24 +709,18 @@ a.sb-card:hover{border-color:color-mix(in srgb,currentColor 28%,transparent)}
 
 
 @st.cache_data(ttl=60, show_spinner=False)
-def _swiezosc() -> dict | None:
-    """Do kafelka w menu: wiek najnowszych danych i działy z danymi starszymi niż doba."""
+def stan_danych() -> dict | None:
+    """Świeżość danych z jednego źródła (src/admin.stan_danych) – menu, nagłówki stron, pusty stan list."""
     from src import admin
     try:
         with connect() as c:
-            dz = admin.dzialy(c)
+            s = admin.stan_danych(c)
     except sqlite3.Error:
         return None
-    hs = [d["h"] for d in dz if d["h"] is not None]
-    if not hs:
-        return None
-    nazwa = lambda d: d["dzial"].split(" ", 1)[-1] if not d["dzial"][:1].isalnum() else d["dzial"]  # noqa: E731
-    stare = [(nazwa(d), d["h"]) for d in dz if d["h"] is not None and d["h"] > 24]
-    return {"h": min(hs), "stare": stare}
+    return s if s["wiek_h"] is not None else None
 
 
-def _wiek(h: float) -> str:
-    return f"{h * 60:.0f} min" if h < 1 else f"{h:.0f} h" if h < 48 else f"{h / 24:.0f} dni"
+KOLOR_STANU = {"🟢": "#10B981", "🟡": "#F59E0B", "🔴": "#EF4444"}
 
 
 def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
@@ -563,14 +735,14 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
     sb.html(f'<div class="sb-brand"><div class="lg" role="img" aria-label="Logo"></div><div><div class="nm">Radar OLX</div>'
             '<div class="sub">panel zespołu</div></div></div>')
 
-    sw = _swiezosc()
+    sw = stan_danych()                               # to samo źródło co nagłówek, Update i Zdrowie (Z-2.5)
     if sw is not None:
-        kolor = "#10B981" if sw["h"] <= 2 and not sw["stare"] else "#F59E0B" if sw["h"] <= 24 else "#EF4444"
-        t2 = (", ".join(f"{n}: {_wiek(h)}" for n, h in sw["stare"][:2]) + " · zrób update") if sw["stare"]             else "wszystkie działy aktualne"
+        kolor = KOLOR_STANU[sw["kolor"]]
+        t2 = ("nieaktualne → zrób update" if sw["poziom"] == "nieaktualne" else sw["akcja"])
         rk = st.session_state.get("_rk")
         sb.html(f'<a class="sb-card" href="update{"?rk=" + rk if rk else ""}" target="_self"><span class="d" style="background:{kolor};'
-                f'box-shadow:0 0 0 3px {kolor}2e"></span><span style="flex:1;min-width:0"><span class="t1">Dane sprzed '
-                f'{_wiek(sw["h"])}</span><span class="t2">{esc(t2)}</span></span></a>')
+                f'box-shadow:0 0 0 3px {kolor}2e"></span><span style="flex:1;min-width:0"><span class="t1">'
+                f'{esc(sw["tekst"].split(" – ")[0])}</span><span class="t2">{esc(t2)}</span></span></a>')
 
     teraz = getattr(nav, "url_path", None)
     for gname, pages in groups.items():
@@ -627,17 +799,30 @@ def header(title: str, subtitle: str = "") -> None:
     st.html(f'<div class="rh"><span class="t">{esc(title)}</span><span class="s">{esc(subtitle)}</span>{upd}</div>')
 
 
-def hero(title: str, sub: str, kpis: list[tuple[str, str, str]]) -> None:
+def hero(title: str, sub: str, kpis: list[tuple]) -> None:
     """Nagłówek-karta (projekt „Swieze-Naglowek”, 28.11): stan danych, tytuł, opis (HTML) i kafelki (wartość, opis, ton)."""
-    last = last_update()
-    if last is not None:
-        min_ = int((pd.Timestamp.now(tz="Europe/Warsaw") - last).total_seconds() // 60)
-        ile = f"{min_} min temu" if min_ < 120 else f"{min_ // 60} h temu"
-        stan = (f'<span class="hx-e{" old" if min_ > 120 else ""}"><span class="hx-dot"></span>'
-                f'{"Na żywo" if min_ <= 120 else "Dane nieświeże"} · aktualizacja {last:%d.%m %H:%M} · {ile}</span>')
+    sd = stan_danych()                               # jedno źródło świeżości (menu, Update, Zdrowie – Z-2.5)
+    if sd is not None:
+        last = pd.Timestamp(sd["ostatnia"]).tz_convert("Europe/Warsaw")
+        from src import admin
+        co = {"ok": "Na żywo", "stare": "Dane starsze", "nieaktualne": "Dane nieaktualne"}[sd["poziom"]]
+        stan = (f'<span class="hx-e{"" if sd["poziom"] == "ok" else " old" if sd["poziom"] == "stare" else " bad"}">'
+                f'<span class="hx-dot"></span>{co} · aktualizacja {last:%d.%m %H:%M} · '
+                f'{admin.wiek_tekst(sd["wiek_h"])} temu</span>')
     else:
         stan = ""
-    kafle = "".join(f'<div class="hx-k {ton}"><b>{esc(v)}</b><span>{esc(o)}</span></div>' for v, o, ton in kpis)
+    if telefon():                        # Z-3.6 (SW-15): telefon – kafle jako jedna linia tekstu, oferty wyżej
+        linia = " · ".join(
+            (f'<a href="{esc(k[3])}" target="_self"><b class="{k[2]}">{esc(k[0])}</b> {esc(k[1])}</a>'
+             if len(k) > 3 and k[3] else f'<b class="{k[2]}">{esc(k[0])}</b> {esc(k[1])}') for k in kpis)
+        st.html(f'<div class="hx"><div class="hx-t">{stan}<span class="hx-h">{esc(title)}</span>'
+                f'<span class="hx-s">{sub}</span></div><div class="hx-kl">{linia}</div></div>')
+        return
+    cel = 'target="_blank" rel="noopener"'   # PC: oferta z kafla w nowej karcie (telefon – wyżej, ta sama karta, D-8)
+    kafle = "".join(                     # (wartość, opis, ton[, link]) – kafel z linkiem otwiera ofertę (PC: nowa karta)
+        f'<a class="hx-k {k[2]}" href="{esc(k[3])}" {cel}><b>{esc(k[0])}</b>'
+        f'<span>{esc(k[1])} ↗</span></a>' if len(k) > 3 and k[3]
+        else f'<div class="hx-k {k[2]}"><b>{esc(k[0])}</b><span>{esc(k[1])}</span></div>' for k in kpis)
     st.html(f'<div class="hx"><div class="hx-t">{stan}<span class="hx-h">{esc(title)}</span>'
             f'<span class="hx-s">{sub}</span></div><div class="hx-kp">{kafle}</div></div>')
 
@@ -675,7 +860,7 @@ def profile_bar(counts: dict | None = None, key: str = "profil_bar") -> str | No
 
     def fmt(x):
         name = "Wszystkie" if x == "wszystkie" else f"{PROFILE_UI[x]['icon']} {PROFILE_UI[x]['short']}"
-        return f"{name} `{counts.get(x, 0)}`" if counts is not None else name
+        return f"{name} `{liczba(counts.get(x, 0))}`" if counts is not None else name
 
     v = st.segmented_control("Dział", opts, key=key, format_func=fmt, label_visibility="collapsed")
     v = v or st.session_state.get("profil", "wszystkie")
@@ -825,10 +1010,19 @@ def _build_offers(geo: dict) -> pd.DataFrame:
           for x, cost in zip(df.kz, df.total_cost.fillna(df.price))]
     df["ai_wartosc"] = num([k["suma"] if k else None for k in kz])
     df["ai_zysk"] = num([k["zysk"] if k else None for k in kz])
-    df["zysk"] = num([e.get("zysk_zl") if p == "komputery" else w.get("zysk_zl") for e, w, p in zip(ex, wy, df.profile)])
+    brutto = num([e.get("zysk_zl") if p == "komputery" else w.get("zysk_zl") for e, w, p in zip(ex, wy, df.profile)])
     # wartość pokazywana obok zysku: komputery – suma części (z niej jest zysk), reszta – wartość rynkowa
     df["wartosc"] = num([e.get("wartosc_czesci") if p == "komputery" and e.get("wartosc_czesci") is not None else m
                          for e, p, m in zip(ex, df.profile, df.market_median)])
+    # jeden „Zarobek” w całym panelu (D-1 = A): ostrożny, po rabacie i prowizji (src/okazje.zarobek); komputery – zysk
+    # z części. Tylko tam, gdzie bot ma wycenę (brutto) – baza, Discord i ranking bez zmian.
+    df["zysk"] = okazje.zarobek(pd.to_numeric(df.market_median, errors="coerce"),
+                                pd.to_numeric(df.total_cost, errors="coerce").fillna(df.price), df.profile,
+                                brutto).where(brutto.notna())
+    # Z-4.4 (DA-11): wycena < 10 zł to nie „Sprzedamy za” (np. dysk 2 GB za 4 zł) – w widoku bez wartości i zarobku
+    grosze = (df.profile != "komputery") & (pd.to_numeric(df.market_median, errors="coerce") < 10)
+    df.loc[grosze, ["wartosc", "zysk"]] = np.nan
+    df["werdykt_ui"] = werdykt_ui(df)
     df["obnizki"] = num([w.get("obnizki") for w in wy])
     df["schodzi"] = num([(w.get("plynnosc") or {}).get("dni_do_sprzedazy") for w in wy])
     df["typ"] = df.disk_type.map(TYPE_LABELS).fillna(df.disk_type)
@@ -937,18 +1131,26 @@ COLS = {
     "pref": st.column_config.TextColumn("", help="📦 Przesyłka OLX · 📍 moje miasto", width=36),
     "status_ai": st.column_config.TextColumn("Agent AI", width=124,
                                              help="Status u agenta AI: ⏳ czeka → ✅ wstępnie OK → 🟢 potwierdzona"),
-    "dzial": "Dział", "dzial_short": st.column_config.TextColumn("Dział", width=84),
-    "title": st.column_config.TextColumn("Oferta", width=330),
+    "dzial": "Dział", "dzial_short": st.column_config.TextColumn("Dział", width=120),
+    "title": st.column_config.TextColumn("Oferta", width=260),          # Z-3.7: 1440 px bez ucinania Miasta
+    "dup": st.column_config.TextColumn("Kopie", width=52, help="👥N = ta sama oferta wystawiona z N kont · "
+                                       "×N = sprzedawca wystawił ją N razy (pokazujemy jedną, flagi wszystkich kopii)"),
     "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40),
-    "model_key": st.column_config.TextColumn("Model", width=170, help="Model, z którym bot porównuje cenę"),
-    "city": st.column_config.TextColumn("Miasto", width=104),
+    # D-4: „Model” zostaje, węższy; Streamlit nie ma dymka z pełną treścią komórki – pełna nazwa w podglądzie 🔍
+    "model_key": st.column_config.TextColumn("Model", width=120, help="Model, z którym bot porównuje cenę – pełna "
+                                                                     "nazwa w podglądzie 🔍 i w karcie po kliknięciu wiersza"),
+    "city": st.column_config.TextColumn("Miasto", width=130),
     "dost": st.column_config.TextColumn("Dostawa", width=92,
                                         help="📦 Przesyłka OLX · 📍 moje miasto · odbiór = tylko odbiór osobisty"),
+    "dost_ik": st.column_config.TextColumn("Dostawa", width=64,
+                                           help="📦 Przesyłka OLX · 📍 moje miasto · odbiór = tylko odbiór osobisty"),
     "stan": st.column_config.TextColumn("Stan", width=74),
     "price": st.column_config.NumberColumn("Cena", format="%.0f zł", width=80),
     "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł", width=84,
-                                          help="Komputery: zysk ze sprzedaży części. Reszta: wartość rynkowa − koszt z dostawą"),
-    "wartosc": st.column_config.NumberColumn("Sprzedamy za", format="%.0f zł", width=100,
+                                          help=f"Ile zostanie po odsprzedaży: wartość po rabacie "
+                                               f"{okazje.RABAT_SPRZEDAZY:.1%} i prowizji {okazje.PROWIZJA:.0%} − koszt z "
+                                               f"dostawą. Komputery: zysk ze sprzedaży części".replace(".", ",")),
+    "wartosc": st.column_config.NumberColumn("Sprzedamy za", format="%.0f zł", width=96,
                                              help="Za ile realnie się to sprzedaje (komputery: suma części)"),
     "ai_wartosc": st.column_config.NumberColumn("Wartość AI", format="%.0f zł", width=88,
                                                 help="Suma części wg kosztorysu AI (na żądanie, z opisu, bez zdjęć)"),
@@ -967,6 +1169,9 @@ COLS = {
                                              help="Ile dni średnio sprzedają się podobne (znikają z OLX)"),
     "pln_per_tb": st.column_config.NumberColumn("Zł za TB", format="%.0f zł", width=84),
     "ocena": st.column_config.TextColumn("Ocena ceny", width=92), "ai": "Werdykt AI", "model": "Model",
+    "werdykt_ui": st.column_config.TextColumn(
+        "Werdykt", width=108, help="🟢 kupuj – TOP bez flag ryzyka i z pewną wyceną · 🟡 negocjuj – zarobek, ale mały, z flagą (np. są "
+                                   "tańsze) albo agent AI radzi negocjować · 🔴 AI odradza · ⚪ pomiń – bez zarobku"),
     "typ": st.column_config.TextColumn("Typ", width=96),
     "capacity_gb": st.column_config.NumberColumn("Pojemność", format="%d GB", width=88),
     "health_pct": st.column_config.NumberColumn("Kondycja", format="%d%%", width=78),
@@ -977,8 +1182,9 @@ COLS = {
     "sprzedawca": "Sprzedawca", "flagi": "Flagi", "na_olx": "Data na OLX",
 }
 _FMT = {"price": zl, "wartosc": zl, "market_median": zl, "total_cost": zl, "target_price": zl, "ai_wartosc": zl,
-        "zysk": zl_signed, "ai_zysk": zl_signed, "zmiana": zl_signed, "vs_market_pct": pct, "dni_olx": days,
-        "schodzi": days,
+        "pln_per_tb": zl, "zysk": zl_signed, "ai_zysk": zl_signed, "zmiana": zl_signed, "vs_market_pct": pct,
+        "dni_olx": lambda v: "—" if pd.isna(v) else f"{v:.0f}", "schodzi": days,
+        "capacity_gb": lambda v: "—" if pd.isna(v) else f"{v:,.0f} GB".replace(",", NBSP).replace(" ", NBSP),
         "obnizki": lambda v: "—" if pd.isna(v) or not v else f"{v:.0f}",
         "health_pct": lambda v: "—" if pd.isna(v) else f"{v:.0f}%",
         "km": lambda v: "—" if pd.isna(v) else f"{v:.0f} km"}
@@ -987,19 +1193,74 @@ _TXT = lambda v: "—" if v is None or (isinstance(v, float) and pd.isna(v)) or 
 
 
 TOP_ZYSK, TOP_ZWROT = 150, 0.25          # wiersz „TOP” (🔥 Świeże): zarobek ≥ 150 zł albo zwrot ≥ 25% (i ≥ 40 zł)
+# jeden werdykt w wierszu (Z-2.2, D-2) zamiast „Ocena ceny” + „Vs rynek” + zarobek; TOP (bursztyn) = tylko 🟢 kupuj
+W_KUPUJ, W_NEG_AI, W_NEG, W_ODPUSC, W_POMIN, W_BRAK = ("🟢 kupuj", "🟡 negocjuj (AI)", "🟡 negocjuj", "🔴 AI odradza",
+                                                       "⚪ pomiń", "⚪ brak wyceny")
 
 
-def styled(frame: pd.DataFrame, wyroznij: bool = False):
+def top_mask(zysk: pd.Series, price: pd.Series, vs: pd.Series | None = None) -> pd.Series:
+    """Próg TOP: zarobek ≥ TOP_ZYSK albo zwrot ≥ TOP_ZWROT (i ≥ 40 zł); ≥ 65% poniżej rynku to nie TOP."""
+    z, p = zysk.astype(float), price.astype(float)
+    top = ((z >= TOP_ZYSK) | ((z >= 40) & (z / p.where(p > 0) >= TOP_ZWROT))).fillna(False)
+    if vs is not None:
+        top &= ~(vs.astype(float) <= jakosc.PODEJRZANIE_TANIO_PCT).fillna(False)
+    return top
+
+
+def werdykt_ui(df: pd.DataFrame) -> pd.Series:
+    """🟢 kupuj = TOP bez flag ryzyka (jakosc.HOT_BAD) · 🟡 negocjuj (AI) = agent radzi negocjować (bez TOP) ·
+    🟡 negocjuj = zarobek > 0, ale poniżej TOP albo z flagą (np. są tańsze) · 🔴 AI odradza · ⚪ pomiń / brak wyceny.
+    Tylko widok – `score` w bazie (Discord, ranking) bez zmian."""
+    top = top_mask(df.zysk, df.price, df.vs_market_pct)
+    if "fair_conf" in df:                           # Z-4.4: wycena z małej liczby sprzedaży (pewność niska) to nie TOP
+        top &= ~(df.fair_conf.eq("niska") & df.profile.ne("komputery"))
+    ryz = df.fl.map(lambda x: bool(set(x) & jakosc.HOT_BAD))
+    odp = df.fl.map(lambda x: "ai_odpusc" in x)
+    neg = df.fl.map(lambda x: "ai_negocjuj" in x)
+    z = df.zysk
+    return pd.Series(np.select([odp, neg, top & ~ryz, z > 0, z.notna()],
+                               [W_ODPUSC, W_NEG_AI, W_KUPUJ, W_NEG, W_POMIN], W_BRAK), index=df.index)
+
+
+def ukryte(frame: pd.DataFrame) -> pd.Series:
+    """Jeden zbiór ukrytych w panelu (D-3): flagi jakosc.UKRYTE_W_PANELU albo ≥ 65% poniżej rynku."""
+    h = frame.fl.map(lambda x: bool(set(x) & jakosc.UKRYTE_W_PANELU))
+    return h | (frame.vs_market_pct <= jakosc.PODEJRZANIE_TANIO_PCT).fillna(False)
+
+
+def ukryte_opis(hidden: pd.DataFrame, duplikaty: int = 0) -> str:
+    """Podpis „ukryto N: handlarze X · stary tani Y · … · duplikaty D” (każda oferta liczona raz – pierwszy powód)."""
+    ile: dict[str, int] = {}
+    for fl, vs in zip(hidden.fl, hidden.vs_market_pct):
+        fs = set(fl)
+        why = next((n for n, z in jakosc.UKRYTE_POWODY if fs & z), None)
+        if why is None:
+            why = "podejrzanie tanie" if pd.notna(vs) and vs <= jakosc.PODEJRZANIE_TANIO_PCT else "inne"
+        ile[why] = ile.get(why, 0) + 1
+    czesci = [f"{k} {v}" for k, v in sorted(ile.items(), key=lambda kv: -kv[1])]
+    if duplikaty:
+        czesci.append(f"duplikaty {duplikaty}")
+    if not len(hidden):
+        return f"scalono duplikaty: {duplikaty}" if duplikaty else ""
+    return f"ukryto {len(hidden) + duplikaty}: " + " · ".join(czesci)
+
+
+def styled(frame: pd.DataFrame, wyroznij: bool = False, fmt: dict | None = None):
     """Kolory i formaty liczb w tabeli (zysk na zielono, tanio vs wartość, niska pewność). Duże tabele bez stylu
-    (Styler jest wolny) – wtedy formaty z column_config. wyroznij=True: wiersze TOP z delikatnym bursztynowym tłem."""
+    (Styler jest wolny) – wtedy formaty z column_config. wyroznij=True: wiersze TOP z delikatnym bursztynowym tłem.
+    fmt: dodatkowe formaty kolumn (nazwa -> funkcja), np. dla tabeli modeli. Wyświetlaj przez tabela() – zwykłe
+    st.dataframe z column_config(format=…) nadpisuje formaty Stylera."""
+    if "model_key" in frame:                         # komputery bez procesora: klucz „(procesor ?)” tylko w bazie
+        mk = frame.model_key
+        if mk.astype(str).str.contains("(procesor ?)", regex=False).any():
+            frame = frame.assign(model_key=mk.str.replace("(procesor ?)", "(procesor nieznany)", regex=False))
     if frame.size > (90000 if wyroznij else 40000):
         return frame
     top = None
-    if wyroznij and "zysk" in frame and "price" in frame:
-        z, p = frame.zysk.astype(float), frame.price.astype(float)
-        top = ((z >= TOP_ZYSK) | ((z >= 40) & (z / p.where(p > 0) >= TOP_ZWROT))).fillna(False)
-        if "vs_market_pct" in frame:                 # ≥ 65% poniżej rynku = zwykle oszustwo albo część, nie TOP
-            top &= ~(frame.vs_market_pct.astype(float) <= -65).fillna(False)
+    if wyroznij and "werdykt_ui" in frame:           # jeden werdykt (Z-2.2): TOP = 🟢 kupuj (bez AI „negocjuj/odpuść”)
+        top = frame.werdykt_ui.eq(W_KUPUJ)
+    elif wyroznij and "zysk" in frame and "price" in frame:
+        top = top_mask(frame.zysk, frame.price, frame.vs_market_pct if "vs_market_pct" in frame else None)
     c = colors()
     frame = frame.copy()
     for col in frame.columns:                        # puste pola tekstowe: „—” zamiast szarego „None”
@@ -1009,10 +1270,10 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
             frame[col] = frame[col].where(frame[col].notna(), "")
     if "fair_conf" in frame:
         frame["fair_conf"] = frame.fair_conf.replace({"srednia": "średnia"})
-    fmt = {}
+    wlasne, fmt = {**_FMT, **(fmt or {})}, {}
     for col in frame.columns:
-        if col in _FMT:
-            fmt[col] = _FMT[col]
+        if col in wlasne:
+            fmt[col] = wlasne[col]
         elif pd.api.types.is_float_dtype(frame[col]):
             fmt[col] = _NUM                          # bez tego Styler pokazałby 8000.000000
         elif frame[col].dtype == object and col not in ("url", "podglad", "foto"):
@@ -1020,13 +1281,17 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
     s = frame.style.format(fmt)
     if top is not None and top.any():
         tlo = "background-color:rgba(245,158,11,.10)" if dark() else "background-color:rgba(245,158,11,.09)"
-        s = s.apply(lambda row: [tlo if top.get(row.name, False) else "" for _ in row], axis=1)
+        # Z-5.2: style całymi kolumnami (numpy), nie funkcją na każdy wiersz/komórkę – 1 000 wierszy ~0,1 s mniej
+        t_ = top.reindex(frame.index, fill_value=False).to_numpy(bool)
+        s = s.apply(lambda f: pd.DataFrame(np.repeat(np.where(t_, tlo, "")[:, None], f.shape[1], axis=1),
+                                           index=f.index, columns=f.columns), axis=None)
     for col in ("zysk", "ai_zysk"):
         if col in frame:
-            s = s.map(lambda v: (f"color:{c['good']};font-weight:600" if v > 0 else f"color:{c['muted']}")
-                      if pd.notna(v) and v else "", subset=[col])
+            s = s.apply(lambda v: np.where(v.notna() & v.fillna(0).ne(0), np.where(v.fillna(0) > 0,
+                        f"color:{c['good']};font-weight:600", f"color:{c['muted']}"), ""), subset=[col])
     if top is not None and top.any() and "zysk" in frame:
-        s = s.apply(lambda col: ["font-weight:800" if top.get(i, False) else "" for i in col.index], subset=["zysk"])
+        s = s.apply(lambda col: np.where(top.reindex(col.index, fill_value=False).to_numpy(bool), "font-weight:800", ""),
+                    subset=["zysk"])
     if "vs_market_pct" in frame:
         s = s.map(lambda v: f"color:{c['good']}" if pd.notna(v) and v <= -25 else "", subset=["vs_market_pct"])
     if "zmiana" in frame:
@@ -1035,6 +1300,30 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False):
     if "fair_conf" in frame:
         s = s.map(lambda v: f"color:{c['warn']}" if v == "niska" else "", subset=["fair_conf"])
     return s
+
+
+def bez_formatu(cfg: dict, kolumny) -> dict:
+    """column_config bez `format` w kolumnach liczbowych z listy (typ, szerokość, pomoc zostają) – przy Stylerze
+    formaty liczb (spacja tysięcy, „−”, „—”) daje Styler, a format z column_config by je nadpisał (Z-3.1)."""
+    out = dict(cfg)
+    for k in kolumny:
+        c = cfg.get(k)
+        if isinstance(c, dict) and (c.get("type_config") or {}).get("type") == "number" and c["type_config"].get("format"):
+            out[k] = {**c, "type_config": {**c["type_config"], "format": None}}
+    return out
+
+
+def tabela(frame: pd.DataFrame, cfg: dict | None = None, wyroznij: bool = False, fmt: dict | None = None, **kw):
+    """Jedna tabela panelu (Z-3.1): C.styled (kolory, formaty „1 799 zł”, „+106 zł”, „−45%”, „—”) + column_config
+    bez `format` przy Stylerze. Za duża ramka na Styler – zostają formaty z column_config, puste pola „—”
+    (placeholder). kw -> st.dataframe (key, on_select, height…)."""
+    s = styled(frame, wyroznij, fmt)
+    cfg = cfg or {}
+    if not isinstance(s, pd.DataFrame):
+        cfg = bez_formatu(cfg, frame.columns)
+    kw.setdefault("hide_index", True)
+    kw.setdefault("width", "stretch")
+    return st.dataframe(s, column_config=cfg, **kw)
 
 
 def table_height(n: int, max_rows: int = 24, row: int = ROW_H) -> int:
@@ -1111,7 +1400,7 @@ def _wycena_html(r) -> str:
         pairs.append(("Tańsze teraz", f'<span class="{"b" if n >= 3 else "g" if n == 0 else ""}">'
                                       f'{n} ogłosz. tego modelu (📦/📍) taniej</span>'))
     if pl:
-        pairs.append(("Rynek", esc(f"{pl.get('aktywnych', 0)} aktywnych · {pl.get('sprzedanych_30d', 0)} "
+        pairs.append(("Rynek", esc(f"{pl.get('aktywnych', 0)} aktywnych · {pl.get('sprzedanych', pl.get('sprzedanych_30d')) or 0} "
                                    f"sprzedanych w {pl.get('okno_dni', 30)} dni")))
         pairs.append(("Schodzi w", esc(days(pl.get("dni_do_sprzedazy")) + " (średnio)"
                                        if pl.get("dni_do_sprzedazy") is not None else "za mało danych")))
@@ -1186,7 +1475,7 @@ def pos_name(k: str) -> str:
         for typ, label in TYPE_LABELS.items():
             if n.startswith(typ + " "):
                 return label + n[len(typ):]
-    return n
+    return n.replace("(procesor ?)", "(procesor nieznany)")              # klucz bez zmian, tylko nazwa
 
 
 def viz() -> dict:
@@ -1197,10 +1486,10 @@ def viz() -> dict:
     if dark():
         return {"s1": "#3987e5", "s2": "#d95926", "s3": "#199e70", "lo": "#184f95", "hi": "#6da7ec",
                 "cat": ["#3987e5", "#d95926", "#199e70", "#c98500", "#d55181"],
-                "text": "#C9D0DA", "muted": "#98A2B3", "rule": "#262C37", "bg": "#0B0E13"}
+                "text": "#C9D0DA", "muted": "#A9B2C1", "rule": "#262C37", "bg": "#0B0E13"}
     return {"s1": "#2a78d6", "s2": "#eb6834", "s3": "#1baf7a", "lo": "#6da7ec", "hi": "#1c5cab",
             "cat": ["#2a78d6", "#eb6834", "#1baf7a", "#eda100", "#e87ba4"],
-            "text": "#374151", "muted": "#5B6472", "rule": "#E4E7EC", "bg": "#F6F7F9"}
+            "text": "#374151", "muted": "#4B5363", "rule": "#E4E7EC", "bg": "#F6F7F9"}
 
 
 def _bot_part_names(ex: dict) -> dict:
@@ -1332,8 +1621,7 @@ def _similar(r, df: pd.DataFrame) -> None:
         st.caption(f"od {zl(same.price.min())} · mediana {zl(same.price.median())} · "
                    + (f"**{cheaper} tańszych od tej**" if cheaper else "**ta jest najtańsza** 👍"))
         t = same.sort_values("price")[["dost", "title", "url", "price", "vs_market_pct", "city", "dni_olx"]].head(30)
-        st.dataframe(styled(t), hide_index=True, width="stretch", row_height=ROW_H, column_config=COLS,
-                     height=table_height(len(t), 12), key=f"sim_{int(r.id)}")
+        tabela(t, COLS, row_height=ROW_H, height=table_height(len(t), 12), key=f"sim_{int(r.id)}")
 
 
 def offer_detail(r, df: pd.DataFrame, nr: int | None = None) -> None:
@@ -1344,7 +1632,7 @@ def offer_detail(r, df: pd.DataFrame, nr: int | None = None) -> None:
     status = f"<span>{esc(r.status_ai)}</span>" if r.status_ai else '<span class="m">⏳ czeka na agenta</span>'
     where = ("📦 Przesyłka OLX" if r.przesylka else "tylko odbiór") + f" · {r.city or '?'}" + (
         f" · {r.km:.0f} km" if pd.notna(r.km) and not r.lokalnie else "")
-    meta = " · ".join(x for x in [f"#{nr} w rankingu" if nr else None, r.dzial, r.ocena or "bez oceny"] if x)
+    meta = " · ".join(x for x in [f"#{nr} w rankingu" if nr else None, r.dzial, getattr(r, "werdykt_ui", None) or r.ocena or "bez oceny"] if x)
     st.html(f'<div class="meta">{esc(meta)}</div><div class="ttl">{esc(r.title)}</div>'
             f'<div class="pr"><span class="p">{zl(r.price)}</span>{vs}{status}'
             f'<span class="meta">{esc(where)}</span></div>')

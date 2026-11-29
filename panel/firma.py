@@ -28,7 +28,9 @@ CHMURA = GH.wlaczone()
 LOCAL = CHMURA or (os.access(C.DB, os.W_OK) and os.access(C.DB.parent, os.W_OK))
 ZL = lambda v: "—" if v is None or pd.isna(v) else f"{v:,.0f} zł".replace(",", " ")   # noqa: E731
 ZLS = lambda v: "—" if v is None or pd.isna(v) else f"{v:+,.0f} zł".replace(",", " ")  # noqa: E731
-DZ = {k: v.split(" ", 1)[-1] for k, v in M.DZIALY.items()}                             # bez emoji
+# bez emoji; działy rynku – ta sama nazwa co w reszcie panelu (Z-3.5, C.PROFILE_UI), „Zestaw części” / „Inne” – własne.
+# Tylko wyświetlanie: w bazie i w Excelu zostają klucze / nazwy z src/magazyn.DZIALY.
+DZ = {k: C.PROFILE_UI[k]["name"] if k in C.PROFILE_UI else v.split(" ", 1)[-1] for k, v in M.DZIALY.items()}
 ZAKLADKI = {"Na stanie": ["w magazynie", "wystawione", "zarezerwowane"], "Niewystawione": ["w magazynie"],
             "Wystawione": ["wystawione"], "Zarezerwowane": ["zarezerwowane"],
             "Sprzedane": ["sprzedane"], "Zwroty / straty": ["zwrot / strata"], "Wszystko": M.STATUSY}
@@ -40,6 +42,14 @@ st.html("""<style>
   border-radius:14px;background:var(--card);margin-bottom:4px}
 .ek-strip span{font-size:12.5px;color:var(--muted)}
 .ek-strip b{font-family:var(--head);font-size:17px;color:var(--ink);margin-left:6px;letter-spacing:-.01em}
+/* telefon: towar jako karty (Z-2.8) – status i zarobek bez przewijania w bok */
+.ek-l{display:flex;flex-direction:column;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--card)}
+.ek-r{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:10px 12px;border-top:1px solid var(--line)}
+.ek-r:first-child{border-top:0}
+.ek-n{font-size:13.5px;font-weight:600;line-height:1.32;color:var(--ink);overflow-wrap:anywhere}
+.ek-s{font-size:11.5px;font-weight:700;white-space:nowrap;text-align:right}
+.ek-m{font-size:12px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ek-z{font-size:13px;font-weight:700;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 </style>""")
 
 
@@ -99,7 +109,7 @@ def okno_dodaj():
         cena = a[2].number_input("Cena zakupu (za wszystkie) [zł] *", min_value=0.0, value=None, step=10.0)
         b = st.columns(3)
         kupione = b[0].date_input("Kupione", value=date.today(), format="DD.MM.YYYY")
-        koszty = b[1].number_input("Koszty (wysyłka, naprawa) [zł]", min_value=0.0, value=0.0, step=5.0)
+        koszty = b[1].number_input("Koszty (wysyłka, naprawa) [zł]", min_value=0.0, value=0.0, step=1.0, format="%.0f")
         wyst = b[2].number_input("Od razu wystawione za [zł]", min_value=0.0, value=None, step=10.0,
                                  help="Zostaw puste, jeśli jeszcze nie wystawione")
         link = st.text_input("Link do ogłoszenia (skąd kupione)", placeholder="https://www.olx.pl/…")
@@ -276,28 +286,60 @@ sty = (tab.style
        .set_properties(subset=[k for k in ("cena_zakupu", "cena_wystawienia", "cena_sprzedazy", "zysk", "bot", "ilosc",
                                            "dni") if k in tab], **{"text-align": "right"}))
 zl_ = lambda lab, h=None: st.column_config.NumberColumn(lab, format="%.0f zł", help=h)  # noqa: E731
-ev = st.dataframe(sty, hide_index=True, width="stretch", height=C.table_height(len(tab), 18), row_height=C.ROW_H,
-                  on_select="rerun", selection_mode="single-row", key=f"ek_tab_{zak}",
-                  column_config={
-                      "nazwa": st.column_config.TextColumn("Nazwa", width="large"),
-                      "dzial": st.column_config.TextColumn("Dział"),
-                      "ilosc": st.column_config.NumberColumn("Szt.", format="%d", width=50),
-                      "status": st.column_config.TextColumn("Status"),
-                      "cena_zakupu": zl_("Zakup", "Za wszystkie sztuki"),
-                      "cena_wystawienia": zl_("Wystawione za"),
-                      "cena_sprzedazy": zl_("Sprzedane za", "Za wszystkie sztuki"),
-                      "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł",
-                                                            help="Sprzedane: zarobek po kosztach i prowizji. Pozostałe "
-                                                                 "(kursywa): ile zarobimy, jeśli sprzedamy za cenę "
-                                                                 "wystawienia."),
-                      "bot": zl_("Bot: sprzedamy za", "Wycena z cennika bota (orientacyjnie)"),
-                      "data_zakupu": st.column_config.DateColumn("Kupione", format="DD.MM.YYYY"),
-                      "dni": st.column_config.NumberColumn("Dni", format="%d",
-                                                           help="Na stanie (albo do sprzedaży, jeśli sprzedane)"),
-                      "link": st.column_config.LinkColumn("Link", display_text="↗", width=50),
-                      "notatka": st.column_config.TextColumn("Notatka", width="medium"),
-                  })
-rows = ev.selection.rows if ev and ev.selection else []
+
+
+def _karty(v: pd.DataFrame, tab: pd.DataFrame) -> None:
+    """Telefon: każda pozycja jako karta – nazwa · status, zakup → wystawione/sprzedane, zarobek, dni (tylko widok)."""
+    out = []
+    for i in range(len(v)):
+        r, z = v.iloc[i], tab["zysk"].iloc[i]
+        kol = kol_st.get(r["status"], c["muted"])
+        cena = (f"sprzedane {ZL(r['cena_sprzedazy'])}" if r["status"] == "sprzedane" and pd.notna(r["cena_sprzedazy"])
+                else f"wystawione {ZL(r['cena_wystawienia'])}" if pd.notna(r["cena_wystawienia"]) else "niewystawione")
+        # „· N dni” jak na wystawionych; sprzedane bez daty sprzedaży – liczby dni nie da się policzyć (tylko widok)
+        dni = (f" · {r['dni_w_magazynie']:.0f} dni" if pd.notna(r["dni_w_magazynie"])
+               else " · bez daty sprzedaży" if r["status"] == "sprzedane" else "")
+        zk = (c["good"] if z > 0 else c["muted"]) if pd.notna(z) and z else c["muted"]
+        zt = ZLS(z) if pd.notna(z) and z else "—"
+        if r["status"] != "sprzedane" and pd.notna(z):
+            zt = f"<i>{zt}</i>"                              # jak kursywa w tabeli: zarobek przy cenie wystawienia
+        out.append(f'<div class="ek-r"><div class="ek-n">{html.escape(str(r["nazwa"]))}</div>'
+                   f'<div class="ek-s" style="color:{kol}">{html.escape(str(r["status"]))}</div>'
+                   f'<div class="ek-m">zakup {ZL(r["cena_zakupu"])} → {cena}{dni}</div>'
+                   f'<div class="ek-z" style="color:{zk}">{zt}</div></div>')
+    if out:
+        st.html('<div class="ek-l">' + "".join(out) + "</div>")
+
+
+if C.telefon():                                  # Z-2.8: karty zamiast szerokiej tabeli; edycja przez wybór pozycji
+    _karty(v, tab)
+    nazwy = dict(zip(v.id, v.nazwa))
+    wyb = st.selectbox("Pozycja do zmiany", [None, *nazwy], key=f"ek_sel_{zak}", label_visibility="collapsed",
+                       format_func=lambda i: "Wybierz pozycję, żeby ją zmienić…" if i is None else str(nazwy[i]))
+    rows = [list(v.id).index(wyb)] if wyb in nazwy else []
+else:
+    ev = st.dataframe(sty, hide_index=True, width="stretch", height=C.table_height(len(tab), 18), row_height=C.ROW_H,
+                      on_select="rerun", selection_mode="single-row", key=f"ek_tab_{zak}",
+                      column_config=C.bez_formatu({                    # formaty liczb ze Stylera (Z-3.1)
+                          "nazwa": st.column_config.TextColumn("Nazwa", width="large"),
+                          "dzial": st.column_config.TextColumn("Dział"),
+                          "ilosc": st.column_config.NumberColumn("Szt.", format="%d", width=50),
+                          "status": st.column_config.TextColumn("Status"),
+                          "cena_zakupu": zl_("Zakup", "Za wszystkie sztuki"),
+                          "cena_wystawienia": zl_("Wystawione za"),
+                          "cena_sprzedazy": zl_("Sprzedane za", "Za wszystkie sztuki"),
+                          "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł",
+                                                                help="Sprzedane: zarobek po kosztach i prowizji. Pozostałe "
+                                                                     "(kursywa): ile zarobimy, jeśli sprzedamy za cenę "
+                                                                     "wystawienia."),
+                          "bot": zl_("Bot: sprzedamy za", "Wycena z cennika bota (orientacyjnie)"),
+                          "data_zakupu": st.column_config.DateColumn("Kupione", format="DD.MM.YYYY"),
+                          "dni": st.column_config.NumberColumn("Dni", format="%d",
+                                                               help="Na stanie (albo do sprzedaży, jeśli sprzedane)"),
+                          "link": st.column_config.LinkColumn("Link", display_text="↗", width=50),
+                          "notatka": st.column_config.TextColumn("Notatka", width="medium"),
+                      }, tab.columns))
+    rows = ev.selection.rows if ev and ev.selection else []
 if rows:
     r = v.iloc[rows[0]]
     rid = int(r["id"])
@@ -333,7 +375,7 @@ if rows:
             if st.button("Tak, usuń", key="ek_d", type="primary"):
                 _usun(rid, r["nazwa"])
                 st.rerun()
-elif len(v):
+elif len(v) and not C.telefon():
     st.caption("Kliknij wiersz, żeby go wystawić, oznaczyć jako sprzedany, edytować albo usunąć.")
 st.caption(f"{len(v)} z {len(d)} pozycji" + (" · tylko do odczytu" if not LOCAL else ""))
 

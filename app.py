@@ -205,9 +205,9 @@ PAGES = {
         st.Page("panel/firma.py", title="Nasz Ekwipunek", icon=":material/inventory_2:", url_path="ekwipunek"),
         st.Page("panel/statystyki.py", title="Statystyki", icon=":material/bar_chart:", url_path="statystyki"),
         st.Page("panel/cennik.py", title="Wyceny OLX", icon=":material/sell:", url_path="wyceny"),
-        st.Page("panel/administracja.py", title="Strefa dodatkowa (testowa)", icon=":material/science:",
+        st.Page("panel/administracja.py", title="Strefa testowa", icon=":material/science:",
                 url_path="strefa"),
-        # bez pozycji w menu – dostępne z linków (Strefa dodatkowa, kafelek świeżości danych, lupa 🔍)
+        # bez pozycji w menu – dostępne z linków (Strefa testowa, kafelek świeżości danych, lupa 🔍)
         st.Page("panel/agent.py", title="Zapytaj agenta", icon=":material/forum:", url_path="agent", visibility="hidden"),
         st.Page("panel/architektura.py", title="Architektura", icon="🗺️", url_path="architektura",
                 visibility="hidden"),

@@ -16,13 +16,13 @@ SLOWNICZEK = {
     "Zarobek": "Ile zostanie po odsprzedaży: cena sprzedaży minus to, co zapłacimy (z dostawą), minus typowy rabat "
                "przy sprzedaży i prowizja – liczone na naszych prawdziwych transakcjach.",
     "Pewność": "pewna = dużo sprzedaży tego modelu; szacunek = mało danych, sprawdź samemu.",
-    "Schodzi": "Ile takich sprzedało się w 30 dni – im więcej, tym szybciej odzyskamy pieniądze.",
+    "Schodzi": "Ile takich sprzedało się w oknie wyceny (60 dni) – im więcej, tym szybciej odzyskamy pieniądze.",
 }
 PEWNOSC = {"wysoka": "pewna", "srednia": "dość pewna", "niska": "szacunek", "z części": "z wyceny części"}
 
 
 def zl(v) -> str:
-    return "—" if v is None or (isinstance(v, float) and pd.isna(v)) else f"{v:,.0f} zł".replace(",", " ")
+    return C.zl(v)                                  # jeden format kwot (spacje niełamiące) – panel/common.py
 
 
 def karta(o: dict, foto: str | None, key: str, negocjuj: bool = False, opis: str | None = None) -> None:
@@ -48,8 +48,8 @@ def karta(o: dict, foto: str | None, key: str, negocjuj: bool = False, opis: str
             b.metric("Sprzedamy za", zl(o.get("wartosc")), help=SLOWNICZEK["Za ile sprzedamy"])
         c.metric("Zarobek", zl(o.get("zysk_ostrozny")), help=SLOWNICZEK["Zarobek"])
         info = []
-        if o.get("sprzedanych_30d_modelu") is not None:
-            info.append(f"schodzi: {o['sprzedanych_30d_modelu']} szt. / 30 dni")
+        if o.get("sprzedanych_modelu") is not None:
+            info.append(f"schodzi: {o['sprzedanych_modelu']} szt. / {o.get('okno_dni') or 60} dni")
         if o.get("pewnosc_wyceny"):
             info.append(f"wycena: {PEWNOSC.get(o['pewnosc_wyceny'], o['pewnosc_wyceny'])}")
         if o.get("dni_na_olx") is not None:
@@ -105,28 +105,56 @@ LISTA_CSS = """<style>
 </style>"""
 
 
-def lista_telefon(frame: pd.DataFrame, klucz: str, n: int = 40) -> None:
+def _kiedy(r) -> str | None:
+    """Wystawiono na liście telefonu: „5 h temu” w ciągu doby, potem „dd.mm” (bez ISO z datą i strefą)."""
+    ts = getattr(r, "wystawiono_ts", None)
+    if ts is None or (not isinstance(ts, pd.Timestamp) and pd.isna(ts)):
+        ts = getattr(r, "wystawiono", None)
+    if ts is None or (not isinstance(ts, str) and pd.isna(ts)):
+        return None
+    if isinstance(ts, str):
+        return ts
+    ts = pd.Timestamp(ts)
+    ts = ts.tz_localize("UTC") if ts.tzinfo is None else ts
+    h = (pd.Timestamp.now(tz="UTC") - ts).total_seconds() / 3600
+    if h < 1:
+        return "< 1 h temu"
+    if h < 24:
+        return f"{int(h)} h temu"
+    ts = ts.tz_convert("Europe/Warsaw")
+    return f"{ts:%d.%m}" if ts.year == pd.Timestamp.now(tz="Europe/Warsaw").year else f"{ts:%d.%m.%y}"
+
+
+def lista_telefon(frame: pd.DataFrame, klucz: str, n: int = 40, z: str | None = None) -> None:
     """Oferty na telefonie: zwarta lista (miniatura · tytuł w 2 liniach · dostawa, miasto · cena i zarobek),
-    klik = nasz podgląd w nowej karcie. Najlepsze (jak TOP w tabeli) z bursztynowym tłem. Kolumny: id, title, price,
-    zysk|zarobek, dost, city, foto (opcjonalnie wystawiono)."""
+    klik = nasz podgląd w tej samej karcie (D-8), z = skąd (link „wróć”). Najlepsze (jak TOP w tabeli) z bursztynowym
+    tłem. Kolumny: id, title, price, zysk|zarobek, dost, city, foto (opcjonalnie wystawiono)."""
     from panel import common as C
     if frame is None or frame.empty:
         return
+    skad = z                                                        # `z` niżej = zarobek wiersza
     ile = st.session_state.get(klucz, n)
     zyskc = "zysk" if "zysk" in frame else "zarobek"
     rows = []
     for r in frame.head(ile).itertuples():
         z = getattr(r, zyskc, None)
         p = r.price
-        top = pd.notna(z) and (z >= C.TOP_ZYSK or (z >= 40 and p and z / p >= C.TOP_ZWROT)) and not (
-            pd.notna(getattr(r, "vs_market_pct", None)) and r.vs_market_pct <= -65)
+        wd = getattr(r, "werdykt_ui", None)
+        if isinstance(wd, str):                                     # jeden werdykt (Z-2.2): TOP = 🟢 kupuj
+            top = wd == C.W_KUPUJ
+        else:
+            top = pd.notna(z) and (z >= C.TOP_ZYSK or (z >= 40 and p and z / p >= C.TOP_ZWROT)) and not (
+                pd.notna(getattr(r, "vs_market_pct", None)) and r.vs_market_pct <= -65)
         foto = C.photo_url(getattr(r, "foto", None), "200x150")
         img = f'<img src="{html.escape(foto)}" alt="" loading="lazy">' if foto else ""
-        meta = " · ".join(str(x) for x in [getattr(r, "dost", None), getattr(r, "city", None),
-                                            getattr(r, "wystawiono", None)] if x and str(x) != "nan")
+        dost, miasto = getattr(r, "dost", None), getattr(r, "city", None)
+        if miasto and dost and str(miasto) in str(dost):           # „📍 Warszawa” – miasto już jest
+            miasto = None
+        dup = getattr(r, "dup_opis", None)                         # poprawka po weryfikacji 4: kopie w linii meta
+        meta = " · ".join(str(x) for x in [dost, miasto, _kiedy(r), dup] if x and str(x) != "nan")
         zk = ("var(--good)" if z > 0 else "var(--muted)") if pd.notna(z) else "var(--muted)"
-        zt = (f"{z:+,.0f} zł".replace(",", " ") if pd.notna(z) and z else "—")
-        rows.append(f'<a class="mb-r{" top" if top else ""}{" zf" if foto else ""}" href="{link_oferty(r.id)}" target="_blank" rel="noopener">'
+        zt = C.zl_signed(z) if pd.notna(z) and z else "—"
+        rows.append(f'<a class="mb-r{" top" if top else ""}{" zf" if foto else ""}" href="{link_oferty(r.id, skad)}" {cel()}>'
                     f'{img}<div style="min-width:0"><div class="mb-t">{html.escape(str(r.title))}</div>'
                     f'<div class="mb-m">{html.escape(meta)}</div></div>'
                     f'<div class="mb-p"><div class="c">{zl(p)}</div><div class="z" style="color:{zk}">{zt}</div></div></a>')
@@ -137,13 +165,58 @@ def lista_telefon(frame: pd.DataFrame, klucz: str, n: int = 40) -> None:
             st.rerun()
 
 
-def link_oferty(oid) -> str:
-    return f"/oferta?id={int(oid)}{_rk()}"
+def cel() -> str:
+    """Gdzie otwierać nasze linki (D-8): telefon – ta sama karta (bez mnożenia kart, „wstecz” działa), komputer – nowa."""
+    return 'target="_self"' if C.telefon() else 'target="_blank" rel="noopener"'
 
 
-def link_produktu(klucz: str) -> str:
+def _skad(z: str | None, zk: str | None = None, zid=None) -> str:
+    """Parametry powrotu (Z-3.9): ?z=swieze|oferty|szukaj|wyceny|produkt|oferta (+ zk = klucz produktu, zid = id oferty);
+    telefon: &tel=1 – nowa sesja po linku w tej samej karcie od razu wie, że to telefon."""
     from urllib.parse import quote
-    return f"/produkt?klucz={quote(klucz, safe='')}{_rk()}"
+    out = f"&z={z}" if z else ""
+    if zk:
+        out += f"&zk={quote(zk, safe='')}"
+    if zid:
+        out += f"&zid={int(zid)}"
+    return out + ("&tel=1" if C.telefon() else "")
+
+
+def link_oferty(oid, z: str | None = None, zk: str | None = None) -> str:
+    return f"/oferta?id={int(oid)}{_skad(z, zk)}{_rk()}"
+
+
+def linki_ofert(ids: pd.Series, z: str | None = None, zk: str | None = None) -> pd.Series:
+    """link_oferty dla całej kolumny naraz (Z-5.2): sufiks liczony raz – `telefon()` czyta nagłówki przeglądarki, a
+    wołany per wiersz (20 tys. ofert) kosztował ~2,7 s na każdym przebiegu Ofert „Wszystkie”."""
+    sufiks = _skad(z, zk) + _rk()
+    return "/oferta?id=" + ids.astype("int64").astype(str) + sufiks
+
+
+def link_produktu(klucz: str, z: str | None = None, zid=None) -> str:
+    from urllib.parse import quote
+    return f"/produkt?klucz={quote(klucz, safe='')}{_skad(z, zid=zid)}{_rk()}"
+
+
+POWROT = {"swieze": ("panel/swieze.py", "Świeże ogłoszenia"), "oferty": ("panel/oferty.py", "Wszystkie oferty"),
+          "szukaj": ("panel/szukaj.py", "Szukaj"), "wyceny": ("panel/cennik.py", "Wyceny OLX"),
+          "produkt": ("panel/produkt.py", "Profil produktu"), "oferta": ("panel/podglad.py", "Podgląd oferty")}
+
+
+def powrot(domyslnie: str = "swieze", where=None) -> None:
+    """Jeden link „← wróć” (Z-3.9, GL-12, PR-05): do strony z ?z= (skąd przyszedł użytkownik), inaczej `domyslnie`.
+    Powrót do profilu produktu / podglądu oferty – z kluczem (?zk=) / id (?zid=)."""
+    qp = st.query_params
+    z = qp.get("z") or domyslnie
+    q = None
+    if z == "produkt" and qp.get("zk"):
+        q = {"klucz": qp.get("zk")}
+    elif z == "oferta" and qp.get("zid"):
+        q = {"id": qp.get("zid")}
+    elif z in ("produkt", "oferta") or z not in POWROT:
+        z = domyslnie
+    plik, nazwa = POWROT[z]
+    (where or st).page_link(plik, label=f"Wróć: {nazwa}", icon=":material/arrow_back:", query_params=q)
 
 
 def nazwa_produktu(m: dict) -> str:
@@ -156,10 +229,29 @@ def nazwa_produktu(m: dict) -> str:
     return m["nazwa"]
 
 
-def wykres_rynku(m: dict, cena: float | None = None) -> None:
-    """Gdzie wypada cena: kropki sprzedanych (60 dni) i wystawionych teraz + linia realnej ceny i tej oferty."""
+# osie wykresów po polsku (Z-3.2): „1 200 zł” (spacja tysięcy), daty „05.11” – bez „1,000”, „Thu 05”, „03 AM”
+PL_NUM = "replace(format(datum.value, ',.0f'), ',', ' ')"
+
+
+def os_zl(**kw):
+    """Oś kwot: „1 200 zł”."""
     import altair as alt
-    rows = [{"cena": x, "co": "Sprzedane (60 dni)"} for x in m["ceny_sprzedazy"]] + \
+    return alt.Axis(labelExpr=PL_NUM + " + ' zł'", **kw)
+
+
+def os_dni(**kw):
+    """Oś dni: „05.11”, poziomo, bez godzin."""
+    import altair as alt
+    return alt.Axis(**{"format": "%d.%m", "labelAngle": 0, "tickCount": {"interval": "day", "step": 1},
+                       "labelOverlap": True, **kw})
+
+
+def wykres_rynku(m: dict, cena: float | None = None, okres: str | None = None) -> None:
+    """Gdzie wypada cena: kropki sprzedanych i wystawionych teraz + linia realnej ceny i tej oferty.
+    okres: podpis sprzedanych jak w reszcie strony („od 04.11”, „w 60 dni”); brak = „Sprzedane”."""
+    import altair as alt
+    sprz = f"Sprzedane ({okres})" if okres else "Sprzedane"
+    rows = [{"cena": x, "co": sprz} for x in m["ceny_sprzedazy"]] + \
            [{"cena": x, "co": "Wystawione teraz"} for x in m["ceny_ofert"]]
     if not rows:
         st.caption("Za mało danych, żeby pokazać rozkład cen.")
@@ -169,8 +261,8 @@ def wykres_rynku(m: dict, cena: float | None = None) -> None:
     hi = d.cena.quantile(.97) * 1.15
     d = d[d.cena <= hi]
     base = alt.Chart(d).mark_circle(size=70, opacity=.65).encode(
-        x=alt.X("cena:Q", title="cena [zł]"), y=alt.Y("co:N", title=None),
-        color=alt.Color("co:N", scale=alt.Scale(domain=["Sprzedane (60 dni)", "Wystawione teraz"],
+        x=alt.X("cena:Q", title=None, axis=os_zl(tickCount=6)), y=alt.Y("co:N", title=None),
+        color=alt.Color("co:N", scale=alt.Scale(domain=[sprz, "Wystawione teraz"],
                                                range=[SPRZEDANE, OFERTY]), legend=alt.Legend(title=None, orient="top")),
         tooltip=[alt.Tooltip("co:N", title=""), alt.Tooltip("cena:Q", title="cena", format=",.0f")])
     layers = [base]
@@ -201,8 +293,12 @@ def wykres_trendu(m: dict) -> None:
     t["dzien"] = pd.to_datetime(t.dzien)
     long = pd.concat([t[["dzien"]].assign(co="Realna cena sprzedaży", cena=t.cena),
                       t[["dzien"]].assign(co="Mediana ofert", cena=t.med_ofert)]).dropna()
+    if long.dzien.nunique() < 2 or long.cena.nunique() < 2:      # PR-02: 1 dzień / 1 wartość – oś bez sensu
+        st.caption("Za krótka historia, żeby pokazać trend (cennik liczony codziennie).")
+        return
     ch = alt.Chart(long).mark_line(point=True, strokeWidth=2).encode(
-        x=alt.X("dzien:T", title=None), y=alt.Y("cena:Q", title="zł", scale=alt.Scale(zero=False)),
+        x=alt.X("dzien:T", title=None, axis=os_dni()),
+        y=alt.Y("cena:Q", title=None, scale=alt.Scale(zero=False), axis=os_zl(tickCount=5)),
         color=alt.Color("co:N", scale=alt.Scale(domain=["Realna cena sprzedaży", "Mediana ofert"],
                                                range=[SPRZEDANE, OFERTY]), legend=alt.Legend(title=None, orient="top")),
         tooltip=[alt.Tooltip("dzien:T", title="dzień", format="%d.%m"), alt.Tooltip("co:N", title=""),
@@ -237,32 +333,41 @@ def tabela_sprzedazy(m: dict) -> None:
         return
     s["kiedy"] = pd.to_datetime(s.kiedy, utc=True, errors="coerce").dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m")
     s["foto"] = s.link.map(_zdjecia()[1])
-    st.dataframe(s[["foto", "kiedy", "cena", "dni_na_olx", "obnizki", "stan", "do_ceny", "link"]], hide_index=True,
-                 width="stretch", height=C.table_height(len(s), 10, 44), row_height=44,
-                 column_config={"foto": st.column_config.ImageColumn("", width=58), "kiedy": "Sprzedane", "cena": st.column_config.NumberColumn("Cena", format="%.0f zł"),
+    s["do_ceny"] = s.do_ceny.map(lambda v: "✓" if v else "—")       # Z-4.2 (PG-10): czytelnie zamiast pola wyboru
+    C.tabela(s[["foto", "kiedy", "cena", "dni_na_olx", "obnizki", "stan", "do_ceny", "link"]],
+             fmt={"cena": C.zl, "dni_na_olx": lambda v: "—" if pd.isna(v) else f"{v:.0f}",
+                  "obnizki": lambda v: "—" if pd.isna(v) else f"{v:.0f}"},
+             height=C.table_height(len(s), 10, 44), row_height=44,
+             cfg={"foto": st.column_config.ImageColumn("", width=58),
+                  "kiedy": st.column_config.TextColumn("Sprzedane", help="Ostatni dzień, kiedy ogłoszenie było widać "
+                                                                         "na OLX (zniknęło po nim)"), "cena": st.column_config.NumberColumn("Cena", format="%.0f zł"),
                                 "dni_na_olx": st.column_config.NumberColumn("Dni na OLX", format="%.0f"),
                                 "obnizki": st.column_config.NumberColumn("Obniżek", format="%d"), "stan": "Stan",
-                                "do_ceny": st.column_config.CheckboxColumn("Liczone do ceny",
-                                                                           help="Bez uszkodzonych, kompletów itp."),
+                                "do_ceny": st.column_config.TextColumn("Liczone do ceny", width=110,
+                                                                       help="✓ = liczy się do ceny; — = tylko w "
+                                                                            "statystykach (uszkodzone, komplety itp.)"),
                                 "link": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
 
 
-def tabela_ofert(oferty: list, z_zarobkiem: bool = False) -> None:
+def tabela_ofert(oferty: list, z_zarobkiem: bool = False, z: str | None = None, zk: str | None = None) -> None:
     if not oferty:
         st.caption("Brak innych aktywnych ofert tego produktu.")
         return
     d = pd.DataFrame(oferty)
-    d["🔍"] = d.id.map(link_oferty)
+    d["🔍"] = linki_ofert(d.id, z, zk)
     d["foto"] = d.id.map(_zdjecia()[0])
-    d["dost"] = d.przesylka.map(lambda p: "📦 Przesyłka OLX" if p else "odbiór") + " · " + d.miasto.fillna("")
-    cols = ["🔍", "foto", "tytul", "cena"] + (["zarobek"] if z_zarobkiem and "zarobek" in d else []) + ["dost", "link"]
-    st.dataframe(d[cols], hide_index=True, width="stretch", height=C.table_height(len(d), 14, 44), row_height=44,
-                 column_config={"🔍": st.column_config.LinkColumn("🔍", display_text="🔍", width=40),
-                                "foto": st.column_config.ImageColumn("", width=58),
-                                "tytul": st.column_config.TextColumn("Oferta", width="large"),
-                                "cena": st.column_config.NumberColumn("Cena", format="%.0f zł"),
-                                "zarobek": st.column_config.NumberColumn("Zarobek", format="%.0f zł",
-                                                                         help=SLOWNICZEK["Zarobek"]),
-                                "dost": "Dostawa", "link": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
+    d["dost"] = d.przesylka.map(lambda p: "📦" if p else "odbiór")      # PR-04: Dostawa ikoną, miasto osobno
+    d["miasto"] = d.miasto.fillna("—") if "miasto" in d else "—"
+    cols = (["🔍", "foto", "tytul", "cena"] + (["zysk"] if z_zarobkiem and "zarobek" in d else [])
+            + ["miasto", "dost", "link"])
+    d = d.rename(columns={"zarobek": "zysk"})       # format i kolor zarobku jak w innych tabelach (C.COLS["zysk"])
+    C.tabela(d[cols], fmt={"cena": C.zl}, height=C.table_height(len(d), 14, 44), row_height=44,
+             # szerokości na lewą kolumnę Profilu (~690 px na 1440): Miasto i Dostawa bez ucinania (weryfikacja etapu 3)
+             cfg={"🔍": st.column_config.LinkColumn("🔍", display_text="🔍", width=40),
+                  "foto": st.column_config.ImageColumn("", width=58),
+                  "tytul": st.column_config.TextColumn("Oferta", width=190),
+                  "cena": st.column_config.NumberColumn("Cena", format="%.0f zł", width=80),
+                  "zysk": C.COLS["zysk"], "miasto": st.column_config.TextColumn("Miasto", width=110),
+                  "dost": C.COLS["dost_ik"], "link": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
 
 

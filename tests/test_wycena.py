@@ -56,7 +56,8 @@ def test_rare_model_pulled_to_family():
     eng = Engine(offers, S, now=wycena._parse(NOW))
     v = eng.value(offers[-1])                            # ocena oferty 101: sprzedaże rodziny + 1 sprzedana i7-4790
     assert 300 < v["value"] < 400 and v["level"] == "model" and v["zrodlo"] == "sprzedaz"
-    assert v["conf"] == "srednia"                         # 1 sprzedaż modelu, ale 10 w rodzinie
+    # Z-4.4 (DA-11): 1 sprzedaż na użytym poziomie (model) < min_sprzedanych -> pewność niska, choć 10 w rodzinie
+    assert v["conf"] == "niska" and v["conf_dane"] == "srednia"
 
 
 def test_offer_does_not_value_itself_and_outliers_ignored():
@@ -291,3 +292,17 @@ def test_cheaper_same_model_drops_out_of_ranking(tmp_path, monkeypatch):
     assert "sa_tansze" in json.loads(fl) and json.loads(info)["tanszych"] == 4 and "sa_tansze" in jakosc.HOT_BAD
     fl1 = conn.execute("SELECT flags FROM features WHERE offer_id = 1").fetchone()[0]
     assert "sa_tansze" not in json.loads(fl1)             # najtańsza zostaje
+
+
+def test_sold_at_is_last_seen_not_detection():
+    """Z-4.2 (DA-04): data sprzedaży = ostatnio widziana aktywna (last_seen), nie przebieg, który zauważył zniknięcie;
+    okno wyceny i „dni do sprzedaży” od tej daty."""
+    o = offer(1, "karty_graficzne", 500, "RTX 2060 6GB", active=0, created_at="2026-08-20T10:00:00Z",
+              last_seen="2026-09-01T10:00:00Z", gone_ts="2026-11-04T10:00:00Z")
+    assert wycena.sold_ts(o) == "2026-09-01T10:00:00Z"
+    now = wycena._parse(NOW)
+    assert not wycena.likely_sold(o, now, S)                              # 65 dni temu – poza oknem 60 dni
+    assert wycena.likely_sold(o, now, {**S, "sold_days": 90})
+    assert wycena.sold_ts({"gone_ts": "2026-11-04T10:00:00Z", "last_seen": None}) == "2026-11-04T10:00:00Z"
+    eng = Engine([o], {**S, "sold_days": 90}, now=now)
+    assert eng.lifetimes[("karty_graficzne", "model", "RTX 2060 6GB")] == [pytest.approx(12.0)]   # do last_seen

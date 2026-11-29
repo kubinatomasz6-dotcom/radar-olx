@@ -185,7 +185,7 @@ def extract(title: str, description: str, kind: str, flags: list[str]) -> dict:
         "capacity_gb": int(round(cap)) if cap else None,
         "disk_type": dt,
         "brand": brand,
-        "model": model,
+        "model": bez_marki(brand, model),
         "health_pct": hp,
         "hours": hours(title, desc),
         "tbw": None, "temperature_c": None, "part_number": None, "photos_own": None,   # tylko ze zdjęć (AI)
@@ -208,10 +208,18 @@ def cap_label(gb: int | float | None) -> str | None:
     return f"{int(gb)}GB"
 
 
+def bez_marki(brand: str | None, model: str | None) -> str | None:
+    """Model bez powtórzonej marki (Z-4.7, DA-13): „WD BLUE” przy marce WD -> „BLUE” (było „WD WD BLUE 2TB”)."""
+    if not brand or not model:
+        return model
+    rest = re.sub(rf"^{re.escape(brand)}\s*", "", model, flags=re.I).strip()
+    return rest or model
+
+
 def model_key(f: dict) -> str | None:
     """Same product for the market price: brand + model + capacity, e.g. "Samsung 990 Pro 1TB"."""
     if f.get("brand") and f.get("model") and f.get("capacity_gb"):
-        return f"{f['brand']} {f['model']} {cap_label(f['capacity_gb'])}"
+        return f"{f['brand']} {bez_marki(f['brand'], f['model'])} {cap_label(f['capacity_gb'])}"
     return None
 
 

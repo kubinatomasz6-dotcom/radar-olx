@@ -56,7 +56,7 @@ h1{margin:14px 0 4px;font:700 26px 'Space Grotesk',Inter,sans-serif;letter-spaci
 .pad button:active,.pad button.hit{transform:scale(.92);background:rgba(110,155,255,.26)}
 .pad button.ghost{background:transparent;border-color:transparent;color:#98A2B3;font-size:22px}
 .pad button:disabled{opacity:.35;cursor:not-allowed}
-.foot{font-size:12.5px;color:#6B7485;text-align:center}
+.foot{font-size:12.5px;color:#98A2B3;text-align:center}   /* PIN-01: 7,6:1 (było #6B7485 – 4,2:1) */
 @media (max-height:640px){main{gap:16px}.pad{gap:10px 18px}.pad button{width:64px;height:64px;font-size:24px}}
 </style></head><body>
 <div class="bg"></div><div class="sweep"></div>

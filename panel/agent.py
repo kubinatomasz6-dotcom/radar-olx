@@ -1,4 +1,4 @@
-"""🤖 Filtracja Agenta – czat z agentem AI nastawionym na ZYSK TERAZ (src/agent_czat.py, lista okazji: src/okazje.py).
+"""🤖 Zapytaj agenta – czat z agentem AI nastawionym na ZYSK TERAZ (src/agent_czat.py, lista okazji: src/okazje.py).
 
 Agent zaczyna od okazji (kupuj / do negocjacji, zysk ostrożny po rabacie i prowizji z transakcji firmy, kiedy oferta była
 ostatnio widziana jako aktywna), sprawdza opisy czołówki i odpowiada: kupuj teraz / negocjuj / uważaj. Płatne zapytania
@@ -14,7 +14,7 @@ from src import agent_czat, llm, okazje, sprawdzanie
 from src import db as dbmod
 
 C.setup()
-C.header("Filtracja Agenta", "Agent szuka zysku teraz: co kupić od razu, co negocjować i na co uważać")
+C.header("Zapytaj agenta", "Agent szuka zysku teraz: co kupić od razu, co negocjować i na co uważać")
 
 PODPOWIEDZI = {
     "🔥 Najlepsze okazje teraz": "Znajdź najlepsze okazje do kupienia TERAZ we wszystkich działach. Sprawdź opisy "
