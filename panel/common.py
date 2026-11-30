@@ -745,13 +745,8 @@ ASYSTENT_CSS = """<style>
   max-height:86vh !important;overflow-y:auto !important;border-radius:18px !important;padding:18px 20px !important}
 .st-key-ai_okno .ai-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.05rem}
 .st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
-.ai-zg{position:fixed;left:18px;bottom:76px;z-index:999991;max-width:270px;background:var(--card,#fff);
-  color:var(--ink);border:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-radius:14px;padding:9px 12px;
-  font-size:.8rem;line-height:1.4;box-shadow:0 8px 22px rgba(15,23,42,.14)}
-.ai-zg::after{content:"";position:absolute;left:26px;bottom:-7px;width:12px;height:12px;background:var(--card,#fff);
-  border-right:1px solid color-mix(in srgb,var(--acc) 35%,transparent);border-bottom:1px solid
-  color-mix(in srgb,var(--acc) 35%,transparent);transform:rotate(45deg)}
-@media (max-width:640px){.ai-zg{max-width:220px;font-size:.74rem;padding:7px 10px}}
+.ai-zg{position:fixed;left:22px;bottom:72px;z-index:999991;max-width:210px;color:var(--muted);
+  font-size:.74rem;line-height:1.35}
 .st-key-ai_okno [data-testid="stChatMessage"]{padding:6px 2px !important;gap:10px !important}
 .st-key-ai_okno [data-testid="stChatMessageContent"] p,.st-key-ai_okno [data-testid="stChatMessageContent"] li{
   font-size:.92rem !important;line-height:1.5 !important}
@@ -771,9 +766,7 @@ def asystent(strona: str = "") -> None:
     Pytania o naszą bazę (oferty, ceny sprzedaży, historia, okazje); tylko narzędzia do odczytu. Fragment – pytanie
     przelicza samo okienko, nie całą stronę."""
     st.html(ASYSTENT_CSS)
-    st.html('<div class="ai-zg">🐞 <b>Coś na stronie jest nie tak?</b> Zła liczba, błąd, brak opcji, dziwny wygląd – '
-            'gdziekolwiek w panelu. Kliknij <b>Asystent AI</b> i napisz, w czym problem: opisze go i zapisze '
-            'do naprawy.</div>')
+    st.html('<div class="ai-zg">Widzisz błąd na stronie? Napisz go asystentowi – zapisze do naprawy.</div>')
     with st.container(key="ai_fab"):
         with st.popover("Asystent AI", icon=":material/smart_toy:", type="primary", key="ai_pop"):
             st.session_state["ai_strona"] = strona or ""
