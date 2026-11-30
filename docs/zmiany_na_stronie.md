@@ -1,7 +1,37 @@
 # Zmiany na stronie Radaru OLX
 
-Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał 🆕-zmiany-na-stronie
+Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
+
+## 30.11 – 📋 Discord: tylko ogólny i changelog
+Serwer jest uproszczony: #💬-ogólny do rozmów i #📋-changelog – tu trafia każda zmiana w Radarze.
+
+## 30.11 – 🔄 Bot v3.2: „Tylko nowe”
+Główny przycisk bota pobiera tylko ogłoszenia dodane od ostatniego skanu działu w całym zespole – szybciej i mniej zapytań do OLX. Nowy skrypt: strona Update danych → skopiuj albo pobierz i podmień w Tampermonkey.
+
+## 30.11 – ⚡ Lżejsza strona online
+Strona zużywa dużo mniej pamięci serwera (koniec z „over its resource limits”).
+
+## 30.11 – 🧩 Pamięć serwerowa wyceniana osobno
+Pamięci ECC / RDIMM (do serwerów) mają teraz własną wycenę – nie udają już okazji wycenianych jak zwykły RAM do PC.
+
+## 30.11 – 🤖 Asystent AI w menu + zgłaszanie błędów
+W menu bocznym jest Asystent AI – pytasz o naszą bazę (ceny sprzedaży, oferty, okazje, historia). Asystent czyta opisy ogłoszeń i odrzuca te z haczykami (uszkodzenia, koparki, samo pudełko, rezerwacje, zdjęcia poglądowe…). Widzisz błąd na stronie? Napisz go asystentowi – opisze problem i zapisze do naprawy.
+
+## 30.11 – 📊 Statystyki i Wyceny bez braków
+Historia sprzedaży w Wycenach i porównanie modeli w Statystykach mają teraz wszystkie modele (wcześniej część działów była nie do wybrania). „Nasze wyniki” w Statystykach biorą dane z Ekwipunku.
+
+## 30.11 – 🖼️ Galeria zdjęć w Podglądzie
+Duże zdjęcie, strzałki, miniatury, przewijanie palcem i pełny ekran z powiększeniem po kliknięciu.
+
+## 30.11 – ⭐ Obserwowane i osobiste PIN-y
+Każdy loguje się swoim PIN-em – na swój profil. Nowa strona Obserwowane: dodajesz ofertę przyciskiem ⭐ Obserwuj w Podglądzie (albo linkiem), widać kto dodał, można dać 👍 albo 👎, a zakładka „Moje” pokazuje tylko Twoje.
+
+## 29.11 – 📱 Telefon i wygląd
+Na telefonie oferty są od razu na pierwszym ekranie, filtry pod „Filtry”, domyślnie lista, przyciski wielkości palca, Ekwipunek i Wyceny jako karty. Na komputerze widać, co jest wybrane, tabele się mieszczą, polskie daty i liczby na wykresach, czytelny ciemny motyw. Strefa testowa i listy ładują się dużo szybciej.
+
+## 29.11 – ✅ Porządki po audycie: jeden zarobek i jasny werdykt
+Panel przeszedł pełny audyt. Najważniejsze: jeden „Zarobek” wszędzie (liczony ostrożnie – po rabacie przy sprzedaży i prowizji), kolumna Werdykt (🟢 kupuj / 🟡 negocjuj / 🔴 AI odradza) zamiast sprzecznych ocen, oferty odradzane przez AI nie wiszą już na górze, Oferty i Szukaj chowają te same wątpliwe ogłoszenia (z dopiskiem „ukryto N…” i przełącznikiem „Pokaż ukryte”). W Podglądzie jedna kwota: „Zaproponuj ok. X · opłaca się do Y”, a oferta zniknięta z OLX jest wyraźnie zablokowana. Daty sprzedaży są teraz prawdziwe, zarobek komputerów liczy dostawę, a wycena z 1–2 sprzedaży nie dostaje 🟢.
 
 ## 16.11 – 🤖 Agent szuka zysku teraz
 Filtracja Agenta zaczyna teraz od okazji: co kupić od razu, co negocjować (z ceną, jaką zaproponować) i na co uważać. Pokazuje „zysk ostrożny” – po rabacie przy sprzedaży i prowizji z naszych prawdziwych transakcji – oraz to, kiedy oferta była ostatnio widziana na OLX. Bot sam sprawdza, czy opłacalne ogłoszenia jeszcze są, gdy karta OLX ze skryptem jest otwarta. Zakładka Obserwowane i pole z imieniem zostały usunięte.

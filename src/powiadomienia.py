@@ -80,7 +80,7 @@ KANALY = {"stan": True, "obserwowane": True, "swietne": False, "komputery": Fals
 
 # Discord = tylko informacje (decyzja użytkownika 07.11, src/discord_info.py): żadnych ofert. Wysyłka WYŁĄCZNIE na te
 # kanały – każdy inny klucz (stare kanały ofert, rankingu, analiz, działów) nic nie wysyła, nawet gdy w .env został adres.
-INFO = {"ogloszenia", "zmiany", "aktualizacje", "tydzien", "status"}
+INFO = {"ogloszenia", "zmiany", "aktualizacje", "tydzien", "status", "changelog"}
 
 
 def webhook_for(kanal: str) -> str:

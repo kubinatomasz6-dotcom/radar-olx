@@ -27,5 +27,3 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.DANE_TOKEN }}
           GITHUB_REPO_DANE: ${{ secrets.REPO_DANE }}
-          DISCORD_WEBHOOK_AKTUALIZACJE: ${{ secrets.DISCORD_WEBHOOK_AKTUALIZACJE }}
-          DISCORD_WEBHOOK_STATUS: ${{ secrets.DISCORD_WEBHOOK_STATUS }}

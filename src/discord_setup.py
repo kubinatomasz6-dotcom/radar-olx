@@ -34,15 +34,12 @@ WEBHOOK_NAME = "Radar OLX"
 ZOSTAW = {"Text Channels", "Voice Channels"}          # domyślne kategorie serwera (#general, głosowy) – nie ruszamy
 
 # (klucz w .env -> DISCORD_WEBHOOK_<KLUCZ>, nazwa kanału, temat)
+# 30.11 (decyzja użytkownika): serwer = tylko #💬-ogólny (dawny #general) i #📋-changelog – każda zmiana Radaru
+# trafia do changelogu (docs/zmiany_na_stronie.md -> python -m src.discord_info --zmiany). Stary układ: git historia.
 KANALY = [
-    ("START", "📌-start", "Co to jest Radar OLX i jak z niego korzystać. Tylko do czytania."),
-    ("OGLOSZENIA", "📢-ogloszenia", "Ogłoszenia zespołu i ważne informacje."),
-    ("ZMIANY", "🆕-zmiany-na-stronie", "Nowe funkcje i zmiany w panelu Radaru OLX."),
-    ("AKTUALIZACJE", "🔄-aktualizacje", "Co godzinę: ile nowych ogłoszeń, ile zniknęło, ile wyłapano opłacalnych. "
-                                        "Same liczby – oferty są w panelu."),
-    ("TYDZIEN", "📊-tydzien-w-liczbach", "Raz w tygodniu na dział: sprzedaże, ceny i podaż na wykresie."),
-    ("STATUS", "🛠-status-systemu", "Tylko awarie: odbiornik, odmowa OLX, nieudany import. Cisza = wszystko działa."),
+    ("CHANGELOG", "📋-changelog", "Każda zmiana w Radarze OLX – nowe funkcje i poprawki. Tylko do czytania."),
 ]
+OGOLNY = "💬-ogólny"                                  # nowa nazwa domyślnego #general
 
 
 class Discord:
@@ -123,16 +120,20 @@ def rebuild(api: Discord, guild: str) -> None:
         except SystemExit as e:                                     # np. liczniki z blokadą dostępu dla bota
             failed.append(c["name"])
             print(f"  NIE usunięto: {c['name']} ({str(e).splitlines()[0][:80]})")
-    cat = api("POST", f"/guilds/{guild}/channels", {"name": KATEGORIA, "type": 4, "position": 0})
+    # changelog obok ogólnego – w domyślnej kategorii tekstowej (bez osobnej kategorii bota)
+    text_cat = next((c["id"] for c in keep if c["type"] == 4 and c["name"] == "Text Channels"), None)
+    for c in keep:                                                  # #general -> #💬-ogólny
+        if c["type"] == 0 and c["name"].lower() == "general":
+            api("PATCH", f"/channels/{c['id']}", {"name": OGOLNY})
+            print(f"  zmieniono nazwę: #{c['name']} -> #{OGOLNY}")
     hooks = {}
     for key, name, topic in KANALY:
-        c = api("POST", f"/guilds/{guild}/channels", {"name": name, "type": 0, "topic": topic, "parent_id": cat["id"]})
+        body = {"name": name, "type": 0, "topic": topic, **({"parent_id": text_cat} if text_cat else {})}
+        c = api("POST", f"/guilds/{guild}/channels", body)
         hooks[key] = api("POST", f"/channels/{c['id']}/webhooks", {"name": WEBHOOK_NAME})["url"]
         print(f"  założono: #{name}")
     set_env({f"DISCORD_WEBHOOK_{k}": v for k, v in hooks.items()},
             drop_prefixes=("DISCORD_WEBHOOK_", "DISCORD_LICZNIK_"))
-    for part in start_sections():
-        webhook_post(hooks["START"], part)
     print(f"Usunięto {len(drop) - len(failed)} kanałów, zostały: {', '.join(c['name'] for c in keep)}. "
           f"Założono {len(KANALY)} kanałów.")
     if failed:
@@ -169,7 +170,7 @@ def main(argv=None) -> None:
     drop, keep = plan(api, guild)
     print(f"Do usunięcia ({len(drop)}): " + ", ".join(c["name"] for c in drop))
     print(f"Zostaje ({len(keep)}): " + ", ".join(c["name"] for c in keep))
-    print("Nowe: " + ", ".join(f"#{n}" for _, n, _ in KANALY) + f" (kategoria {KATEGORIA})")
+    print("Nowe: " + ", ".join(f"#{n}" for _, n, _ in KANALY) + f" + #general -> #{OGOLNY}")
     if a.przebuduj:
         print("Dodaj --tak, żeby wykonać.")
 

@@ -139,15 +139,16 @@ def changelog() -> list[tuple[str, str]]:
 def post_changes() -> int:
     """Wyślij wpisy, których jeszcze nie było na kanale (stan: data/discord_zmiany.json)."""
     from .powiadomienia import send_discord, webhook_for
-    if not webhook_for("zmiany"):
-        print("Brak kanału 🆕-zmiany-na-stronie (DISCORD_WEBHOOK_ZMIANY) – uruchom: python -m src.discord_setup --przebuduj")
+    kanal = "changelog" if webhook_for("changelog") else "zmiany"   # 30.11: każda zmiana -> #📋-changelog
+    if not webhook_for(kanal):
+        print("Brak kanału #📋-changelog (DISCORD_WEBHOOK_CHANGELOG) – uruchom: python -m src.discord_setup --przebuduj --tak")
         return 0
     st = _load(ZMIANY_STATE)
     done, n = set(st.get("wyslane", [])), 0
     for title, body in changelog():
         if title in done:
             continue
-        if not send_discord(f"🆕 **{title}**\n{body}"[:1990], "zmiany"):
+        if not send_discord(f"🆕 **{title}**\n{body}"[:1990], kanal):
             break
         done.add(title)
         n += 1
