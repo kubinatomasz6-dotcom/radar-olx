@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.1
+// @version      3.2
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -41,7 +41,9 @@ const AUTO = {
   profiles: ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery'],   // + 'laptopy' (~27 tys. ofert)
   quickEveryMin: 60,          // szybka aktualizacja (nowe ogłoszenia)
   fullEveryHours: 12,         // pełne skanowanie (zniknięte oferty, zmiany cen)
-  quickMaxPages: 8,           // szybka: maks. stron na profil (8 × 40 = 320 nowych ofert)
+  quickMaxPages: 8,           // „Tylko nowe” bez znanej daty ostatniego skanu: maks. stron na profil (8 × 40 = 320)
+  newMaxPages: 25,            // „Tylko nowe” od ostatniego skanu zespołu: do 25 stron (1000 ofert = limit OLX)
+  newMarginMin: 10,           // zapas przy dacie ostatniego skanu (oferty dodane w trakcie poprzedniego skanu)
   receiver: 'chmura (prywatne repo GitHub)',
 };
 
@@ -273,16 +275,24 @@ const OLX = (() => {
       if (all.count != null && all.count > CFG.maxResults) await crawl(job, jl);
     }
 
-    // Szybka: od najnowszych, do strony, na której wszystkie oferty są starsze niż poprzednia aktualizacja.
+    // „Tylko nowe” (v3.2): od najnowszych, TYLKO oferty dodane po ostatnim skanie działu w całym zespole (opts.since,
+    // z małym zapasem) – zatrzymuje się na pierwszej starszej. Bez znanej daty: jak dawniej, do quickMaxPages stron.
     async function runQuick(job, jl) {
-      const since = opts.since ? new Date(opts.since).getTime() - 2 * 3600e3 : 0;   // 2 h zapasu
-      for (let p = 0; p < AUTO.quickMaxPages; p++) {
+      const since = opts.since ? new Date(opts.since).getTime() - AUTO.newMarginMin * 60e3 : 0;
+      const maxPages = since ? AUTO.newMaxPages : AUTO.quickMaxPages;
+      let p = 0, granica = false;
+      for (; p < maxPages; p++) {
         const page = await query(job, null, null, p * CFG.pageSize);
         if (p === 0) { jl.total = page.count; checkCategory(job, page); }
-        page.ads.forEach(ad => keep(job, ad));
-        const created = page.ads.map(a => Date.parse(a.created_time || a.createdTime || '') || 0).filter(Boolean);
-        if (!page.ads.length || (since && created.length && Math.max(...created) < since)) break;
+        const created = a => Date.parse(a.created_time || a.createdTime || '') || 0;
+        const nowe = since ? page.ads.filter(a => !created(a) || created(a) >= since) : page.ads;
+        nowe.forEach(ad => keep(job, ad));
+        if (!page.ads.length) { granica = true; break; }
+        if (since && nowe.length < page.ads.length) { granica = true; break; }    // doszliśmy do starszych – koniec
       }
+      jl.nowe = S.ads.size;
+      if (since && !granica && p >= maxPages)
+        S.warnings.push(`${job.name}: ponad ${maxPages * CFG.pageSize} nowych ofert od ostatniego skanu – zrób pełny skan, żeby dociągnąć resztę`);
     }
 
     try {
@@ -561,7 +571,15 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       busy = true;
       if (!(await claimLock())) { busy = false; show('inna karta OLX właśnie pobiera...'); return; }
       const beat = setInterval(takeLock, 30e3);
-      const since = get('olx_last_quick', null);
+      // data ostatniego skanu – per dział i dla CAŁEGO zespołu (stan.json z chmury) + własne aktualizacje tej przeglądarki
+      let team = {};
+      try { team = (await refreshReceiver()).ostatnia || {}; } catch (e) { team = {}; }
+      const sinceOf = p => {
+        const ps = profState()[p] || {};
+        const t = Math.max(Date.parse(team[p] || '') || 0, Date.parse(ps.lastQuick || '') || 0,
+                           Date.parse(get('olx_last_full_' + p, '') || '') || 0);
+        return t ? new Date(t).toISOString() : null;
+      };
       const summary = [];
       note(`${mode === 'quick' ? 'Szybka aktualizacja' : 'Pełny skan'}: ${profiles.map(p => NAMES[p] || p).join(', ')}`);
       for (let i = 0; i < profiles.length; i++) {
@@ -583,6 +601,8 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         let out, res;
         if (mode === 'full') ({ out, res } = await fullScan(profil, onProgress));
         else {
+          const since = sinceOf(profil);
+          if (since) note(`${NAMES[profil] || profil}: tylko nowe od ${new Date(since).toLocaleString('pl-PL')}`);
           out = await OLX.run(profil, mode, { since, shouldStop: () => get('olx_paused', false), onProgress });
           res = out.error && out.nAds === 0 ? { error: out.error } : await send(out);
         }
@@ -1015,7 +1035,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         `<div role="tablist" style="margin:0 16px;padding:4px;background:${C.chip};border-radius:14px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px">${TABS.map(tabBtn).join('')}</div>` +
         `<div data-scroll style="flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px">${body}</div>` +
         `<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;padding:14px 16px 16px;border-top:1px solid ${C.line}">` +
-        btn('quick', 'Aktualizuj', 'primary', 'refresh') + btn('full', 'Pełny skan') + btn('pause', paused ? 'Wznów' : 'Wstrzymaj', 'ghost', paused ? 'play' : 'pause') + `</div>`;
+        btn('quick', 'Tylko nowe', 'primary', 'refresh') + btn('full', 'Pełny skan') + btn('pause', paused ? 'Wznów' : 'Wstrzymaj', 'ghost', paused ? 'play' : 'pause') + `</div>`;
       const sc = panel.querySelector('[data-scroll]'); if (sc) sc.scrollTop = keepTop;
     }
     setTimeout(paintBar, 0);
@@ -1024,7 +1044,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       if (busy || cur) { note('Już trwa aktualizacja – poczekaj, aż się skończy', 'warn'); return; }
       if (lockedByOther()) { note('Inna karta OLX właśnie pobiera', 'warn'); return; }
       set('olx_paused', false);
-      note(mode === 'full' ? `Pełny skan uruchomiony ręcznie${profiles ? ': ' + profiles.map(p => NAMES[p]).join(', ') : ''}` : 'Aktualizacja uruchomiona ręcznie');
+      note(mode === 'full' ? `Pełny skan uruchomiony ręcznie${profiles ? ': ' + profiles.map(p => NAMES[p]).join(', ') : ''}` : 'Tylko nowe oferty (od ostatniego skanu zespołu) – uruchomione ręcznie');
       cycle(mode, profiles || AUTO.profiles);
     }
 

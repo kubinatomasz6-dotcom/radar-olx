@@ -130,7 +130,7 @@ def test_team_script_is_filled_from_env(monkeypatch):
     monkeypatch.setenv("GITHUB_REPO_KOD", "ktos/radar-olx")
     monkeypatch.setenv("GITHUB_TOKEN", "tok123")
     s = chmura.skrypt()
-    assert "ktos/radar-dane" in s and "tok123" in s and "__TOKEN__" not in s and "@version      3.1" in s
+    assert "ktos/radar-dane" in s and "tok123" in s and "__TOKEN__" not in s and "@version      3.2" in s
     assert "__PANEL_URL__" not in s and "radar-olx.streamlit.app" in s
     monkeypatch.setenv("GITHUB_REPO_KOD", "")
     assert chmura.skrypt() is None

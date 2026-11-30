@@ -15,7 +15,7 @@ C.setup()
 C.header("Update", "Jak świeże są dane i jak je odświeżyć – krok po kroku")
 
 ONLINE = online.wlaczone()
-SKRYPT = chmura.skrypt()          # gotowy skrypt v3.0 z kluczem – None, gdy chmura nie jest skonfigurowana
+SKRYPT = chmura.skrypt()          # gotowy skrypt v3.2 z kluczem – None, gdy chmura nie jest skonfigurowana
 
 
 @st.cache_data(ttl=60, show_spinner=False)
@@ -125,7 +125,7 @@ with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy ra
     st.code(SKRYPT, language="javascript", height=180)
     st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu. Nowa wersja skryptu? "
                "Zrób to samo jeszcze raz w istniejącym skrypcie (Ctrl+A → Ctrl+V → Ctrl+S).")
-    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.1.user.js",
+    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.2.user.js",
                        mime="text/javascript")
 
 with st.expander("**Krok 2 – otwórz OLX i zaktualizuj oferty**", expanded=True):
