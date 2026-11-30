@@ -741,10 +741,18 @@ ASYSTENT_CSS = """<style>
 .st-key-ai_fab{position:fixed;left:18px;bottom:18px;z-index:999991;width:auto !important}
 .st-key-ai_fab button{border-radius:999px !important;padding:10px 18px !important;min-height:48px !important;
   font-weight:700 !important;box-shadow:0 8px 24px rgba(15,23,42,.22) !important}
-[data-testid="stPopoverBody"]:has(.st-key-ai_okno){width:min(440px,94vw) !important;max-width:94vw !important;
-  max-height:78vh !important;overflow-y:auto !important;border-radius:18px !important}
+[data-testid="stPopoverBody"]:has(.st-key-ai_okno){width:min(760px,96vw) !important;max-width:96vw !important;
+  max-height:86vh !important;overflow-y:auto !important;border-radius:18px !important;padding:18px 20px !important}
 .st-key-ai_okno .ai-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.05rem}
 .st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
+.st-key-ai_okno [data-testid="stChatMessage"]{padding:6px 2px !important;gap:10px !important}
+.st-key-ai_okno [data-testid="stChatMessageContent"] p,.st-key-ai_okno [data-testid="stChatMessageContent"] li{
+  font-size:.92rem !important;line-height:1.5 !important}
+.st-key-ai_okno table{font-size:.82rem !important;width:100% !important;border-collapse:collapse !important}
+.st-key-ai_okno th,.st-key-ai_okno td{padding:5px 8px !important;vertical-align:top !important}
+.st-key-ai_okno th{white-space:nowrap !important;color:var(--muted) !important;font-weight:600 !important}
+.st-key-ai_okno td:not(:first-child){white-space:nowrap !important;font-variant-numeric:tabular-nums}
+.st-key-ai_okno td:first-child{min-width:180px}
 </style>"""
 
 PODPOWIEDZI_AI = ["Po ile realnie sprzedaje się RTX 3060 12GB?", "Ile jest teraz aktywnych ofert w każdym dziale?",
@@ -784,7 +792,7 @@ def _asystent_okno() -> None:
             limit = float(sprawdzanie._cfg().get("auto_limit_usd_dzien", 1.0))
         except Exception:                                # noqa: BLE001
             limit = 1.0
-        box = st.container(height=360 if hist else "content", border=False)
+        box = st.container(height=(340 if telefon() else 520) if hist else "content", border=False)
         with box:
             for m in hist[-12:]:
                 with st.chat_message(m["role"], avatar="🧑" if m["role"] == "user" else "🤖"):
