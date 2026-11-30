@@ -40,6 +40,8 @@ SMART = re.compile(r"\brealokowan\w*|\bbad\s*[- ]?sector\w*|\buszkodzon\w*\s+sek
 NEG_BEFORE = re.compile(r"(?:\bnie\b|\bbez\b|\bbrak\w*|\b[zż]adn\w*|\bzero\w*|\bani\b|\bnigdy\b|\bwolny\s+od\b)[^.!?\n]{0,35}$")
 # po: "artefaktów brak", "artefaktów – żadnych"
 NEG_AFTER = re.compile(r"^\W{0,4}(?:brak\b|nie\s+ma\b|nie\s+posiada|[zż]adn|zero\b|\b0\b)")
+# „uszkodzone bloki: 0”, „uszkodzonych sektorów = 0” – wynik testu, nie uszkodzenie
+ZERO_AFTER = re.compile(r"^\s*(?:\w+\s+){0,2}\w*\s*[:=]\s*0\b")
 # "z komputera, który nie działa", "desktop, na którym była używana, nie działa" – mowa o źródle, nie o części
 # warunki zwrotu ("jeśli nie działa – zwrot"), naprawione wcześniej ("wymieniono uszkodzone termopady"),
 # poprzedni egzemplarz ("za poprzedni uszkodzony model"), źródło ("z laptopa z uszkodzoną matrycą")
@@ -66,7 +68,7 @@ def damaged_in_text(text: str | None) -> bool:
     for m in DAMAGE.finditer(t):
         before = t[max(0, m.start() - 40):m.start()]
         after = t[m.end():m.end() + 25]
-        if NEG_BEFORE.search(before) or NEG_AFTER.search(after):
+        if NEG_BEFORE.search(before) or NEG_AFTER.search(after) or ZERO_AFTER.search(after):
             continue
         if m.group().startswith("nie") and SOURCE_BEFORE.search(before):
             continue
@@ -184,3 +186,58 @@ UKRYTE_POWODY = [("odrzucone przez AI", {"ai_odpusc"}), ("handlarze", {"handlarz
                  ("podróbki/podejrzane", {"podrobka", "podrobka_wg_zdjec", "podejrzana"}),
                  ("komplety/kilka sztuk", {"kilka_sztuk", "cena_za_komplet", "niekompletny"}),
                  ("słabe/koparki/z laptopa", {"slaba_karta", "karta_koparkowa", "karta_laptopowa"})]
+
+
+# ---------------- haczyki w opisie (asystent / agent AI) ----------------
+# Rzeczy, które sprzedający pisze dopiero w opisie, a które zmieniają ofertę. Uszkodzenia łapie damaged_in_text
+# (flaga uszkodzony_opis – takie oferty i tak są ukryte); tu reszta. Zaprzeczenia („nigdy nie była w koparce”,
+# „bez przedpłat”) są pomijane tak samo jak przy uszkodzeniach (NEG_BEFORE / NEG_AFTER).
+HACZYKI = {
+    "pracowała w koparce": r"\bkopa[lł]\w*|\bw\s+koparce|\bz\s+koparki|\bkoparkow\w*|\bmining\w*|\bminingu",
+    "sprzedaje samo pudełko / sam box": r"\bsamo\s+pude[lł]\w*|\bsam\s+box\b|\btylko\s+(?:pude[lł]\w*|box\w*|opakowani\w*)"
+                                        r"|\bpude[lł]ko\s+po\s+(?:karcie|procesorze)(?!\s+gratis)",
+    "zamiana / kupię zamiast sprzedaży": r"\bkupi[eę]\b|\bzamieni[eę]\b|\bwy[lł][aą]cznie\s+zamian|\btylko\s+zamian",
+    "część już sprzedana / rezerwacja": r"\bju[zż]\s+sprzedan\w*|\bzosta[lł]\w*\s+(?:ju[zż]\s+)?sprzedan\w*"
+                                        r"|\brezerwacja\s+(?:do|dla|na)\b|\[rezerwacja\]|\brezerwacja\s*!|\bzarezerwowan\w*"
+                                        r"|\bog[lł]oszenie\s+nieaktualn\w*",
+    "cena za sztukę / za komplet – sprawdź, czego dotyczy cena": r"\bcena\s+za\s+(?:sztuk|szt\b|1\s*szt|jedn)\w*"
+                                                                r"|\bcena\s+za\s+(?:komplet|ca[lł]o[sś][cć]|zestaw)",
+    "tylko przedpłata (ryzyko oszustwa)": r"\btylko\s+przedp[lł]at\w*|\bwy[lł][aą]cznie\s+przedp[lł]at\w*"
+                                          r"|\bjedynie\s+(?:za\s+)?przedp[lł]at\w*|\bzaliczk\w*",
+    "zmieniony BIOS / modyfikacje": r"\bwgran\w*\s+(?:inny\s+|zmodyfikowany\s+)?bios|\bbios\s+mod\b|\bzmodyfikowan\w*\s+bios"
+                                    r"|\bshunt\s*mod|\bundervolt\w*\s+na\s+sta[lł]e",
+    "bez chłodzenia / niekompletna": r"\bbez\s+(?:ch[lł]odzeni\w*|wentylator\w*|radiator\w*|backplate\w*)\b"
+                                     r"|\bbrak\s+(?:wentylator\w*|ch[lł]odzeni\w*|radiator\w*|jednego\s+wentylator\w*)",
+    "po naprawie / serwisie": r"\bpo\s+naprawie\b|\bby[lł]a?\s+naprawian\w*|\bpo\s+serwisie\b|\breball\w*",
+    "zdjęcia poglądowe / nie ten egzemplarz": r"\bzdj[eę]ci\w*\s+pogl[aą]dow\w*|\bzdj[eę]ci\w*\s+z\s+internetu"
+                                              r"|\bzdj[eę]ci\w*\s+(?:s[aą]\s+)?(?:ze\s+strony|katalogow\w*)",
+}
+_HACZYKI_RX = {k: re.compile(v) for k, v in HACZYKI.items()}
+# poważne = oferta nie powinna być polecana jako okazja (asystent pokazuje ją osobno, z cytatem);
+# reszta = uwaga do przeczytania (cena za sztukę, po serwisie, zamiana obok sprzedaży…)
+POWAZNE = {"uszkodzenie wspomniane w opisie", "pracowała w koparce", "sprzedaje samo pudełko / sam box",
+           "część już sprzedana / rezerwacja", "tylko przedpłata (ryzyko oszustwa)",
+           "zdjęcia poglądowe / nie ten egzemplarz"}
+TYLKO_KARTY = {"bez chłodzenia / niekompletna"}             # procesor „bez chłodzenia” to norma (OEM / tray)
+
+
+def haczyki(text: str | None, profil: str | None = None) -> list[dict]:
+    """Haczyki w opisie: [{"co": nazwa, "cytat": "…fragment opisu…", "powazny": bool}] (bez zaprzeczonych).
+    Uszkodzenie z opisu (damaged_in_text) idzie na początek jako „uszkodzenie wspomniane w opisie”."""
+    t = text or ""
+    low = t.lower()
+    out = []
+    if damaged_in_text(t):
+        out.append({"co": "uszkodzenie wspomniane w opisie", "cytat": damage_reason(t) or "", "powazny": True})
+    for co, rx in _HACZYKI_RX.items():
+        if co in TYLKO_KARTY and profil != "karty_graficzne":
+            continue
+        for m in rx.finditer(low):
+            before, after = low[max(0, m.start() - 40):m.start()], low[m.end():m.end() + 25]
+            if NEG_BEFORE.search(before) or NEG_AFTER.search(after):
+                continue
+            a, b = max(0, m.start() - 50), min(len(t), m.end() + 50)
+            out.append({"co": co, "cytat": ("…" if a else "") + " ".join(t[a:b].split()) + ("…" if b < len(t) else ""),
+                        "powazny": co in POWAZNE})
+            break
+    return out
