@@ -241,7 +241,11 @@ Dp = D[D.d >= since] if len(D) else D
 rank = (Sp[~Sp.klucz.str.endswith("|nierozpoznane")].groupby("klucz").size().sort_values(ascending=False)
         if len(Sp) else pd.Series(dtype=int))
 act_now = D[D.d == D.d.max()].groupby("klucz").n_aktywnych.sum() if len(D) else pd.Series(dtype=int)
-cand = list(dict.fromkeys([*rank.index, *act_now.sort_values(ascending=False).index]))[:80]
+# wszystkie modele wycinka (wcześniej tylko 80 – reszta była nie do wybrania): najpierw sprzedawane w okresie, potem
+# wiszące teraz, na końcu pozostałe znane z cennika / historii; bez „nierozpoznanych”
+_wszystkie = keys_all.klucz if grp == g_opts[0] and sek == s_opts[0] else scope(keys_all).klucz
+cand = [k for k in dict.fromkeys([*rank.index, *act_now.sort_values(ascending=False).index, *_wszystkie])
+        if isinstance(k, str) and not k.endswith("|nierozpoznane")][:3000]   # komputery: ~13 tys. konfiguracji
 names = {k: _name(k) for k in cand}
 mkey = f"st_mod_{prof}_{grp}_{sek}"
 if mkey not in st.session_state:
@@ -249,7 +253,8 @@ if mkey not in st.session_state:
 else:                                       # inny okres -> modele spoza listy wypadają (inaczej błąd widżetu)
     st.session_state[mkey] = [x for x in st.session_state[mkey] if x in cand]
 sel = st.multiselect("Modele do porównania (do 5)", cand, key=mkey, max_selections=5, format_func=names.get,
-                     placeholder="wybierz modele", label_visibility="collapsed")
+                     placeholder=f"wybierz modele do porównania (do 5 z {len(cand)} – wpisz nazwę, żeby szukać)",
+                     label_visibility="collapsed")
 cmap = st.session_state.setdefault("st_cmap", {})
 for k in [k for k in cmap if k not in sel]:
     del cmap[k]
@@ -633,32 +638,51 @@ with T[3]:
 
 # ======================= 5. NASZE WYNIKI =======================
 with T[4]:
+    # nasze wyniki = Nasz Ekwipunek (src/magazyn.py – ten sam stan co strona Ekwipunku; online osobna kopia z chmury).
+    # Wcześniej: pusty rejestr „nasz zakup / nasza sprzedaż” – nikt go nie wypełniał, zakładka zawsze była pusta.
+    from src import magazyn as M
+    from src import online as ONL
+    try:
+        from src import db as _db
+        with _db.connect(ONL.magazyn_db() if ONL.wlaczone() else C.DB) as c:
+            mag = M.wylicz(M.load(c))
+    except Exception:                                    # noqa: BLE001 – brak kopii magazynu online
+        mag = pd.DataFrame()
     with C.connect() as c:
-        own = pd.read_sql("""SELECT nazwa, klucz, price, sold_at, zrodlo, kto, notatka, url FROM sprzedaze
-                             WHERE profile = ? AND zrodlo IN ('nasza_sprzedaz', 'nasz_zakup')""", c, params=(prof,))
-        wl = pd.read_sql("""SELECT w.status, w.kto, w.price_when_added, o.price, o.title, o.url, o.active FROM watchlist w
-                            JOIN offers o ON o.id = w.offer_id WHERE o.profile = ?""", c, params=(prof,))
         ai = pd.read_sql("""SELECT a.offer_id AS id, json_extract(a.text, '$.werdykt') AS werdykt, a.created_at, o.active
                             FROM llm_analyses a JOIN offers o ON o.id = a.offer_id WHERE o.profile = ?""", c, params=(prof,))
+    md = mag[mag.dzial == prof] if len(mag) else mag
+    if len(md) and N:                                    # okres: zakupy i sprzedaże z okresu (bez daty – zostają)
+        dz = pd.to_datetime(md.data_zakupu, errors="coerce")
+        ds = pd.to_datetime(md.data_sprzedazy, errors="coerce")
+        md = md[(dz.isna() | (dz >= since)) | (ds >= since)]
+    sold_m = md[md.status == "sprzedane"] if len(md) else md
     w = st.columns(4)
-    buy, sell = own[own.zrodlo == "nasz_zakup"], own[own.zrodlo == "nasza_sprzedaz"]
-    w[0].metric("Nasze zakupy", C.liczba(len(buy)), border=True, help=f"Suma {zl(buy.price.sum())}" if len(buy) else None)
-    w[1].metric("Nasze sprzedaże", C.liczba(len(sell)), border=True, help=f"Suma {zl(sell.price.sum())}" if len(sell) else None)
-    w[2].metric("Wynik (sprzedaż − zakup)", zl(sell.price.sum() - buy.price.sum()) if len(own) else "—", border=True,
-                help="Z transakcji w rejestrze (nasz zakup / nasza sprzedaż)")
+    w[0].metric("Kupione", C.liczba(len(md)), border=True,
+                help=(f"Za {zl(md.cena_zakupu.sum())} (z kosztami {zl(md.cena_zakupu.fillna(0).sum() + md.koszty.fillna(0).sum())})"
+                      if len(md) else "Pozycje Ekwipunku w tym dziale i okresie"))
+    w[1].metric("Sprzedane", C.liczba(len(sold_m)), border=True,
+                help=f"Za {zl(sold_m.cena_sprzedazy.sum())}" if len(sold_m) else None)
+    w[2].metric("Zysk ze sprzedanych", zl(sold_m.zysk.sum()) if len(sold_m) else "—", border=True,
+                help="Sprzedaż − zakup − koszty − prowizja (jak w Ekwipunku)")
     kup = ai[ai.werdykt == "KUPUJ"].drop_duplicates("id")
     gone_kup = int((kup.active == 0).sum())
     w[3].metric("Werdykty KUPUJ agenta", len(kup), border=True,
                 help=f"{gone_kup} z nich zniknęło już z OLX (ktoś kupił – sygnał, że to była okazja)")
-    if len(own):
-        st.markdown("**Nasze transakcje**")
-        own["kiedy"] = pd.to_datetime(own.sold_at, utc=True, errors="coerce", format="ISO8601").dt.tz_convert(
-            "Europe/Warsaw").dt.strftime("%d.%m.%Y")
-        st.dataframe(own[["kiedy", "zrodlo", "nazwa", "price", "kto", "notatka", "url"]], hide_index=True,
-                     width="stretch", row_height=C.ROW_H,
-                     column_config={"kiedy": "Kiedy", "zrodlo": "Co", "nazwa": "Model",
-                                    "price": st.column_config.NumberColumn("Cena", format="%.0f zł"),
-                                    "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
+    if len(md):
+        x = md.copy()
+        x["kupiono"] = pd.to_datetime(x.data_zakupu, errors="coerce").dt.strftime("%d.%m.%Y")
+        x["sprzedano"] = pd.to_datetime(x.data_sprzedazy, errors="coerce").dt.strftime("%d.%m.%Y")
+        st.markdown("**Nasze pozycje w tym dziale** (z Ekwipunku)")
+        st.dataframe(x[["nazwa", "status", "kupiono", "cena_zakupu", "sprzedano", "cena_sprzedazy", "zysk",
+                        "dni_w_magazynie"]],
+                     hide_index=True, width="stretch", row_height=C.ROW_H, height=C.table_height(len(x), 14),
+                     placeholder="—",
+                     column_config={"nazwa": "Towar", "status": "Status", "kupiono": "Kupiono", "sprzedano": "Sprzedano",
+                                    "cena_zakupu": st.column_config.NumberColumn("Zakup", format="%.0f zł"),
+                                    "cena_sprzedazy": st.column_config.NumberColumn("Sprzedaż", format="%.0f zł"),
+                                    "zysk": st.column_config.NumberColumn("Zysk", format="%+.0f zł"),
+                                    "dni_w_magazynie": st.column_config.NumberColumn("Dni", format="%d")})
     else:
-        st.info("Brak naszych transakcji w tym dziale w rejestrze. Gdy się pojawią (np. import z konta OLX), tu będzie faktyczny "
-                "zysk porównany z przewidywaniami bota i agenta.")
+        st.info(f"Brak naszych pozycji w dziale {C.dzial(prof)}" + (" w tym okresie" if N else "")
+                + " – dodaje się je w 📦 Nasz Ekwipunek.")

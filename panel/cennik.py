@@ -358,7 +358,7 @@ a[0].caption(f"{len(v)} pozycji po filtrach" + (" (w tabeli pierwsze 3000)" if l
 if a[1].button(f"💾 Zapisz ceny ({len(changed)})", type="primary", disabled=not changed, width="stretch"):
     try:
         conn = dbmod.connect(C.DB)
-        now, kto = dbmod.now_iso(), (st.session_state.get("ja") or "").strip() or None
+        now, kto = dbmod.now_iso(), st.session_state.get("_osoba") or None     # kto = osobisty PIN (src/osoby.py)
         with conn:
             for r, _ in changed:
                 prof_r, nazwa_r = df.loc[df.klucz == r.klucz, ["profile", "nazwa"]].iloc[0]
@@ -379,20 +379,28 @@ if a[1].button(f"💾 Zapisz ceny ({len(changed)})", type="primary", disabled=no
 # ---------- historia sprzedaży: cały typ (seria / generacja) albo pojedynczy model ----------
 st.html('<div class="sec" style="margin-top:18px">📜 Historia sprzedaży</div>')
 names = dict(zip(df.klucz, df.nazwa)) if len(df) else {}
-pos_opts = list(v.klucz.head(3000)) if len(v) else []
-# WY-04 (D-6): domyślna historia = pozycja z największą liczbą sprzedaży (bez „nierozpoznanych”), także spoza 3000
-_zn = v[~v.klucz.str.endswith("|nierozpoznane")] if len(v) and "sprzedanych" in v else v.iloc[0:0]
-top_k = _zn.klucz.iloc[int(_zn.sprzedanych.to_numpy().argmax())] if len(_zn) and _zn.sprzedanych.max() > 0 else None
-if top_k and top_k not in pos_opts:
-    pos_opts.insert(0, top_k)
-h_opts = ([f"seria::{p}::{s}" for p, s in dict.fromkeys(zip(v.profile, v.seria)) if s] + pos_opts) if len(v) else []
+profs = dict(zip(df.klucz, df.profile)) if len(df) else {}
+# Historia: WSZYSTKIE pozycje z co najmniej jedną sprzedażą (wcześniej pierwsze 3000 wierszy tabeli – przy „Wszystkich”
+# działach odcinało procesory, RAM i komputery), w kolejności działów, w dziale od najczęściej sprzedawanych.
+# Filtry tabeli (szukaj, kategoria, seria) zawężają też tę listę; pozycje bez sprzedaży nie mają historii.
+_zn = v[~v.klucz.str.endswith("|nierozpoznane") & (v.sprzedanych > 0)] if len(v) and "sprzedanych" in v \
+    else v.iloc[0:0]
+_zn = _zn.sort_values(["p_order", "sprzedanych"], ascending=[True, False]) if len(_zn) else _zn
+pos_opts = list(dict.fromkeys(_zn.klucz))
+top_k = _zn.sort_values("sprzedanych", ascending=False).klucz.iloc[0] if len(_zn) else None
+h_opts = ([f"seria::{p}::{s}" for p, s in dict.fromkeys(zip(v.sort_values("p_order").profile,
+                                                             v.sort_values("p_order").seria)) if s]
+          + pos_opts) if len(v) else []
+_n_sprz = dict(zip(_zn.klucz, _zn.sprzedanych)) if len(_zn) else {}
 
 
 def h_label(o: str) -> str:
+    dz = lambda p: "" if prof else f"  · {C.PROFILE_UI.get(p, {}).get('short', p)}"   # noqa: E731
     if o.startswith("seria::"):
         _, p, s = o.split("::", 2)
-        return f"📦 Cały typ: {s}" + ("" if prof else f"  ({C.PROFILE_UI.get(p, {}).get('short', p)})")
-    return "• " + names.get(o, o)
+        return f"📦 Cały typ: {s}{dz(p)}"
+    n = _n_sprz.get(o)
+    return f"• {names.get(o, o)}{dz(profs.get(o, ''))}" + (f"  ({int(n)} sprz.)" if n else "")
 
 
 left = st.container()                                   # historia na całą szerokość (bez formularza)
@@ -401,7 +409,9 @@ with left:
     if st.session_state.get("cn_hist") not in h_opts:   # WY-04: domyślnie top_k (wyżej), inaczej pierwszy typ
         st.session_state.cn_hist = top_k if top_k in h_opts else (h_opts[0] if h_opts else None)
     pick = st.selectbox("Co pokazać", h_opts, format_func=h_label, key="cn_hist", label_visibility="collapsed",
-                        placeholder="wybierz typ albo model")
+                        placeholder="wybierz typ albo model (wpisz nazwę, żeby szukać)",
+                        help=f"{len(pos_opts)} modeli ze sprzedażami + całe typy · lista idzie za filtrami tabeli wyżej "
+                             "(dział, szukaj, kategoria, seria)")
     if pick:
         series = pick.startswith("seria::")
         p_ = pick.split("::")[1] if series else pick.split("|")[0]
