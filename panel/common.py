@@ -747,6 +747,15 @@ ASYSTENT_CSS = """<style>
 .st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
 .ai-zg{position:fixed;left:22px;bottom:72px;z-index:999991;max-width:210px;color:var(--muted);
   font-size:.74rem;line-height:1.35}
+/* telefon: bez przypinania do ekranu (zasłaniało treść) – tekst i przycisk w zwykłym układzie, na samym dole strony */
+@media (max-width:640px){
+  .st-key-ai_fab{position:static !important;width:100% !important;margin-top:8px}
+  .st-key-ai_fab button{width:100% !important;box-shadow:none !important}
+  .ai-zg{position:static !important;max-width:none !important;font-size:.8rem;margin-top:18px}
+  [data-testid="stVerticalBlock"] > div:has(> .st-key-ai_fab),
+  [data-testid="stVerticalBlock"] > .st-key-ai_fab{order:9999}
+  [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(.ai-zg){order:9998}
+}
 .st-key-ai_okno [data-testid="stChatMessage"]{padding:6px 2px !important;gap:10px !important}
 .st-key-ai_okno [data-testid="stChatMessageContent"] p,.st-key-ai_okno [data-testid="stChatMessageContent"] li{
   font-size:.92rem !important;line-height:1.5 !important}
