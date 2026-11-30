@@ -738,20 +738,12 @@ def _ai_licznik() -> dict:
 
 
 ASYSTENT_CSS = """<style>
-.st-key-ai_fab{position:fixed;left:18px;bottom:18px;z-index:999991;width:auto !important}
-.st-key-ai_fab button{border-radius:999px !important;padding:10px 18px !important;min-height:48px !important;
-  font-weight:700 !important;box-shadow:0 8px 24px rgba(15,23,42,.22) !important}
+.st-key-ai_fab button{font-weight:700 !important}
+.ai-zg{color:var(--muted);font-size:.78rem;line-height:1.35;margin:14px 2px 6px}
 [data-testid="stPopoverBody"]:has(.st-key-ai_okno){width:min(760px,96vw) !important;max-width:96vw !important;
   max-height:86vh !important;overflow-y:auto !important;border-radius:18px !important;padding:18px 20px !important}
 .st-key-ai_okno .ai-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.05rem}
 .st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
-.ai-zg{position:fixed;left:22px;bottom:72px;z-index:999991;max-width:210px;color:var(--muted);
-  font-size:.74rem;line-height:1.35}
-/* telefon: to samo co na komputerze – przycisk w rogu, nad nim zwykły tekst (węższy, mniejszy) */
-@media (max-width:640px){
-  .st-key-ai_fab{left:12px;bottom:12px}
-  .ai-zg{left:14px;bottom:66px;max-width:180px;font-size:.7rem}
-}
 .st-key-ai_okno [data-testid="stChatMessage"]{padding:6px 2px !important;gap:10px !important}
 .st-key-ai_okno [data-testid="stChatMessageContent"] p,.st-key-ai_okno [data-testid="stChatMessageContent"] li{
   font-size:.92rem !important;line-height:1.5 !important}
@@ -767,13 +759,14 @@ PODPOWIEDZI_AI = ["Po ile realnie sprzedaje się RTX 3060 12GB?", "Ile jest tera
 
 
 def asystent(strona: str = "") -> None:
-    """🤖 Asystent bazy – wysuwane okienko w lewym dolnym rogu każdej strony (src/agent_czat.py, cel="asystent").
-    Pytania o naszą bazę (oferty, ceny sprzedaży, historia, okazje); tylko narzędzia do odczytu. Fragment – pytanie
-    przelicza samo okienko, nie całą stronę."""
-    st.html(ASYSTENT_CSS)
-    st.html('<div class="ai-zg">Widzisz błąd na stronie? Napisz go asystentowi – zapisze do naprawy.</div>')
-    with st.container(key="ai_fab"):
-        with st.popover("Asystent AI", icon=":material/smart_toy:", type="primary", key="ai_pop"):
+    """🤖 Asystent bazy – przycisk w menu bocznym (pod motywem), nad nim zwykły tekst o zgłaszaniu błędów
+    (src/agent_czat.py, cel="asystent"). Pytania o naszą bazę (oferty, ceny sprzedaży, historia, okazje) + zgłoszenia
+    problemów. Fragment – pytanie przelicza samo okienko, nie całą stronę."""
+    sb = st.sidebar
+    sb.html(ASYSTENT_CSS)
+    sb.html('<div class="ai-zg">Widzisz błąd na stronie? Napisz go asystentowi – zapisze do naprawy.</div>')
+    with sb.container(key="ai_fab"):
+        with st.popover("Asystent AI", icon=":material/smart_toy:", type="primary", key="ai_pop", width="stretch"):
             st.session_state["ai_strona"] = strona or ""
             _asystent_okno()
 
