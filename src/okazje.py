@@ -159,6 +159,10 @@ def lista(conn, profile: str | None = None, budzet: float | None = None, max_neg
             uwagi.append(f"{-vs:.0f}% taniej niż zwykle – upewnij się, że to nie oszustwo ani sama część")
         if "sa_tansze" in fl:
             uwagi.append("ten sam model jest taniej w innym ogłoszeniu")
+        if prof == "ram" and ex.get("ecc"):
+            uwagi.append("pamięć serwerowa (ECC/RDIMM) – wąski rynek (Xeon/EPYC), schodzi wolno; wycena osobna")
+        if w.get("pewnosc") == "niska":
+            uwagi.append("pewność wyceny niska – mało sprzedaży tego modelu, cena sprzedaży może być zawyżona")
         if prof == "ram" and cap_gb and cap_gb not in RAM_BUCKETS:
             uwagi.append(f"pojemność {cap_gb} GB spoza cennika – wycena niepewna")
         if prof == "komputery" and "ai_kupuj" not in fl:

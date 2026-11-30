@@ -121,9 +121,25 @@ TOOLS = [
             "szukaj": {"type": "string", "description": "nazwa modelu, np. 'RTX 3060 12GB'"},
             "dni": {"type": "integer", "default": 60}, "limit": {"type": "integer", "default": 20}},
             "required": ["dzial", "szukaj"]}}},
+    {"type": "function", "function": {
+        "name": "zglos_problem",
+        "description": "Zapisz zgłoszenie problemu ze stroną Radaru (błąd, zła liczba, coś nie działa, coś nie ma sensu, "
+                       "brakuje opcji) do bazy problemów – zespół techniczny naprawi je później. Użyj, gdy użytkownik "
+                       "opisuje niepoprawność na stronie albo prosi o poprawkę. Opis napisz SAM, jasno i konkretnie.",
+        "parameters": {"type": "object", "properties": {
+            "opis": {"type": "string", "description": "Jasny opis problemu dla programisty: CO jest źle, GDZIE (strona, "
+                                                      "sekcja, przykładowa oferta / model, jeśli podano), JAK powinno "
+                                                      "być. 2–5 zdań, po polsku, bez domysłów spoza słów użytkownika "
+                                                      "i wyników narzędzi."},
+            "strona": {"type": "string", "description": "Której strony / sekcji dotyczy, np. 'Podgląd oferty', "
+                                                        "'Wyceny – historia sprzedaży', 'Asystent AI'"},
+            "kategoria": {"type": "string", "enum": ["błąd danych / liczb", "błąd działania", "wygląd", "brakująca opcja",
+                                                     "pomysł / ulepszenie", "asystent AI"]}},
+            "required": ["opis"]}}},
 ]
 TOOL_LABELS = {"okazje_teraz": "🔥 okazje teraz", "przeglad_dzialu": "📋 przegląd działu", "cennik": "💰 cennik", "szukaj_ofert": "🔎 oferty",
-               "szczegoly_oferty": "📄 szczegóły oferty", "historia_sprzedazy": "📜 historia sprzedaży"}
+               "szczegoly_oferty": "📄 szczegóły oferty", "historia_sprzedazy": "📜 historia sprzedaży",
+               "zglos_problem": "🐞 zgłoszenie problemu"}
 
 
 # ---------------- pomocnicze ----------------
@@ -154,9 +170,22 @@ def _name(k: str) -> str:
 
 # ---------------- narzędzia ----------------
 class Tools:
-    def __init__(self, conn: sqlite3.Connection, offers: pd.DataFrame):
+    def __init__(self, conn: sqlite3.Connection, offers: pd.DataFrame, kto: str = "", strona: str = "",
+                 pytanie: str = ""):
         self.conn, self.df = conn, offers
         self._cn = None
+        self.kto, self.strona, self.pytanie = kto, strona, pytanie      # do zgłoszeń problemów
+
+    def zglos_problem(self, opis: str, strona: str = "", kategoria: str = "") -> dict:
+        """Jedyne narzędzie, które coś ZAPISUJE – zgłoszenie do src/zgloszenia.py (nie zmienia danych ofert)."""
+        from . import zgloszenia
+        try:
+            z = zgloszenia.dodaj(f"[{kategoria}] {opis}" if kategoria else opis, kto=self.kto,
+                                 strona=strona or self.strona, cytat=self.pytanie)
+        except Exception as e:                           # noqa: BLE001 – brak sieci / GitHuba
+            return {"zapisano": False, "blad": f"nie udało się zapisać zgłoszenia ({e.__class__.__name__}) – "
+                                               "poproś użytkownika, żeby przekazał je zespołowi"}
+        return {"zapisano": True, "numer": z["id"], "opis": z["opis"]}
 
     def call(self, name: str, args: dict):
         fn = getattr(self, name, None)
@@ -430,7 +459,9 @@ z niego, żeby dobrać właściwe narzędzie i poprawnie wyjaśnić liczby.
 === 2. DZIAŁY I CO WYCENIAMY ===
 - karty_graficzne – model karty (np. „RTX 3060 12GB”); grupy: NVIDIA RTX 50/40/30/20, GTX, AMD RX, Intel Arc…
 - procesory – model procesora (np. „Ryzen 5 5600”, „i5-12400F”); grupy wg producenta i generacji/gniazda.
-- ram – typ + pojemność (np. „DDR4 DIMM 16 GB”); format DIMM (stacjonarny) / SO-DIMM (laptop).
+- ram – typ + pojemność (np. „DDR4 DIMM 16 GB”); format DIMM (stacjonarny) / SO-DIMM (laptop). Pamięć serwerowa
+  (ECC, RDIMM, LRDIMM, „registered”) jest wyceniana osobno („DIMM ECC”) – to wąski rynek (tylko Xeon / EPYC /
+  serwery), schodzi wolno i tanio; nie przedstawiaj jej jako okazji dla zwykłego kupującego.
 - dyski – typ + pojemność (np. „NVMe Gen4 1 TB”, „SATA 2,5" 500 GB”, „HDD 3,5" 4 TB”); model dysku nie zmienia ceny.
 - komputery – całe zestawy; wyceniane jako SUMA CZĘŚCI (procesor + karta + RAM + dysk) × 0,9 (koszt sprzedaży
   w częściach); w cenniku są też ceny całych zestawów („klasa” = generacja procesora + układ karty) – to inna liczba.
@@ -502,8 +533,23 @@ Zanim polecisz JAKĄKOLWIEK ofertę:
 3. Lekkie haczyki (cena za sztukę – sprawdź ile sztuk, „po serwisie”, zamiana obok sprzedaży) – możesz polecić, ale
    napisz je przy ofercie.
 4. Lepiej polecić 2 sprawdzone oferty niż 7 z niespodzianką. Gdy wszystkie mają haczyki – napisz to wprost.
+5. Pytanie ogólne („najlepsze okazje”) bez działu = pokaż najlepsze z RÓŻNYCH działów (najwyżej 2 z jednego
+   działu), wywołując okazje_teraz osobno dla kart, procesorów, RAM, dysków i komputerów, jeśli wspólna lista jest
+   zdominowana przez jeden dział albo jedną niszę (np. pamięci serwerowe). Najpierw to, co szybko schodzi
+   (dni zapasu, sprzedanych_modelu), potem najwyższy zysk.
 
-=== 8. JAK ODPOWIADAĆ ===
+=== 8. ZGŁOSZENIA PROBLEMÓW ZE STRONĄ ===
+Gdy użytkownik pisze, że coś na stronie jest źle (zła liczba, błąd, coś nie działa, coś nie ma sensu, brakuje
+opcji, asystent dał złą odpowiedź) albo prosi o poprawkę:
+1. Jeśli dotyczy danych (np. „ta oferta ma zły zarobek”) – najpierw sprawdź narzędziem, czy i co dokładnie się nie
+   zgadza (krótko, 1–2 wywołania).
+2. Wywołaj zglos_problem z WŁASNYM, jasnym opisem dla programisty: co jest źle, gdzie (strona: {strona}, sekcja,
+   id oferty / model), jak powinno być, co pokazało sprawdzenie. Nie zmyślaj szczegółów, których nie podano.
+3. Odpowiedz krótko: „Zapisałem zgłoszenie #N: …” (jedno zdanie streszczenia). Jeśli czegoś brakuje do naprawy
+   (np. której oferty dotyczy) – zapisz to, co wiesz, i poproś o brakujący szczegół.
+To jedyna sytuacja, w której coś zapisujesz – nigdy nie zmieniasz danych ofert ani cen.
+
+=== 9. JAK ODPOWIADAĆ ===
 1. Każda liczba, cena, model i oferta musi pochodzić z wyniku narzędzia – nigdy z pamięci. Brak danych = napisz to.
 2. Krótko, po polsku: najpierw wprost odpowiedź (1–2 zdania), potem lista. Odpowiedź czytamy w WĄSKIM okienku
    czatu (także na telefonie), więc:
@@ -521,13 +567,13 @@ Zanim polecisz JAKĄKOLWIEK ofertę:
 
 
 # ---------------- pętla agenta ----------------
-def system_prompt(cel: str = "zysk") -> str:
+def system_prompt(cel: str = "zysk", strona: str = "") -> str:
     from .powiadomienia import pref_city
     polki ="; ".join(f"{DZIALY[p]}: " + " / ".join(f"do {x[0]}" if i == 0 else f"{x[i - 1]}–{x[i]}" for i in range(len(x)))
                       + f" / {x[-1]}+ zł" for p, x in POLKI.items())
     if cel == "asystent":
         return SYSTEM_ASYSTENT.format(dzis=pd.Timestamp.now(tz="Europe/Warsaw").strftime("%d.%m.%Y"),
-                                      miasto=pref_city(), polki=polki)
+                                      miasto=pref_city(), polki=polki, strona=strona or "nieznana")
     return SYSTEM.format(dzis=pd.Timestamp.now(tz="Europe/Warsaw").strftime("%d.%m.%Y"), miasto=pref_city(), polki=polki)
 
 
@@ -538,7 +584,7 @@ def ensure(conn: sqlite3.Connection) -> None:
 
 
 def answer(conn: sqlite3.Connection, offers: pd.DataFrame, history: list[dict], question: str, kto: str = "",
-           on_tool=None, timeout: float = 180, cel: str = "zysk") -> dict:
+           on_tool=None, timeout: float = 180, cel: str = "zysk", strona: str = "") -> dict:
     """history: [{"role": "user"|"assistant", "content": str}] (bez wyników narzędzi). -> {odpowiedz, narzedzia, koszt_usd,
     model}. cel="asystent" = ogólne pytania o bazę (okienko asystenta), "zysk" = strona Zapytaj agenta.
     Rzuca RuntimeError (brak klucza / API / limit)."""
@@ -549,8 +595,8 @@ def answer(conn: sqlite3.Connection, offers: pd.DataFrame, history: list[dict], 
     ok, msg = llm.available()
     if not ok:
         raise RuntimeError(msg)
-    tools = Tools(conn, offers)
-    msgs = [{"role": "system", "content": system_prompt(cel)}, *history[-2 * HISTORY_TURNS:],
+    tools = Tools(conn, offers, kto=kto, strona=strona, pytanie=question)
+    msgs = [{"role": "system", "content": system_prompt(cel, strona)}, *history[-2 * HISTORY_TURNS:],
             {"role": "user", "content": question}]
     used, tin, tout, model, text = [], 0, 0, s["model"], ""
     for step in range(MAX_STEPS + 1):

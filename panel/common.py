@@ -745,6 +745,9 @@ ASYSTENT_CSS = """<style>
   max-height:86vh !important;overflow-y:auto !important;border-radius:18px !important;padding:18px 20px !important}
 .st-key-ai_okno .ai-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.05rem}
 .st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
+.st-key-ai_okno .ai-zg{background:color-mix(in srgb,var(--acc) 10%,transparent);border:1px solid
+  color-mix(in srgb,var(--acc) 30%,transparent);border-radius:12px;padding:9px 12px;font-size:.84rem;margin-bottom:10px;
+  line-height:1.45}
 .st-key-ai_okno [data-testid="stChatMessage"]{padding:6px 2px !important;gap:10px !important}
 .st-key-ai_okno [data-testid="stChatMessageContent"] p,.st-key-ai_okno [data-testid="stChatMessageContent"] li{
   font-size:.92rem !important;line-height:1.5 !important}
@@ -759,13 +762,14 @@ PODPOWIEDZI_AI = ["Po ile realnie sprzedaje się RTX 3060 12GB?", "Ile jest tera
                   "Najlepsze okazje do 1000 zł z Przesyłką OLX", "Które dyski NVMe 1 TB schodzą najszybciej?"]
 
 
-def asystent() -> None:
+def asystent(strona: str = "") -> None:
     """🤖 Asystent bazy – wysuwane okienko w lewym dolnym rogu każdej strony (src/agent_czat.py, cel="asystent").
     Pytania o naszą bazę (oferty, ceny sprzedaży, historia, okazje); tylko narzędzia do odczytu. Fragment – pytanie
     przelicza samo okienko, nie całą stronę."""
     st.html(ASYSTENT_CSS)
     with st.container(key="ai_fab"):
         with st.popover("Asystent AI", icon=":material/smart_toy:", type="primary", key="ai_pop"):
+            st.session_state["ai_strona"] = strona or ""
             _asystent_okno()
 
 
@@ -782,7 +786,9 @@ def _asystent_okno() -> None:
     from src import agent_czat, llm, sprawdzanie
     with st.container(key="ai_okno"):
         hist = st.session_state.setdefault("ai_hist", [])
-        st.html('<div class="ai-h">🤖 Asystent bazy</div><div class="ai-s">Pyta naszą bazę: oferty, realne ceny '
+        st.html('<div class="ai-zg">🐞 <b>Widzisz coś złego na stronie?</b> Napisz tu, w czym problem (np. „w Wycenach '
+                'RTX 3060 ma złą cenę”) – asystent opisze go i zapisze do bazy problemów do naprawy.</div>'
+                '<div class="ai-h">🤖 Asystent bazy</div><div class="ai-s">Pyta naszą bazę: oferty, realne ceny '
                 'sprzedaży, historię i okazje. Jedno pytanie ≈ 0,01–0,05 $ i do minuty.</div>')
         ok_ai, why = llm.available()
         dzien = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
@@ -826,7 +832,8 @@ def _asystent_okno() -> None:
                                 res = agent_czat.answer(c, load_offers(),
                                                         [{"role": m["role"], "content": m["content"]} for m in hist],
                                                         pytanie, kto=st.session_state.get("_osoba") or "",
-                                                        cel="asystent", timeout=120)
+                                                        cel="asystent", timeout=120,
+                                                        strona=st.session_state.get("ai_strona", ""))
                         except RuntimeError as e:
                             st.error(str(e))
                             return

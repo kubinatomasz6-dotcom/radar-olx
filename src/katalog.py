@@ -170,8 +170,8 @@ def ram(parts: list[str], level: int) -> tuple[str, str, tuple]:
         name = parts[2]
         typ = m.group(0) if (m := re.search(r"DDR\dL?", name)) else "typ nieznany"
         fmt = "SO-DIMM" if "SO-DIMM" in name.upper() else "DIMM" if "DIMM" in name.upper() else "format nieznany"
-        if fmt == "format nieznany" and len(parts) > 3 and parts[3].upper() in ("DIMM", "SO-DIMM"):
-            fmt = parts[3].upper()          # Z-4.8: „ram|typ|DDR3L|SO-DIMM” – format w 4. części klucza
+        if len(parts) > 3 and parts[3].upper() in ("DIMM", "SO-DIMM", "DIMM ECC", "SO-DIMM ECC"):
+            fmt = parts[3].upper()          # Z-4.8: „ram|typ|DDR3L|SO-DIMM” – format w 4. części klucza (też „… ECC”)
         gb = int(m.group(1)) if (m := re.search(r"(\d+)\s?GB", name)) else 0
     ddr = int(m.group(1)) if (m := re.search(r"DDR(\d)", typ)) else 0
     return typ, fmt, _pad(-ddr, 0 if fmt == "DIMM" else 1 if fmt == "SO-DIMM" else 2, gb, level)

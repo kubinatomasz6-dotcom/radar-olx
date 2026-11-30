@@ -194,6 +194,10 @@ def levels(o: dict) -> list[tuple]:
     elif p == "ram":
         gb, ex = o["capacity_gb"], o["extra_d"]
         typ, fmt = ex.get("typ") or o["disk_type"], ex.get("format")
+        if fmt and ex.get("ecc"):
+            # pamięć serwerowa (ECC / RDIMM / LRDIMM) to osobny, wąski rynek (Xeon / EPYC) – sprzedaje się dużo taniej
+            # niż desktopowa tej samej pojemności; wspólna wycena dawała fałszywe „okazje” (np. 64 GB RDIMM jak UDIMM)
+            fmt = f"{fmt} ECC"
         if gb and gb > 0 and typ and fmt:
             b = _snap(gb, RAM_BUCKETS)
             out.append(("typ+format", ("ram", "typ", typ, fmt), gb, ("krzywa", f"{typ} {fmt}", b)))
