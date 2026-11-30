@@ -152,10 +152,26 @@ def stan(baza: Path) -> dict:
         bz = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
             """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
                FROM offers GROUP BY profile""")}
+        # do kanałów stanu na Discordzie (src/discord_stan.py): okazje teraz i sprzedaże z doby
+        extra = {}
+        try:
+            from . import okazje
+            oo = okazje.lista(c, None, None)["oferty"]
+            extra["okazje"] = {"kupuj": sum(o["poziom"] == "kupuj" for o in oo),
+                               "negocjuj": sum(o["poziom"] == "negocjuj" for o in oo),
+                               "najlepszy": max((o["zysk_ostrozny"] for o in oo if o["poziom"] == "kupuj"), default=None)}
+        except Exception as e:                          # noqa: BLE001 – stan i tak się zapisze
+            log(f"okazje do stanu: {e.__class__.__name__}")
+        try:
+            extra["sprzedane_24h"] = c.execute(
+                """SELECT COUNT(*) FROM sprzedaze WHERE COALESCE(rodzaj, 'sprzedana') = 'sprzedana'
+                   AND sold_at >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day')""").fetchone()[0]
+        except sqlite3.Error:
+            pass
     finally:
         c.close()
     return {"zaktualizowano": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pelne": pelne,
-            "ostatnia": ostatnia, "baza": bz}
+            "ostatnia": ostatnia, "baza": bz, **extra}
 
 
 def zapisz_stan(baza: Path) -> None:
@@ -212,3 +228,8 @@ if __name__ == "__main__":
         print(wyslij_baze_lokalna())
     else:
         przetworz()
+        try:                                            # 📡 kanały stanu na Discordzie (co godzinę, także bez paczek)
+            from . import discord_stan
+            log(f"kanały stanu: zmieniono {discord_stan.odswiez(*discord_stan.z_chmury())}")
+        except Exception as e:                          # noqa: BLE001 – Discord nie może zatrzymać automatu
+            log(f"kanały stanu: {e.__class__.__name__}")

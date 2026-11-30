@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 30.11 – 📡 Stan Radaru na górze Discorda
+Na górze serwera jest kategoria „📡 STAN RADARU”: świeżość danych (🟢/🟡/🔴), ostatni pełny skan, ile jest okazji (kupuj / negocjuj), najlepszy zarobek, nowe ogłoszenia i sprzedaże z ostatniej doby. Nazwy odświeżają się co godzinę.
+
 ## 30.11 – ⏱️ Bot v3.4: sam ustawiasz, co ile „Tylko nowe”
 W menu bota ⚙ → Ustawienia → „Tylko nowe co … min” wpisujesz dowolny czas, np. 10, 30 albo 60 minut (najczęściej co 5 min). Pełny skan ustawiasz tam samo. Nowy skrypt: Update danych → podmień w Tampermonkey.
 
