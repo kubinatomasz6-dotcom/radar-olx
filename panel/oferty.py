@@ -208,7 +208,7 @@ def seria(g: pd.DataFrame, key: str) -> None:
     if prof == "komputery":                           # części bez wyceny = 0 zł -> zarobek to dolna granica
         gz = g.assign(model=mk).dropna(subset=["zysk"])
         best_i = gz.groupby("model").zysk.idxmax() if len(gz) else pd.Series(dtype=object)
-        niep = best_i.map(lambda i: bool((g.pc.get(i) or {}).get("brakuje")))
+        niep = best_i.map(lambda i: bool(C.jd(g.pc.get(i)).get("brakuje")))
         mt["zysk_pc"] = [zysk_pc(z, bool(niep.get(m_, False))) for m_, z in zip(mt.model, mt.zysk)]
     if MOB:                                           # telefon: ten sam poziom modeli – jako chipy
         if len(mt) > 1:

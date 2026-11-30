@@ -56,7 +56,7 @@ def _dane() -> pd.DataFrame:
     hay = (d.title.fillna("") + " " + d.pozycja_klucz.map(nazwy).fillna("") + " " + d.model_key.fillna("")).map(_norm)
     d["_hay"] = hay
     d["_hay2"] = hay.str.replace(" ", "", regex=False)
-    return d
+    return C.wspolne_napisy(d)                   # pamięć: powtarzające się napisy jako jeden obiekt
 
 
 @st.cache_data(ttl=300, show_spinner=False)

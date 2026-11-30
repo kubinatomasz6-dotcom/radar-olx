@@ -424,7 +424,7 @@ def _grupy_pamiec(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     except TypeError:
         return _grupy_duplikatow(p)
     if klucz not in _GRUPY:
-        if len(_GRUPY) >= 16:
+        if len(_GRUPY) >= 4:                             # pamięć serwera: najwyżej 4 ostatnie pule (było 16)
             _GRUPY.pop(next(iter(_GRUPY)))
         _GRUPY[klucz] = _grupy_duplikatow(p)
     g, kto = _GRUPY[klucz]                           # skrót nie zależy od kolejności wierszy -> ułożenie jak w `p`
@@ -1030,11 +1030,25 @@ def _db_version():
         return None
 
 
+def oddaj_pamiec() -> None:
+    """Po podmianie dużych ramek: sprzątanie + oddanie wolnej pamięci systemowi (Linux / Streamlit Cloud – glibc trzyma
+    zwolnione bloki i licznik pamięci aplikacji rośnie aż do „over its resource limits”)."""
+    import gc
+    gc.collect()
+    try:
+        import ctypes
+        ctypes.CDLL("libc.so.6").malloc_trim(0)
+    except (OSError, AttributeError):                       # Windows / brak glibc – nic
+        pass
+
+
 def _reload(s: _Store, ver, background: bool = True) -> None:
     gen = s.gen
     try:
         df, rank = _build_offers(s.geo), _build_ranking()
         s.df, s.rank, s.ver = df, rank, ver
+        del df, rank
+        oddaj_pamiec()                                       # stara kopia ofert (~250 MB) – z powrotem do systemu
         if s.gen != gen:                                     # w trakcie ktoś zapisał zmianę z panelu → jeszcze raz
             s.dirty = True
     except Exception:
@@ -1108,7 +1122,9 @@ def _build_offers(geo: dict) -> pd.DataFrame:
                       c.kind, c.reason, c.flags AS cflags,
                       f.capacity_gb, f.disk_type, f.brand, f.model, f.health_pct, f.hours, f.tbw, f.pln_per_tb,
                       f.score, f.flags AS fflags, f.model_key, f.market_n, f.market_median, f.vs_market_pct, f.extra,
-                      f.total_cost, f.target_price, f.fair_conf, f.wycena,
+                      f.total_cost, f.target_price, f.fair_conf, json_extract(f.wycena, '$.zysk_zl') AS wy_zysk,
+                      json_extract(f.wycena, '$.obnizki') AS wy_obnizki,
+                      json_extract(f.wycena, '$.plynnosc.dni_do_sprzedazy') AS wy_schodzi,
                       w.status AS obs_status, w.note AS obs_note, w.kto AS obs_kto, w.price_when_added,
                       w.added_at AS obs_added, {kz_sql},
                       (SELECT json_extract(a.text, '$.werdykt') FROM llm_analyses a WHERE a.offer_id = o.id
@@ -1133,9 +1149,11 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     home, loc = pref_city().lower(), lokalizacja.settings()
     df["fl"] = [sorted(set(json.loads(a or "[]") + json.loads(b or "[]"))) for a, b in zip(df.cflags, df.fflags)]
     ex = [json.loads(x) if x else {} for x in df.extra]
-    wy = [json.loads(x) if x else {} for x in df.wycena]
-    df["pc"] = [e if p == "komputery" else None for e, p in zip(ex, df.profile)]
-    df["wy"] = wy
+    # pamięć (Streamlit Cloud): pc / wy trzymamy jako TEKST JSON prosto z bazy, nie 57 tys. słowników Pythona
+    # (słowniki = ~230 MB z ~310 MB całej ramki). Rozpakowuje jd() – tylko przy jednej ofercie (karta / szczegóły).
+    df["pc"] = [x if p == "komputery" and x else None for x, p in zip(df.extra, df.profile)]
+    # wy (opis wyceny, ~1,7 KB JSON na ofertę = ~100 MB) NIE trafia do ramki – karta oferty czyta go z bazy
+    # (wycena_oferty), bo tylko ona go potrzebuje
     num = lambda xs: pd.to_numeric(pd.Series(xs, index=df.index, dtype="object"), errors="coerce")
     # kosztorys AI na żądanie: rachunek od DZISIEJSZEJ ceny z dostawą (cena mogła spaść od kosztorysu)
     conf = cfg()
@@ -1143,7 +1161,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
           for x, cost in zip(df.kz, df.total_cost.fillna(df.price))]
     df["ai_wartosc"] = num([k["suma"] if k else None for k in kz])
     df["ai_zysk"] = num([k["zysk"] if k else None for k in kz])
-    brutto = num([e.get("zysk_zl") if p == "komputery" else w.get("zysk_zl") for e, w, p in zip(ex, wy, df.profile)])
+    # z opisu wyceny tylko 3 pola – SQLite wyciąga je sam (json_extract), bez rozpakowywania ~100 MB JSON-a w Pythonie
+    brutto = num([e.get("zysk_zl") if p == "komputery" else w for e, w, p in zip(ex, df.wy_zysk, df.profile)])
     # wartość pokazywana obok zysku: komputery – suma części (z niej jest zysk), reszta – wartość rynkowa
     df["wartosc"] = num([e.get("wartosc_czesci") if p == "komputery" and e.get("wartosc_czesci") is not None else m
                          for e, p, m in zip(ex, df.profile, df.market_median)])
@@ -1156,8 +1175,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     grosze = (df.profile != "komputery") & (pd.to_numeric(df.market_median, errors="coerce") < 10)
     df.loc[grosze, ["wartosc", "zysk"]] = np.nan
     df["werdykt_ui"] = werdykt_ui(df)
-    df["obnizki"] = num([w.get("obnizki") for w in wy])
-    df["schodzi"] = num([(w.get("plynnosc") or {}).get("dni_do_sprzedazy") for w in wy])
+    df["obnizki"] = pd.to_numeric(df.wy_obnizki, errors="coerce")
+    df["schodzi"] = pd.to_numeric(df.wy_schodzi, errors="coerce")
     df["typ"] = df.disk_type.map(TYPE_LABELS).fillna(df.disk_type)
     df["ocena"] = df.score.map(SCORE_LABELS)
     df["ai"] = df.werdykt.map(VERDICT_LABELS)
@@ -1198,7 +1217,52 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     df["grupa"], df["sekcja"] = [lay[k][0] for k in pos], [lay[k][1] for k in pos]
     dys = df.profile == "dyski"
     df.loc[dys, "sekcja"] = df.loc[dys, "sekcja"].map(TYPE_LABELS).fillna(df.loc[dys, "sekcja"])
-    return df.drop(columns=["extra", "wycena", "cflags", "fflags", "kz"])   # już rozpakowane do pc / wy / fl / ai_*
+    # pamięć (Streamlit Cloud „over its resource limits”): bez pozostałości starych Obserwowanych (watchlist)
+    df = df.drop(columns=["extra", "wy_zysk", "wy_obnizki", "wy_schodzi", "cflags", "fflags", "kz",       # już rozpakowane do pc / wy / fl / ai_*
+                          "obs_status", "obs_note", "obs_kto", "price_when_added", "obs_added"], errors="ignore")
+    return wspolne_napisy(df)
+
+
+def wycena_oferty(oid: int) -> dict:
+    """Opis wyceny jednej oferty (features.wycena) – do karty szczegółów; ramka ofert go nie trzyma (pamięć)."""
+    try:
+        with connect() as c:
+            row = c.execute("SELECT wycena FROM features WHERE offer_id = ?", (int(oid),)).fetchone()
+        return jd(row[0]) if row else {}
+    except sqlite3.Error:
+        return {}
+
+
+def jd(x) -> dict:
+    """Kolumny pc / wy ramki ofert: tekst JSON (pamięć) -> słownik; słownik zostaje słownikiem, brak -> {}."""
+    if isinstance(x, dict):
+        return x
+    if isinstance(x, str) and x:
+        try:
+            v = json.loads(x)
+            return v if isinstance(v, dict) else {}
+        except ValueError:
+            return {}
+    return {}
+
+
+def wspolne_napisy(df: pd.DataFrame, max_udzial: float = 0.6) -> pd.DataFrame:
+    """Pamięć: w kolumnach tekstowych z powtórkami (dział, stan, dostawa, region, data skanu…) każdy wiersz trzymał
+    WŁASNĄ kopię tego samego napisu (z SQLite / json). Tu wszystkie równe napisy wskazują na jeden obiekt – dane, typy
+    i działanie bez zmian (dalej zwykłe kolumny object, nie category), a pamięć spada o dziesiątki MB."""
+    for c in df.columns:
+        s = df[c]
+        if s.dtype != object or len(s) == 0:
+            continue
+        try:
+            nu = s.nunique(dropna=True)
+        except TypeError:                                  # listy / słowniki
+            continue
+        if nu == 0 or nu > max_udzial * len(s):
+            continue
+        wspolne: dict = {}
+        df[c] = [wspolne.setdefault(v, v) if isinstance(v, str) else v for v in s]
+    return df
 
 
 def _build_ranking() -> pd.DataFrame:
@@ -1507,7 +1571,7 @@ def _facts(r) -> list[tuple[str, str]]:
 
 def _wycena_html(r) -> str:
     """Jak bot policzył wartość: poziomy porównań, korekty, dostawa, płynność + rachunek części komputera."""
-    w = r.wy if isinstance(r.wy, dict) else {}
+    w = jd(getattr(r, "wy", None)) or wycena_oferty(int(r.id))
     out = '<div class="sec">Jak bot policzył wartość</div>'
     src = w.get("zrodlo")
     if src == "reczna":
@@ -1545,7 +1609,7 @@ def _wycena_html(r) -> str:
 
 def _pc_parts_html(r) -> str:
     """Komputer: rachunek bota – dokładnie te wartości części, z których bot policzył zysk."""
-    ex = r.pc if isinstance(r.pc, dict) else {}
+    ex = jd(r.pc)
     parts = ex.get("czesci") or {}
     head = '<div class="sec">Części wg bota</div>'
     if not parts:
@@ -1639,7 +1703,7 @@ PART_KEY = {"procesor": "procesor", "cpu": "procesor", "karta": "karta", "gpu": 
 
 def _kosztorys_html(d: dict, r) -> str:
     """Kosztorys agenta obok rachunku bota (komputery) – od razu widać, gdzie bot zawyża albo zaniża."""
-    bot = ((r.pc if isinstance(r.pc, dict) else {}) or {}).get("czesci") or {}
+    bot = jd(r.pc).get("czesci") or {}
     agent, models = {}, {}
     for p in d.get("kosztorys") or []:
         k = PART_KEY.get(str(p.get("czesc", "")).strip().lower(), "reszta")
@@ -1651,7 +1715,7 @@ def _kosztorys_html(d: dict, r) -> str:
                    f'<td class="n">{zl(agent.get(k))}</td><td class="n {c(agent.get(k), bot.get(k))}">{zl(bot.get(k))}</td></tr>'
                    for k in keys)
     k = d.get("_kosztorys") or {}
-    ex = r.pc if isinstance(r.pc, dict) else {}
+    ex = jd(r.pc)
     sum_b = ex.get("wartosc_czesci") if ex.get("wartosc_czesci") is not None else (sum(bot.values()) if bot else None)
     rows += (f'<tr class="sum"><td colspan=2>Suma części</td><td class="n">{zl(k.get("suma", sum(agent.values())))}</td>'
              f'<td class="n">{zl(sum_b)}</td></tr>')
