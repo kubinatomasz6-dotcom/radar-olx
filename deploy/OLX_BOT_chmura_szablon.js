@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.2
+// @version      3.3
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -40,7 +40,7 @@ const PROFIL = 'dyski';
 const AUTO = {
   profiles: ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery'],   // + 'laptopy' (~27 tys. ofert)
   quickEveryMin: 60,          // szybka aktualizacja (nowe ogłoszenia)
-  fullEveryHours: 12,         // pełne skanowanie (zniknięte oferty, zmiany cen)
+  fullEveryHours: 24,         // pełny skan raz na dobę (zniknięte oferty, zmiany cen)
   quickMaxPages: 8,           // „Tylko nowe” bez znanej daty ostatniego skanu: maks. stron na profil (8 × 40 = 320)
   newMaxPages: 25,            // „Tylko nowe” od ostatniego skanu zespołu: do 25 stron (1000 ofert = limit OLX)
   newMarginMin: 10,           // zapas przy dacie ostatniego skanu (oferty dodane w trakcie poprzedniego skanu)

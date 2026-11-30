@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 30.11 – 🔄 Bot v3.3: pełny skan raz na dobę
+Bot ma dwa tryby: „Tylko nowe” (główny przycisk, automatycznie co godzinę – tylko ogłoszenia dodane od ostatniego skanu zespołu) i „Pełny skan” (wykrywa sprzedane / zniknięte oferty i zmiany cen) – teraz automatycznie raz na dobę zamiast co 12 h. Nowy skrypt: Update danych → podmień w Tampermonkey.
+
 ## 30.11 – 📋 Discord: tylko ogólny i changelog
 Serwer jest uproszczony: #💬-ogólny do rozmów i #📋-changelog – tu trafia każda zmiana w Radarze.
 
