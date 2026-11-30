@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.3
+// @version      3.4
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -360,7 +360,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     function settings() { return { ...DEFAULTS, ...(get('olx_settings', {}) || {}) }; }
     function applySettings() {
       const s = settings();
-      AUTO.quickEveryMin = Math.max(15, +s.quickEveryMin || DEFAULTS.quickEveryMin);
+      AUTO.quickEveryMin = Math.max(5, +s.quickEveryMin || DEFAULTS.quickEveryMin);   // „Tylko nowe”: od 5 min, do woli
       AUTO.fullEveryHours = Math.max(2, +s.fullEveryHours || DEFAULTS.fullEveryHours);
       const lo = Math.max(1.5, +s.delayMin || 1.5);                 // nie szybciej niż zwykły użytkownik
       CFG.delayMs = [lo * 1000, Math.max(lo + 0.5, +s.delayMax || 3) * 1000];
@@ -895,7 +895,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         b += card(`<div style="font-size:12px;color:${C.warn}">Karta jest w tle, a przeglądarka nie pozwoliła na liczniki w osobnym wątku – pobieranie może zwolnić. Zostaw tę kartę widoczną.</div>`);
       }
       b += `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">` +
-        card(`<div style="font-size:12px;color:${C.muted}">Szybka aktualizacja</div><div style="font:700 18px ${HEAD};margin-top:4px">${paused ? 'wstrzymana' : inMin(lastQ + AUTO.quickEveryMin * 60e3)}</div>` +
+        card(`<div style="font-size:12px;color:${C.muted}">Tylko nowe</div><div style="font:700 18px ${HEAD};margin-top:4px">${paused ? 'wstrzymana' : inMin(lastQ + AUTO.quickEveryMin * 60e3)}</div>` +
              `<div style="font-size:12px;color:${C.muted};margin-top:2px">co ${AUTO.quickEveryMin} min · ostatnia ${dayTime(lastQ)}</div>`) +
         card(`<div style="font-size:12px;color:${C.muted}">Pełny skan</div><div style="font:700 18px ${HEAD};margin-top:4px">co ${AUTO.fullEveryHours} h</div>` +
              `<div style="font-size:12px;color:${C.muted};margin-top:2px">zespół dzieli się działami</div>`) + `</div>`;
@@ -976,8 +976,9 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         `style="width:84px;min-height:36px;box-sizing:border-box;border-radius:10px;border:1px solid ${C.line};background:${C.chip};color:${C.text};font:500 13px ${MONO};padding:0 10px;text-align:right">` +
         `<span style="color:${C.muted};font-size:12px;width:30px">${suffix[1]}</span></span></label>`;
       let b = sec('Harmonogram') +
-        inp('quickEveryMin', s.quickEveryMin, 15, 5, ['Szybka aktualizacja co', 'min']) +
+        inp('quickEveryMin', s.quickEveryMin, 5, 1, ['Tylko nowe co (np. 10, 30, 60)', 'min']) +
         inp('fullEveryHours', s.fullEveryHours, 2, 1, ['Pełny skan co', 'h']) +
+        `<div style="font-size:12px;color:${C.muted};padding-top:6px">„Tylko nowe” pobiera tylko ogłoszenia dodane od ostatniego skanu zespołu – co 10 min to kilka zapytań do OLX. Najczęściej co 5 min.</div>` +
         sec('Tempo (nie szybciej niż 1,5 s)') +
         inp('delayMin', s.delayMin, 1.5, 0.5, ['Przerwa od', 's']) +
         inp('delayMax', s.delayMax, 2, 0.5, ['Przerwa do', 's']) +
@@ -1072,7 +1073,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
           set('olx_settings', v);
         }
         applySettings();
-        note(`Ustawienia: szybka co ${AUTO.quickEveryMin} min, pełny co ${AUTO.fullEveryHours} h, przerwa ${CFG.delayMs[0] / 1000}–${CFG.delayMs[1] / 1000} s, działy: ${AUTO.profiles.map(x => NAMES[x]).join(', ')}`, 'good');
+        note(`Ustawienia: tylko nowe co ${AUTO.quickEveryMin} min, pełny co ${AUTO.fullEveryHours} h, przerwa ${CFG.delayMs[0] / 1000}–${CFG.delayMs[1] / 1000} s, działy: ${AUTO.profiles.map(x => NAMES[x]).join(', ')}`, 'good');
       } else if (act === 'clearlog') { if (confirm('Wyczyścić dziennik?')) set('olx_journal', []); }
       else if (act === 'unlock') { set('olx_lock', 0); note('Blokada kart zwolniona ręcznie', 'warn'); }
       else if (act === 'dl') {

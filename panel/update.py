@@ -125,7 +125,7 @@ with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy ra
     st.code(SKRYPT, language="javascript", height=180)
     st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu. Nowa wersja skryptu? "
                "Zrób to samo jeszcze raz w istniejącym skrypcie (Ctrl+A → Ctrl+V → Ctrl+S).")
-    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.3.user.js",
+    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.4.user.js",
                        mime="text/javascript")
 
 with st.expander("**Krok 2 – otwórz OLX i zaktualizuj oferty**", expanded=True):
