@@ -747,14 +747,13 @@ ASYSTENT_CSS = """<style>
 .st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
 .ai-zg{position:fixed;left:22px;bottom:72px;z-index:999991;max-width:210px;color:var(--muted);
   font-size:.74rem;line-height:1.35}
-/* telefon: bez przypinania do ekranu (zasłaniało treść) – tekst i przycisk w zwykłym układzie, na samym dole strony */
+.st-key-ai_okno .ai-zg-tel{display:none}
+/* telefon: mały przycisk w rogu, tekst o zgłoszeniach nie wisi nad treścią – jest w środku okienka czatu */
 @media (max-width:640px){
-  .st-key-ai_fab{position:static !important;width:100% !important;margin-top:8px}
-  .st-key-ai_fab button{width:100% !important;box-shadow:none !important}
-  .ai-zg{position:static !important;max-width:none !important;font-size:.8rem;margin-top:18px}
-  [data-testid="stVerticalBlock"] > div:has(> .st-key-ai_fab),
-  [data-testid="stVerticalBlock"] > .st-key-ai_fab{order:9999}
-  [data-testid="stVerticalBlock"] > [data-testid="stElementContainer"]:has(.ai-zg){order:9998}
+  .st-key-ai_fab{left:12px;bottom:12px}
+  .st-key-ai_fab button{min-height:42px !important;padding:6px 14px !important;font-size:.85rem !important}
+  .ai-zg{display:none !important}
+  .st-key-ai_okno .ai-zg-tel{display:block;color:var(--muted);font-size:.8rem;margin-bottom:8px}
 }
 .st-key-ai_okno [data-testid="stChatMessage"]{padding:6px 2px !important;gap:10px !important}
 .st-key-ai_okno [data-testid="stChatMessageContent"] p,.st-key-ai_okno [data-testid="stChatMessageContent"] li{
@@ -795,7 +794,8 @@ def _asystent_okno() -> None:
     from src import agent_czat, llm, sprawdzanie
     with st.container(key="ai_okno"):
         hist = st.session_state.setdefault("ai_hist", [])
-        st.html('<div class="ai-h">🤖 Asystent bazy</div><div class="ai-s">Pyta naszą bazę: oferty, realne ceny '
+        st.html('<div class="ai-zg-tel">Widzisz błąd na stronie? Napisz go tu – zapisze do naprawy.</div>'
+                '<div class="ai-h">🤖 Asystent bazy</div><div class="ai-s">Pyta naszą bazę: oferty, realne ceny '
                 'sprzedaży, historię i okazje. Jedno pytanie ≈ 0,01–0,05 $ i do minuty.</div>')
         ok_ai, why = llm.available()
         dzien = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
