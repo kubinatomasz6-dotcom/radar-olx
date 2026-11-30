@@ -4,7 +4,7 @@ Zapis jak Ekwipunek: plik `obserwowane.json` w prywatnym repo z danymi (src/gith
 online i panelu lokalnego. Bez GitHuba (brak GITHUB_TOKEN / GITHUB_REPO_DANE) – lokalny plik data/obserwowane.json.
 Każda zmiana: wczytaj -> zmień -> zapisz; gdy ktoś zapisał w międzyczasie (Konflikt) – jeszcze raz (3 próby).
 
-Format: {"wersja": 1, "oferty": {"<id>": {"dodal": "Imię", "kiedy": "ISO", "lapki": ["Imię", …],
+Format: {"wersja": 1, "oferty": {"<id>": {"dodal": "Imię", "kiedy": "ISO", "lapki": ["Imię", …], "lapki_dol": […],
                                           "tytul": str, "cena": float, "url": str}}}
 """
 from __future__ import annotations
@@ -89,15 +89,19 @@ def usun(oid: int, osoba: str, plik: Path | None = None) -> dict:
     return _zmien(fn, "Obserwowane: usunięto ogłoszenie", plik)
 
 
-def lapka(oid: int, osoba: str, plik: Path | None = None) -> dict:
-    """👍 – przełącz łapkę osoby (druga łapka tej samej osoby ją cofa)."""
+def lapka(oid: int, osoba: str, plik: Path | None = None, w_dol: bool = False) -> dict:
+    """👍 / 👎 (w_dol=True) – przełącz łapkę osoby: ta sama drugi raz ją cofa, przeciwna zastępuje poprzednią
+    (jedna osoba = najwyżej jedna łapka na ogłoszenie)."""
     def fn(d):
         w = d["oferty"].get(str(int(oid)))
         if not w:
             return
-        lapki = w.setdefault("lapki", [])
-        if osoba in lapki:
-            lapki.remove(osoba)
+        ta, druga = ("lapki_dol", "lapki") if w_dol else ("lapki", "lapki_dol")
+        lista, inna = w.setdefault(ta, []), w.setdefault(druga, [])
+        if osoba in inna:
+            inna.remove(osoba)
+        if osoba in lista:
+            lista.remove(osoba)
         else:
-            lapki.append(osoba)
-    return _zmien(fn, "Obserwowane: łapka", plik)
+            lista.append(osoba)
+    return _zmien(fn, "Obserwowane: łapka w dół" if w_dol else "Obserwowane: łapka", plik)

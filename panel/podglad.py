@@ -13,6 +13,7 @@ import pandas as pd
 import streamlit as st
 
 from panel import common as C
+from panel import galeria
 from panel import widok as W
 from src import podglad
 
@@ -40,8 +41,9 @@ def _obserwuj(i: int, o: dict) -> None:
     w = C.obserwowane_lista().get(str(i))
     if w:
         kto = w.get("dodal", "?")
-        lap = len(w.get("lapki", []))
-        st.page_link("panel/obserwowane.py", label=f"★ Obserwowane (dodał(a): {kto}{f' · 👍 {lap}' if lap else ''})",
+        lap, dol = len(w.get("lapki", [])), len(w.get("lapki_dol", []))
+        glosy = (f" · 👍 {lap}" if lap else "") + (f" · 👎 {dol}" if dol else "")
+        st.page_link("panel/obserwowane.py", label=f"Obserwowane (dodał(a): {kto}{glosy})",
                      icon=":material/star:", width="stretch")
         return
     if not osoba:
@@ -141,13 +143,10 @@ nav[1].html(f'<div class="pg-crumb" style="justify-content:flex-end">{e(C.dzial(
 # ---------------- zdjęcia | tytuł, cena, werdykt ----------------
 left, right = st.columns([1, 1.25], gap="large")
 with left:
-    if o["zdjecia"]:
-        st.image(C.photo_url(o["zdjecia"][0], "800x600"), width="stretch")
-        if len(o["zdjecia"]) > 1:
-            st.image([C.photo_url(u, "200x150") for u in o["zdjecia"][1:9]], width=92)
-    else:
-        st.html('<div style="aspect-ratio:4/3;border-radius:16px;background:var(--soft);display:flex;align-items:center;'
-                'justify-content:center;color:var(--muted)">brak zdjęć</div>')
+    # galeria (panel/galeria.py): duże zdjęcie, strzałki, miniatury, klawiatura, palec, pełny ekran z powiększeniem
+    zd = [u for u in (o["zdjecia"] or []) if isinstance(u, str)][:24]
+    st.iframe(galeria.html([C.photo_url(u, "1000x750") for u in zd], [C.photo_url(u, "160x120") for u in zd],
+                           [C.photo_url(u, "1600x1200") for u in zd], str(o.get("tytul") or ""), C.dark()))
 with right:
     chipy = [o.get("stan"), o.get("miasto"), "Przesyłka OLX" if o["przesylka"] else "tylko odbiór",
              _dni_olx(o.get("dni_na_olx")),

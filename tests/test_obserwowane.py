@@ -34,6 +34,12 @@ def test_dodaj_lapka_usun(tmp_path):
     OB.lapka(5, "Bartek", plik=p)                        # druga łapka cofa
     assert OB.wczytaj(p)[0]["oferty"]["5"]["lapki"] == ["Ala"]
 
+    OB.lapka(5, "Ala", plik=p, w_dol=True)               # w dół zastępuje łapkę w górę
+    d = OB.wczytaj(p)[0]["oferty"]["5"]
+    assert d["lapki"] == [] and d["lapki_dol"] == ["Ala"]
+    OB.lapka(5, "Ala", plik=p, w_dol=True)               # drugi raz cofa
+    assert OB.wczytaj(p)[0]["oferty"]["5"]["lapki_dol"] == []
+
     OB.usun(5, "Bartek", plik=p)                         # nie jego – zostaje
     assert "5" in OB.wczytaj(p)[0]["oferty"]
     OB.usun(5, "Ala", plik=p)

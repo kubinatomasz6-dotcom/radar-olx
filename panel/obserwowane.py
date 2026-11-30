@@ -4,6 +4,7 @@ Każdy z zespołu loguje się swoim PIN-em (src/osoby.py) – wtedy widać, kto 
 pokazuje tylko jego obserwowane. Dodawanie: przycisk ⭐ w Podglądzie oferty albo link / ID ogłoszenia tutaj.
 """
 import html
+import os
 import re
 
 import pandas as pd
@@ -33,17 +34,23 @@ if not O.osoby():
     st.info("Profile osób nie są jeszcze ustawione – w Secrets / .env brakuje `PANEL_OSOBY` "
             "(„Imię1:PIN1, Imię2:PIN2, Imię3:PIN3”). Do tego czasu można tylko przeglądać listę.")
 elif not osoba:
-    with st.container(border=True, key="obs_login"):
-        st.markdown("**Zaloguj się na swój profil** – wpisz swój osobisty PIN (3 cyfry), żeby dodawać ogłoszenia, "
-                    "dawać 👍 i widzieć swoją listę.")
-        c1, c2 = st.columns([2, 1], vertical_alignment="bottom")
-        pin = c1.text_input("Twój PIN", type="password", max_chars=6, key="obs_pin", placeholder="np. 123")
-        if c2.button("Zaloguj", type="primary", width="stretch", key="obs_pin_btn"):
-            kto = O.kto((pin or "").strip())
-            if kto:
-                st.session_state["_osoba"] = kto
-                st.rerun()
-            st.error("Nie znam tego PIN-u.")
+    # profil = PIN, którym wszedłeś na stronę (app.py). Online bez profilu = wejście wspólnym PIN-em zespołu.
+    # Lokalnie (komputer z botem) strona nie pyta o PIN – tylko tu wybór profilu ma sens.
+    if os.getenv("RADAR_ONLINE", "").strip() == "1":
+        c1, c2 = st.columns([4, 1], vertical_alignment="center")
+        c1.info("Jesteś zalogowany wspólnym PIN-em zespołu – bez profilu. Wyloguj się i wejdź **swoim** PIN-em, "
+                "żeby dodawać ogłoszenia i dawać łapki.")
+        if c2.button("Wyloguj", width="stretch", key="obs_wyloguj"):
+            st.session_state.update({"_wyloguj": True, "_zalogowany": False})
+            st.session_state.pop("_rk", None)
+            st.session_state.pop("_osoba", None)
+            st.rerun()
+    else:
+        imiona = sorted(set(O.osoby().values()))
+        wyb = st.segmented_control("Kim jesteś? (panel lokalny nie pyta o PIN)", imiona, key="obs_kto_lok")
+        if wyb:
+            st.session_state["_osoba"] = wyb
+            st.rerun()
 
 # ---- dodawanie ----
 df = C.load_offers()
@@ -98,7 +105,8 @@ if not pokaz:
 
 idx = df.set_index("id")
 wiersze = sorted(pokaz.items(), key=lambda kv: kv[1].get("kiedy", ""), reverse=True)       # najnowsze…
-wiersze = sorted(wiersze, key=lambda kv: len(kv[1].get("lapki", [])), reverse=True)   # najwięcej 👍 na górze
+wiersze = sorted(wiersze, key=lambda kv: len(kv[1].get("lapki", [])) - len(kv[1].get("lapki_dol", [])),
+                 reverse=True)                                                        # bilans 👍 − 👎 na górze
 
 
 def _kiedy(iso: str) -> str:
@@ -117,7 +125,7 @@ for oid, w in wiersze:
     zysk = r.zysk if r is not None and "zysk" in r else None
     werdykt = (r.werdykt_ui if r is not None and "werdykt_ui" in r else None) or ""
     foto = (r.foto if r is not None and "foto" in r else None) or ""
-    lapki = w.get("lapki", [])
+    lapki, dol = w.get("lapki", []), w.get("lapki_dol", [])
     with st.container(border=True, key=f"obs_o_{i}"):
         if C.telefon():
             kol = st.columns([1, 3])
@@ -137,23 +145,28 @@ for oid, w in wiersze:
                   ' · <span style="color:var(--bad, #c0392b)">zniknęło z OLX</span>')
         info += (f'<br><span style="color:var(--muted)">dodane przez: <b>{html.escape(str(w.get("dodal", "?")))}</b>'
                  f' · {_kiedy(w.get("kiedy", ""))}{stan_o}</span>')
-        if lapki:
-            info += (f'<br><span style="color:var(--muted)">👍 {len(lapki)}: '
-                     f'{html.escape(", ".join(lapki))}</span>')
+        glosy = [f"👍 {len(lapki)}: {', '.join(lapki)}" if lapki else "",
+                 f"👎 {len(dol)}: {', '.join(dol)}" if dol else ""]
+        if any(glosy):
+            info += f'<br><span style="color:var(--muted)">{html.escape(" · ".join(x for x in glosy if x))}</span>'
         kol[1].markdown(info, unsafe_allow_html=True)
         akcje = kol[-1] if not C.telefon() else kol[1]
         if osoba:
             b1, b2 = akcje.columns(2)
-            dalem = osoba in lapki
-            if b1.button(f"👍 {len(lapki)}", key=f"obs_l_{i}", type="primary" if dalem else "secondary",
-                         width="stretch", help="Cofnij łapkę" if dalem else "Daj łapkę w górę"):
+            gora, wdol = osoba in lapki, osoba in dol
+            if b1.button(f"👍 {len(lapki)}", key=f"obs_l_{i}", type="primary" if gora else "secondary",
+                         width="stretch", help="Cofnij łapkę" if gora else "Łapka w górę – warto kupić"):
                 OB.lapka(i, osoba)
                 _po_zmianie("👍 Zapisano")
-            if w.get("dodal") == osoba and b2.button("Usuń", key=f"obs_u_{i}", width="stretch",
-                                                     help="Usuń z obserwowanych (tylko Ty możesz – Ty dodałeś)"):
+            if b2.button(f"👎 {len(dol)}", key=f"obs_d_{i}", type="primary" if wdol else "secondary",
+                         width="stretch", help="Cofnij łapkę" if wdol else "Łapka w dół – nie warto"):
+                OB.lapka(i, osoba, w_dol=True)
+                _po_zmianie("👎 Zapisano")
+            if w.get("dodal") == osoba and akcje.button("Usuń", key=f"obs_u_{i}", width="stretch",
+                                                        help="Usuń z obserwowanych (tylko Ty możesz – Ty dodałeś)"):
                 OB.usun(i, osoba)
                 _po_zmianie("Usunięto z obserwowanych")
-        elif lapki:
-            akcje.caption(f"👍 {len(lapki)}")
+        elif lapki or dol:
+            akcje.caption(f"👍 {len(lapki)} · 👎 {len(dol)}")
         if r is not None and isinstance(r.url, str) and r.url:
             akcje.link_button("OLX ↗", r.url, width="stretch", disabled=aktywna is False)
