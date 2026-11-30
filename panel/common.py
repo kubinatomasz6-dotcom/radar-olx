@@ -730,6 +730,105 @@ def stan_danych() -> dict | None:
 KOLOR_STANU = {"🟢": "#10B981", "🟡": "#F59E0B", "🔴": "#EF4444"}
 
 
+@st.cache_resource
+def _ai_licznik() -> dict:
+    """Koszt asystenta na serwerze od północy {dzień: $} – online baza jest tylko do odczytu (koszt nie trafia do
+    tabeli agent_czat), więc dzienny limit AI liczymy też tutaj."""
+    return {}
+
+
+ASYSTENT_CSS = """<style>
+.st-key-ai_fab{position:fixed;left:18px;bottom:18px;z-index:999991;width:auto !important}
+.st-key-ai_fab button{border-radius:999px !important;padding:10px 18px !important;min-height:48px !important;
+  font-weight:700 !important;box-shadow:0 8px 24px rgba(15,23,42,.22) !important}
+[data-testid="stPopoverBody"]:has(.st-key-ai_okno){width:min(440px,94vw) !important;max-width:94vw !important;
+  max-height:78vh !important;overflow-y:auto !important;border-radius:18px !important}
+.st-key-ai_okno .ai-h{display:flex;align-items:center;gap:8px;font-weight:800;font-size:1.05rem}
+.st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
+</style>"""
+
+PODPOWIEDZI_AI = ["Po ile realnie sprzedaje się RTX 3060 12GB?", "Ile jest teraz aktywnych ofert w każdym dziale?",
+                  "Najlepsze okazje do 1000 zł z Przesyłką OLX", "Które dyski NVMe 1 TB schodzą najszybciej?"]
+
+
+def asystent() -> None:
+    """🤖 Asystent bazy – wysuwane okienko w lewym dolnym rogu każdej strony (src/agent_czat.py, cel="asystent").
+    Pytania o naszą bazę (oferty, ceny sprzedaży, historia, okazje); tylko narzędzia do odczytu. Fragment – pytanie
+    przelicza samo okienko, nie całą stronę."""
+    st.html(ASYSTENT_CSS)
+    with st.container(key="ai_fab"):
+        with st.popover("Asystent AI", icon=":material/smart_toy:", type="primary", key="ai_pop"):
+            _asystent_okno()
+
+
+def _odswiez_okno() -> None:
+    """Przelicz samo okienko; gdy okienko liczy się w pełnym przebiegu strony – całą stronę."""
+    try:
+        st.rerun(scope="fragment")
+    except st.errors.StreamlitAPIException:
+        st.rerun()
+
+
+@st.fragment
+def _asystent_okno() -> None:
+    from src import agent_czat, llm, sprawdzanie
+    with st.container(key="ai_okno"):
+        hist = st.session_state.setdefault("ai_hist", [])
+        st.html('<div class="ai-h">🤖 Asystent bazy</div><div class="ai-s">Pyta naszą bazę: oferty, realne ceny '
+                'sprzedaży, historię i okazje. Jedno pytanie ≈ 0,01–0,05 $ i do minuty.</div>')
+        ok_ai, why = llm.available()
+        dzien = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
+        licz = _ai_licznik()
+        spent = (ai_spent_today() or 0.0) + licz.get(dzien, 0.0)
+        try:
+            limit = float(sprawdzanie._cfg().get("auto_limit_usd_dzien", 1.0))
+        except Exception:                                # noqa: BLE001
+            limit = 1.0
+        box = st.container(height=360 if hist else "content", border=False)
+        with box:
+            for m in hist[-12:]:
+                with st.chat_message(m["role"], avatar="🧑" if m["role"] == "user" else "🤖"):
+                    st.markdown(m["content"])
+                    if m.get("koszt") is not None:
+                        st.caption(f"{m['koszt']:.4f} $".replace(".", ","))
+        def _pill() -> None:                         # podpowiedź = jednorazowe pytanie, pole od razu czyste
+            st.session_state["ai_pending"] = st.session_state.get("ai_pill")
+            st.session_state["ai_pill"] = None
+
+        if not hist:
+            st.pills("Przykłady", PODPOWIEDZI_AI, label_visibility="collapsed", key="ai_pill", on_change=_pill)
+        pick = st.session_state.pop("ai_pending", None)
+        q = st.chat_input("Zapytaj o naszą bazę…", key="ai_q", disabled=not ok_ai or spent >= limit)
+        if not ok_ai:
+            st.caption(f"AI niedostępne: {why}")
+        elif spent >= limit:
+            st.caption(f"Dzienny limit AI ({limit:.2f} $) wykorzystany – wróci jutro.".replace(".", ","))
+        pytanie = q or pick
+        if hist and st.button("Nowa rozmowa", icon=":material/delete:", type="tertiary", key="ai_nowa"):
+            st.session_state["ai_hist"] = []
+            _odswiez_okno()
+        if pytanie and ok_ai and spent < limit:
+            with box:
+                with st.chat_message("user", avatar="🧑"):
+                    st.markdown(pytanie)
+                with st.chat_message("assistant", avatar="🤖"):
+                    with st.spinner("Sprawdzam w bazie…"):
+                        try:
+                            with connect() as c:
+                                res = agent_czat.answer(c, load_offers(),
+                                                        [{"role": m["role"], "content": m["content"]} for m in hist],
+                                                        pytanie, kto=st.session_state.get("_osoba") or "",
+                                                        cel="asystent", timeout=120)
+                        except RuntimeError as e:
+                            st.error(str(e))
+                            return
+            licz[dzien] = licz.get(dzien, 0.0) + float(res.get("koszt_usd") or 0)
+            hist += [{"role": "user", "content": pytanie},
+                     {"role": "assistant", "content": res["odpowiedz"], "koszt": res["koszt_usd"]}]
+            ai_spent_today.clear()
+            _odswiez_okno()
+
+
 @st.cache_data(ttl=30, show_spinner=False)
 def obserwowane_lista() -> dict:
     """⭐ Obserwowane zespołu (src/obserwowane.py) – wspólny odczyt dla strony Obserwowane i Podglądu (30 s).

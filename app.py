@@ -245,4 +245,5 @@ PAGES = {
 nav = st.navigation(PAGES, position="hidden")          # menu boczne rysuje C.sidebar_tools (projekt 28.11)
 C.sidebar_tools(PAGES, nav, logout=ONLINE or bool(os.getenv("PANEL_HASLO", "").strip() or os.getenv("PANEL_PIN", "")
                                                        .strip() or O.osoby()) and not _lokalnie())
+C.asystent()                                          # 🤖 wysuwane okienko asystenta bazy (lewy dolny róg)
 nav.run()
