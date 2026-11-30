@@ -747,13 +747,10 @@ ASYSTENT_CSS = """<style>
 .st-key-ai_okno .ai-s{color:var(--muted);font-size:.8rem;margin-top:2px}
 .ai-zg{position:fixed;left:22px;bottom:72px;z-index:999991;max-width:210px;color:var(--muted);
   font-size:.74rem;line-height:1.35}
-.st-key-ai_okno .ai-zg-tel{display:none}
-/* telefon: mały przycisk w rogu, tekst o zgłoszeniach nie wisi nad treścią – jest w środku okienka czatu */
+/* telefon: to samo co na komputerze – przycisk w rogu, nad nim zwykły tekst (węższy, mniejszy) */
 @media (max-width:640px){
   .st-key-ai_fab{left:12px;bottom:12px}
-  .st-key-ai_fab button{min-height:42px !important;padding:6px 14px !important;font-size:.85rem !important}
-  .ai-zg{display:none !important}
-  .st-key-ai_okno .ai-zg-tel{display:block;color:var(--muted);font-size:.8rem;margin-bottom:8px}
+  .ai-zg{left:14px;bottom:66px;max-width:180px;font-size:.7rem}
 }
 .st-key-ai_okno [data-testid="stChatMessage"]{padding:6px 2px !important;gap:10px !important}
 .st-key-ai_okno [data-testid="stChatMessageContent"] p,.st-key-ai_okno [data-testid="stChatMessageContent"] li{
@@ -794,8 +791,7 @@ def _asystent_okno() -> None:
     from src import agent_czat, llm, sprawdzanie
     with st.container(key="ai_okno"):
         hist = st.session_state.setdefault("ai_hist", [])
-        st.html('<div class="ai-zg-tel">Widzisz błąd na stronie? Napisz go tu – zapisze do naprawy.</div>'
-                '<div class="ai-h">🤖 Asystent bazy</div><div class="ai-s">Pyta naszą bazę: oferty, realne ceny '
+        st.html('<div class="ai-h">🤖 Asystent bazy</div><div class="ai-s">Pyta naszą bazę: oferty, realne ceny '
                 'sprzedaży, historię i okazje. Jedno pytanie ≈ 0,01–0,05 $ i do minuty.</div>')
         ok_ai, why = llm.available()
         dzien = pd.Timestamp.now(tz="UTC").strftime("%Y-%m-%d")
