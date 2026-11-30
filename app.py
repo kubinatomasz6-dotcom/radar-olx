@@ -4,12 +4,15 @@ Uruchom:  streamlit run app.py   (albo panel.bat) -> http://localhost:8501
 Motyw jasny / ciemny: przełącznik w menu bocznym (kolory: .streamlit/config.toml).
 Poprzednie wersje panelu: backup/.
 """
+import hashlib
 import hmac
 import json
 import os
 import time
 
 import streamlit as st
+
+from src import osoby as O
 
 st.set_page_config(page_title="Radar OLX", page_icon=":material/radar:", layout="wide")
 
@@ -33,7 +36,7 @@ def _sekrety_do_env() -> list[str]:
 SEKRETY = _sekrety_do_env()
 if os.path.isdir("/mount/src") and os.getenv("RADAR_ONLINE", "").strip() != "1":   # Streamlit Cloud bez konfiguracji
     st.error("Strona nie jest skonfigurowana: w **Manage app → ⋮ → Settings → Secrets** brakuje `RADAR_ONLINE = \"1\"`"
-             " (i reszty: GITHUB_TOKEN, GITHUB_REPO_DANE, GITHUB_REPO_KOD, PANEL_HASLO). "
+             " (i reszty: GITHUB_TOKEN, GITHUB_REPO_DANE, GITHUB_REPO_KOD, PANEL_PIN / PANEL_OSOBY). "
              f"Widzę teraz w Secrets: {', '.join(SEKRETY) or 'nic'}.")
     st.stop()
 
@@ -107,12 +110,24 @@ def _blokada_pin() -> int:
 
 
 def _haslo_ok() -> bool:
-    """Hasło zespołu (PANEL_HASLO) – online zawsze, lokalnie tylko dla wejść z internetu (np. tunel)."""
-    haslo = os.getenv("PANEL_HASLO", "").strip()
-    if ONLINE and not haslo:                             # strona w internecie bez hasła = otwarta dla każdego
-        st.error("Strona online wymaga PINu (PANEL_HASLO) w Secrets – ustaw go w ustawieniach aplikacji.")
-        return False
-    if not haslo or st.session_state.get("_zalogowany"):
+    """Logowanie PIN-em – online zawsze, lokalnie tylko dla wejść z internetu (np. tunel).
+    PIN zespołu: PANEL_PIN (albo cyfry ze starego PANEL_HASLO), osobiste PIN-y: PANEL_OSOBY (src/osoby.py).
+    PANEL_HASLO nie jest już potrzebne: bez niego klucz do podpisu zapamiętanego logowania liczymy z PIN-ów i tokenu
+    GitHub (sekrety serwera, nigdy nie trafiają do przeglądarki)."""
+    stare_haslo = os.getenv("PANEL_HASLO", "").strip()
+    pin_zespolu = os.getenv("PANEL_PIN", "").strip()
+    if not pin_zespolu and stare_haslo:
+        import re as _re0
+        pin_zespolu = "".join(_re0.findall(r"\d", stare_haslo)) or stare_haslo
+    if not (pin_zespolu or O.osoby()):
+        if ONLINE:                                       # strona w internecie bez PIN-u = otwarta dla każdego
+            st.error("Strona online wymaga PIN-u: w Secrets ustaw PANEL_PIN (PIN zespołu) albo PANEL_OSOBY "
+                     "(„Imię:PIN, …”).")
+            return False
+        return True
+    haslo = stare_haslo or hashlib.sha256("|".join(
+        ["radar", pin_zespolu, os.getenv("PANEL_OSOBY", ""), os.getenv("GITHUB_TOKEN", "")]).encode()).hexdigest()
+    if st.session_state.get("_zalogowany"):
         return True
     wylogowany = st.session_state.get("_wyloguj")
     if wylogowany:                                       # po „Wyloguj”: zapamiętanie kasujemy, nie wpuszczamy z niego
@@ -141,15 +156,20 @@ def _haslo_ok() -> bool:
         st.session_state["_rk"] = znak                   # do linków w nowej karcie (panel/widok._rk)
         st.session_state["_ciastko"] = znak              # odśwież zapamiętanie (rok od ostatniej wizyty)
         return True
+    # osobisty PIN (src/osoby.py): podpis osoby w ciasteczku / ?rk= -> zalogowany na jej profil
+    osoba = None if wylogowany else (O.z_znaku(haslo, cookie) or O.z_znaku(haslo, rk))
+    if osoba:
+        podpis = O.znak(haslo, osoba)
+        st.session_state.update({"_zalogowany": True, "_osoba": osoba, "_rk": podpis, "_ciastko": podpis})
+        return True
     if rk and not wylogowany:                            # stary podpis (hasło zmienione) – wyczyść, nie zapętlaj
         _pamiec_js("")
     elif not wylogowany:
         _pamiec_js(None)                                 # zajrzyj do localStorage i zaloguj, jeśli jest podpis
     # ---- ekran PIN (28.11, v2): klawiatura w przeglądarce (bez przeładowań), sprawdza serwer po ?pin=… ----
-    # PIN = PANEL_PIN, a bez niego cyfry z PANEL_HASLO (np. „abc123” -> 123) – działa bez zmiany Secrets
-    import re as _re
+    # PIN zespołu = pin_zespolu (wyżej); bez niego wpuszczają tylko osobiste PIN-y (PANEL_OSOBY)
     from panel import logowanie as L
-    pin = (os.getenv("PANEL_PIN", "").strip() or "".join(_re.findall(r"\d", haslo)) or haslo)
+    pin = pin_zespolu
     blokada = _blokada_pin()
     wpis = st.session_state.pop("_pin_proba", None)   # z ukrytego pola (klawiatura w ramce)
     if wpis is None and st.query_params.get("pin") is not None:   # zapas: ?pin=…
@@ -159,10 +179,16 @@ def _haslo_ok() -> bool:
     if wpis is not None:
         st.session_state["_pin_n"] = st.session_state.get("_pin_n", 0) + 1
         wpis = wpis if isinstance(wpis, str) else ""
-        if not blokada and hmac.compare_digest(wpis, pin):
+        osoba = None if blokada else O.kto(wpis)         # osobisty PIN -> profil tej osoby
+        if not blokada and (osoba or (pin and hmac.compare_digest(wpis, pin))):
+            podpis = O.znak(haslo, osoba) if osoba else znak
             st.session_state["_zalogowany"] = True
-            st.session_state["_rk"] = znak
-            st.session_state["_ciastko"] = znak          # zapamiętaj urządzenie – PIN tylko za pierwszym razem
+            st.session_state["_rk"] = podpis
+            st.session_state["_ciastko"] = podpis        # zapamiętaj urządzenie – PIN tylko za pierwszym razem
+            if osoba:
+                st.session_state["_osoba"] = osoba
+            else:
+                st.session_state.pop("_osoba", None)
             st.session_state.pop("_wyloguj", None)
             st.rerun()
         if not blokada:
@@ -179,7 +205,7 @@ def _haslo_ok() -> bool:
 
     st.text_input("PIN", key="pin_wpis", on_change=_pin_wpisany, label_visibility="collapsed")
     with st.container(key="pinekran"):
-        st.iframe(L.strona(len(pin), blad, bool(blokada), st.session_state.get("_pin_n", 0)), height=700)
+        st.iframe(L.strona(len(pin) or max(map(len, O.osoby()), default=3), blad, bool(blokada), st.session_state.get("_pin_n", 0)), height=700)
     return False
 
 
@@ -199,6 +225,7 @@ PAGES = {
         st.Page("panel/swieze.py", title="Świeże ogłoszenia", icon=":material/local_fire_department:", default=True),
         st.Page("panel/oferty.py", title="Wszystkie oferty", icon=":material/table_rows:", url_path="oferty"),
         st.Page("panel/szukaj.py", title="Szukaj", icon=":material/search:", url_path="szukaj"),
+        st.Page("panel/obserwowane.py", title="Obserwowane", icon=":material/star:", url_path="obserwowane"),
         st.Page("panel/update.py", title="Update danych", icon=":material/sync:", url_path="update"),
     ],
     "Więcej": [
@@ -216,5 +243,6 @@ PAGES = {
     ],
 }
 nav = st.navigation(PAGES, position="hidden")          # menu boczne rysuje C.sidebar_tools (projekt 28.11)
-C.sidebar_tools(PAGES, nav, logout=ONLINE or bool(os.getenv("PANEL_HASLO", "").strip()) and not _lokalnie())
+C.sidebar_tools(PAGES, nav, logout=ONLINE or bool(os.getenv("PANEL_HASLO", "").strip() or os.getenv("PANEL_PIN", "")
+                                                       .strip() or O.osoby()) and not _lokalnie())
 nav.run()

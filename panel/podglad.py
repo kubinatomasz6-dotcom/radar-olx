@@ -32,6 +32,31 @@ def _dane(i):
 e = html.escape
 
 
+def _obserwuj(i: int, o: dict) -> None:
+    """⭐ Obserwuj / ★ Obserwujesz (panel/obserwowane.py) – zapis pod imieniem osoby z osobistego PIN-u."""
+    from src import obserwowane as OB
+    from src import osoby as O
+    osoba = st.session_state.get("_osoba")
+    w = C.obserwowane_lista().get(str(i))
+    if w:
+        kto = w.get("dodal", "?")
+        lap = len(w.get("lapki", []))
+        st.page_link("panel/obserwowane.py", label=f"★ Obserwowane (dodał(a): {kto}{f' · 👍 {lap}' if lap else ''})",
+                     icon=":material/star:", width="stretch")
+        return
+    if not osoba:
+        st.button("⭐ Obserwuj", key=f"obs_{i}", width="stretch", disabled=True,
+                  help="Zaloguj się swoim osobistym PIN-em (strona Obserwowane), żeby dodawać ogłoszenia"
+                       if O.osoby() else "Profile osób nie są jeszcze ustawione (PANEL_OSOBY)")
+        return
+    if st.button("⭐ Obserwuj", key=f"obs_{i}", width="stretch",
+                 help="Dodaj do obserwowanych zespołu – zobaczysz je w zakładce Obserwowane"):
+        OB.dodaj(i, osoba, str(o.get("tytul") or ""), o.get("cena"), str(o.get("link") or ""))
+        C.obserwowane_lista.clear()
+        st.toast("⭐ Dodano do obserwowanych")
+        st.rerun()
+
+
 def _dni_olx(n) -> str | None:
     """0 -> „dziś na OLX”, 1 -> „1 dzień na OLX”, inaczej „N dni na OLX”."""
     if n is None:
@@ -213,6 +238,7 @@ with right:
                                           help="AI czyta opis i dane z naszej bazy i pisze wiadomość, która zbija "
                                                "cenę (jedno kliknięcie = jedno zapytanie do AI)"):
         _napisz()
+    _obserwuj(oid, o)
     # ✉️ wiadomość do sprzedawcy (28.11): pisze AI na podstawie opisu i wszystkich danych, zawsze celuje w niższą cenę;
     # kwota tylko w ramce wyżej (Z-2.6). Oferta zniknięta z OLX – bez wiadomości i bez wywołania AI (Z-2.7).
     if o["aktywna"]:

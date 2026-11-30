@@ -730,6 +730,17 @@ def stan_danych() -> dict | None:
 KOLOR_STANU = {"🟢": "#10B981", "🟡": "#F59E0B", "🔴": "#EF4444"}
 
 
+@st.cache_data(ttl=30, show_spinner=False)
+def obserwowane_lista() -> dict:
+    """⭐ Obserwowane zespołu (src/obserwowane.py) – wspólny odczyt dla strony Obserwowane i Podglądu (30 s).
+    Po zapisie: obserwowane_lista.clear()."""
+    from src import obserwowane as OB
+    try:
+        return OB.wczytaj()[0].get("oferty", {})
+    except Exception:                                    # noqa: BLE001 – brak sieci / GitHuba
+        return {}
+
+
 def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
     """Menu boczne: logo, świeżość danych, strony w sekcjach (aktywna podświetlona), motyw, koszt AI, wyloguj."""
     sb = st.sidebar
@@ -770,6 +781,8 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
         st.session_state.motyw = "🌙 Ciemny" if ciemny else "☀️ Jasny"
     sb.segmented_control("Motyw", list(THEMES), key="motyw", on_change=_on_theme, width="stretch",
                          label_visibility="collapsed", help="Zapamiętany w tej przeglądarce.")
+    if st.session_state.get("_osoba"):               # osobisty PIN (src/osoby.py) – profil w Obserwowanych
+        sb.html(f'<div class="sb-foot"><span>👤 <b>{esc(st.session_state["_osoba"])}</b></span></div>')
     spent = ai_spent_today()
     l, r = sb.columns([3, 2], vertical_alignment="center")
     l.html('<div class="sb-foot"><span>AI dziś <b>%s</b></span></div>'
@@ -777,6 +790,7 @@ def sidebar_tools(groups: dict, nav, logout: bool = False) -> None:
     if logout and r.button("Wyloguj", icon=":material/logout:", type="tertiary", key="btn_wyloguj"):
         st.session_state["_wyloguj"] = True
         st.session_state.pop("_rk", None)
+        st.session_state.pop("_osoba", None)
         st.session_state["_zalogowany"] = False
         st.rerun()
     mode = st.session_state.pop("_motyw_zmien", None)

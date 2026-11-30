@@ -200,7 +200,8 @@ def link_produktu(klucz: str, z: str | None = None, zid=None) -> str:
 
 POWROT = {"swieze": ("panel/swieze.py", "Świeże ogłoszenia"), "oferty": ("panel/oferty.py", "Wszystkie oferty"),
           "szukaj": ("panel/szukaj.py", "Szukaj"), "wyceny": ("panel/cennik.py", "Wyceny OLX"),
-          "produkt": ("panel/produkt.py", "Profil produktu"), "oferta": ("panel/podglad.py", "Podgląd oferty")}
+          "produkt": ("panel/produkt.py", "Profil produktu"), "oferta": ("panel/podglad.py", "Podgląd oferty"),
+          "obserwowane": ("panel/obserwowane.py", "Obserwowane")}
 
 
 def powrot(domyslnie: str = "swieze", where=None) -> None:
