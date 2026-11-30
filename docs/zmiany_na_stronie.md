@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 30.11 – 🛠️ Bot v3.5: poprawka „Tylko nowe” – WAŻNE, podmień skrypt
+OLX układa listę „od najnowszych” po dacie odświeżenia ogłoszenia, nie dodania. Wersje 3.2–3.4 przez to mogły kończyć skan za wcześnie i gubić nowe oferty. v3.5 zbiera wszystko, co dodane albo odświeżone od ostatniego skanu. Podmień skrypt: Update danych → skopiuj albo pobierz i wgraj do Tampermonkey.
+
 ## 30.11 – 📡 Stan Radaru na górze Discorda
 Na górze serwera jest kategoria „📡 STAN RADARU”: świeżość danych (🟢/🟡/🔴), ostatni pełny skan, ile jest okazji (kupuj / negocjuj), najlepszy zarobek, nowe ogłoszenia i sprzedaże z ostatniej doby. Nazwy odświeżają się co godzinę.
 

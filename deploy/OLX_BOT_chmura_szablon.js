@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.4
+// @version      3.5
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -275,20 +275,24 @@ const OLX = (() => {
       if (all.count != null && all.count > CFG.maxResults) await crawl(job, jl);
     }
 
-    // „Tylko nowe” (v3.2): od najnowszych, TYLKO oferty dodane po ostatnim skanie działu w całym zespole (opts.since,
-    // z małym zapasem) – zatrzymuje się na pierwszej starszej. Bez znanej daty: jak dawniej, do quickMaxPages stron.
+    // „Tylko nowe” (v3.5): od najnowszych, oferty DODANE albo ODŚWIEŻONE po ostatnim skanie działu w całym zespole
+    // (opts.since, z małym zapasem). Uwaga (sprawdzone 30.11 na danych): lista OLX „od najnowszych” jest ułożona po
+    // dacie ODŚWIEŻENIA (last_refresh_time), nie dodania – stare ogłoszenia po odświeżeniu wracają na górę, a wyróżnione
+    // wiszą na każdej stronie. Dlatego: liczymy datę odświeżenia i kończymy dopiero na stronie, na której NIE MA ani
+    // jednej świeżej oferty (v3.2–3.4 kończyło na pierwszej starszej i gubiło nowe oferty dalej na liście).
     async function runQuick(job, jl) {
       const since = opts.since ? new Date(opts.since).getTime() - AUTO.newMarginMin * 60e3 : 0;
       const maxPages = since ? AUTO.newMaxPages : AUTO.quickMaxPages;
+      const swiezosc = a => Math.max(Date.parse(a.last_refresh_time || a.lastRefreshTime || '') || 0,
+                                     Date.parse(a.created_time || a.createdTime || '') || 0);
       let p = 0, granica = false;
       for (; p < maxPages; p++) {
         const page = await query(job, null, null, p * CFG.pageSize);
         if (p === 0) { jl.total = page.count; checkCategory(job, page); }
-        const created = a => Date.parse(a.created_time || a.createdTime || '') || 0;
-        const nowe = since ? page.ads.filter(a => !created(a) || created(a) >= since) : page.ads;
+        const nowe = since ? page.ads.filter(a => !swiezosc(a) || swiezosc(a) >= since) : page.ads;
         nowe.forEach(ad => keep(job, ad));
         if (!page.ads.length) { granica = true; break; }
-        if (since && nowe.length < page.ads.length) { granica = true; break; }    // doszliśmy do starszych – koniec
+        if (since && !nowe.length) { granica = true; break; }      // cała strona sprzed ostatniego skanu – koniec
       }
       jl.nowe = S.ads.size;
       if (since && !granica && p >= maxPages)
