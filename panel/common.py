@@ -1223,6 +1223,40 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     return wspolne_napisy(df)
 
 
+BEZ_DRUGIEJ = "— bez drugiej cechy —"
+KIERUNKI = ["malejąco", "rosnąco"]
+
+
+def sortowanie(cechy: dict, klucz: str, gdzie=None, domyslna: str | None = None) -> tuple[list, list]:
+    """Sortowanie po 1 albo 2 cechach z kierunkiem (malejąco / rosnąco) – przycisk „Sortuj: Zarobek ↓” z okienkiem.
+    cechy: {etykieta: kolumna}. -> (kolumny, ascending) do DataFrame.sort_values."""
+    ss = st.session_state
+    k1, d1, k2, d2 = klucz + "_s1", klucz + "_d1", klucz + "_s2", klucz + "_d2"
+    opts = list(cechy)
+    if ss.get(k1) not in opts:
+        ss[k1] = domyslna if domyslna in opts else opts[0]
+    if ss.get(k2) not in [BEZ_DRUGIEJ, *opts]:
+        ss[k2] = BEZ_DRUGIEJ
+    for k in (d1, d2):
+        if ss.get(k) not in KIERUNKI:
+            ss[k] = KIERUNKI[0]                           # domyślnie malejąco
+    strz = {"malejąco": "↓", "rosnąco": "↑"}
+    etykieta = f"Sortuj: {ss[k1]} {strz[ss[d1]]}" + (f", {ss[k2]} {strz[ss[d2]]}" if ss[k2] != BEZ_DRUGIEJ else "")
+    with (gdzie or st).popover(etykieta, icon=":material/swap_vert:", width="stretch"):
+        a, b = st.columns([1.6, 1], vertical_alignment="bottom")
+        a.selectbox("Sortuj według", opts, key=k1)
+        b.segmented_control("Kierunek", KIERUNKI, key=d1, width="stretch")
+        c, d = st.columns([1.6, 1], vertical_alignment="bottom")
+        c.selectbox("Potem według (gdy pierwsza cecha równa)", [BEZ_DRUGIEJ, *opts], key=k2)
+        d.segmented_control("Kierunek ", KIERUNKI, key=d2, width="stretch", disabled=ss.get(k2) == BEZ_DRUGIEJ)
+        st.caption("Data wystawienia malejąco = od najnowszych, rosnąco = od najstarszych.")
+    by, asc = [cechy[ss[k1]]], [(ss.get(d1) or KIERUNKI[0]) == "rosnąco"]
+    if ss[k2] != BEZ_DRUGIEJ and ss[k2] != ss[k1]:
+        by.append(cechy[ss[k2]])
+        asc.append((ss.get(d2) or KIERUNKI[0]) == "rosnąco")
+    return by, asc
+
+
 def wycena_oferty(oid: int) -> dict:
     """Opis wyceny jednej oferty (features.wycena) – do karty szczegółów; ramka ofert go nie trzyma (pamięć)."""
     try:

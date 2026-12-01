@@ -56,16 +56,15 @@ with st.container(horizontal=True, key="hx_bar2", vertical_alignment="center"):
 pool = act[act.profile == prof] if prof else act
 
 # ---------------- filtry (zawsze widoczne; telefon: po dwa w rzędzie) ----------------
-SORT = {"Największy zarobek": (["zysk"], [False]),
-        "Najnowsze": (["wystawiono_ts" if SWIEZE else "na_olx_ts"], [False]),
-        "Najtaniej vs rynek": (["vs_market_pct"], [True]),
-        "Najtańsze": (["price"], [True]),
-        **({"Zł za TB": (["pln_per_tb"], [True])} if prof == "dyski" else {})}
+# sortowanie po 1–2 cechach z kierunkiem (C.sortowanie); „Data wystawienia” = chronologicznie
+CECHY = {"Zarobek": "zysk", "Data wystawienia": "wystawiono_ts" if SWIEZE else "na_olx_ts", "Cena": "price",
+         "Sprzedamy za": "wartosc", "Vs rynek": "vs_market_pct", "Dni na OLX": "dni_olx",
+         **({"Zł za TB": "pln_per_tb"} if prof == "dyski" else {})}
 DOSTAWA = ["Każda dostawa", "Przesyłka lub " + C.pref_city(), "Przesyłka OLX", C.pref_city()]
 opcje_gdzie = st
 if MOB:                                         # Z-3.6 (SW-15): telefon – poza wyszukiwarką wszystko pod „Filtry (n)”
     ss = st.session_state                       # ile filtrów odbiega od domyślnych (wartości z poprzedniego przebiegu)
-    n_flt = ((ss.get(KP + "dost") not in (None, DOSTAWA[0])) + (ss.get(KP + "sort") not in (None, "Największy zarobek"))
+    n_flt = ((ss.get(KP + "dost") not in (None, DOSTAWA[0])) + (ss.get(KP + "sort_s1") not in (None, "Zarobek"))
              + bool(ss.get(KP + "od")) + bool(ss.get(KP + "do")) + bool(ss.get(KP + "zysk"))
              + (ss.get(KP + "najpierw") is False) + bool(ss.get(KP + "ukryte")))
     f0 = st.container()
@@ -80,7 +79,7 @@ else:
 szukaj = f[0].text_input("Szukaj", placeholder="🔍 Szukaj: tytuł, model, miasto", label_visibility="collapsed",
                          key=KP + "q")
 dostawa = f[1].selectbox("Dostawa", DOSTAWA, label_visibility="collapsed", key=KP + "dost")
-sort = f[2].selectbox("Sortuj", list(SORT), label_visibility="collapsed", key=KP + "sort")
+by, asc = C.sortowanie(CECHY, KP + "sort", gdzie=f[2], domyslna="Zarobek")
 cena_od = f[3].number_input("Cena od", 0, 100000, value=None, step=50, placeholder="cena od" if MOB else "od zł",
                             label_visibility="collapsed", key=KP + "od")
 cena_do = f[4].number_input("Cena do", 0, 100000, value=None, step=50, placeholder="cena do" if MOB else "do zł",
@@ -114,8 +113,7 @@ if tylko_zysk:
     m &= pool.zysk.fillna(0) > 0
 h = C.ukryte(pool)                              # jeden zbiór ukrytych (D-3)
 widoczne = m if pokaz_ukryte else m & ~h
-by, asc = SORT[sort]
-Z = "swieze" if SWIEZE else "oferty"           # skąd (link „wróć” w Podglądzie, Z-3.9)
+Z ="swieze" if SWIEZE else "oferty"           # skąd (link „wróć” w Podglądzie, Z-3.9)
 d = pool[widoczne].assign(podglad=W.linki_ofert(pool.id[widoczne], Z),          # Z-5.2: wektorowo
                           _daleko=~(pool.przesylka[widoczne] | pool.lokalnie[widoczne]))
 d = d.sort_values((["_daleko"] if najpierw else []) + by, ascending=([True] if najpierw else []) + asc,

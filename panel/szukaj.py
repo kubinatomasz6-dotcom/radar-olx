@@ -130,8 +130,10 @@ prof = st.pills("Dział", dzialy, key="sz_dzial", label_visibility="collapsed",
 r1 = st.columns([5, 1.4], vertical_alignment="center")
 szybkie = r1[0].pills("Szybkie filtry", SZYBKIE, selection_mode="multi", default=["Ukryj wątpliwe", NAJPIERW],
                       key="sz_szybkie", label_visibility="collapsed")
-sort = r1[1].selectbox("Sortuj", ["największy zarobek", "najtańsze", "najnowsze", "najtaniej vs rynek"],
-                       key="sz_sort", label_visibility="collapsed", format_func=lambda s: s[:1].upper() + s[1:])
+# sortowanie po 1–2 cechach z kierunkiem (C.sortowanie); „Data wystawienia” = chronologicznie
+CECHY = {"Zarobek": "zarobek", "Data wystawienia": "wystawiono", "Cena": "price", "Sprzedamy za": "wartosc",
+         "Vs rynek": "vs_market_pct", "Dni na OLX": "dni_olx"}
+by, asc = C.sortowanie(CECHY, "sz_sort", gdzie=r1[1], domyslna="Zarobek")
 if prof != "wszystkie":
     v = v[v.profile == prof]
 
@@ -213,11 +215,9 @@ if tokens and len(v):
                     + "".join(kafle) + "</div>", unsafe_allow_html=True)
 
 # ---------------- wyniki ----------------
-by, asc = {"największy zarobek": ("zarobek", False), "najtańsze": ("price", True), "najnowsze": ("wystawiono", False),
-           "najtaniej vs rynek": ("vs_market_pct", True)}[sort]
 najpierw = NAJPIERW in szybkie                # priorytet: moje miasto i Przesyłka OLX na górze (D-7, domyślnie tak)
 v = (v.assign(_daleko=~(v.przesylka | v.lokalnie))
-     .sort_values((["_daleko"] if najpierw else []) + [by], ascending=([True] if najpierw else []) + [asc],
+     .sort_values((["_daleko"] if najpierw else []) + by, ascending=([True] if najpierw else []) + asc,
                   na_position="last").drop(columns="_daleko"))
 n_przed = len(v)
 # ta sama oferta wystawiona kilka razy -> jedna; flagi wszystkich kopii (też ukrytych) – najgorsza wygrywa (Z-4.5)

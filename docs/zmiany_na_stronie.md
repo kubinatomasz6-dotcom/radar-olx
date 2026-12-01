@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 01.12 – ↕️ Sortowanie po dwóch cechach i chronologicznie
+W Świeżych, Wszystkich ofertach i Szukaj przycisk „Sortuj: …” pozwala wybrać cechę i kierunek (malejąco / rosnąco), a do tego drugą cechę, gdy pierwsza jest równa. Do wyboru: zarobek, data wystawienia (od najnowszych albo od najstarszych), cena, „Sprzedamy za”, „Vs rynek”, dni na OLX, a przy dyskach zł za TB.
+
 ## 30.11 – 🛠️ Bot v3.5: poprawka „Tylko nowe” – WAŻNE, podmień skrypt
 OLX układa listę „od najnowszych” po dacie odświeżenia ogłoszenia, nie dodania. Wersje 3.2–3.4 przez to mogły kończyć skan za wcześnie i gubić nowe oferty. v3.5 zbiera wszystko, co dodane albo odświeżone od ostatniego skanu. Podmień skrypt: Update danych → skopiuj albo pobierz i wgraj do Tampermonkey.
 
