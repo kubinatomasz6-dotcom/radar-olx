@@ -3,7 +3,7 @@
 app.py woła przygotuj() PRZED importem panelu, gdy jest zmienna RADAR_ONLINE=1 (Secrets w Streamlit Cloud):
   - baza bota: najnowsza odchudzona kopia z prywatnego repo GitHub (github_dane, release „baza”), rozpakowana do
     RADAR_ONLINE_DIR/olx.db jako TYLKO DO ODCZYTU – panel sam przechodzi w tryb podglądu (decyzje, ustawienia, czat
-    zapisujący się w bazie działają tylko na komputerze z botem); co 10 min w tle sprawdza, czy jest nowsza kopia,
+    zapisujący się w bazie działają tylko na komputerze z botem); co 2 min w tle sprawdza, czy jest nowsza kopia,
   - magazyn firmy: osobna, zapisywalna baza RADAR_ONLINE_DIR/magazyn.db synchronizowana z magazyn.json w repo.
 """
 from __future__ import annotations
@@ -16,7 +16,7 @@ import threading
 import time
 from pathlib import Path
 
-CHECK_S = 600
+CHECK_S = 120                  # co ile strona pyta GitHuba o nowszą kopię bazy (1 lekkie zapytanie)
 STAN = {"sprawdzone": 0.0, "wersja": None, "blad": None, "pobieranie": False}
 _LOCK = threading.Lock()
 

@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 05.12 – ⏩ Nowe oferty szybciej na stronie
+Strona sprawdza nową paczkę danych co 2 minuty zamiast co 10. Po „Tylko nowe” oferty pojawiają się na stronie po ok. 5 minutach (przeliczenie w chmurze + odświeżenie strony).
+
 ## 05.12 – 🛠️ Bot v3.6: „Tylko nowe” już nic nie gubi – WAŻNE, podmień skrypt
 „Tylko nowe” mają teraz pierwszeństwo: pełny skan robi im przerwę co godzinę i potem sam dokańcza. Data „od kiedy” przesuwa się tylko po udanym skanie, więc błąd albo przerwany skan nie zostawia już dziury w ofertach. Gdy OLX odmówi, bot robi 30 min przerwy zamiast pytać co minutę. W dzienniku zamiast „+undefined” widać, ile ofert wysłano. Podmień skrypt: Update danych → skopiuj albo pobierz i wgraj do Tampermonkey.
 
