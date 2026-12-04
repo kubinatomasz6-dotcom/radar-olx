@@ -143,7 +143,9 @@ with head:
             (C.liczba(len(d)), "po filtrach", "ak")])
 
 # ---------------- kolumny tabeli ----------------
-cols = ["podglad", "foto", *(["wystawiono"] if SWIEZE else []), *(["dzial_short"] if prof is None else []),
+if not SWIEZE:                                  # czas dodania widoczny po lewej także we Wszystkich ofertach
+    d = d.assign(wystawiono=d.na_olx_ts.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"))
+cols = ["podglad", "foto", "wystawiono", *(["dzial_short"] if prof is None else []),
         "title", "dup", "price", "zysk", "werdykt_ui", "wartosc"]   # bez „Vs rynek” (D-4, jest w Podglądzie)
 if prof == "dyski":
     cols += ["typ", "capacity_gb", "pln_per_tb", "health_pct"]

@@ -233,6 +233,7 @@ if not len(v):
 t = v.head(500)
 view = pd.DataFrame({"podglad": W.linki_ofert(t.id, "szukaj"),
                      "foto": t.foto.map(lambda u: C.photo_url(u, "200x150")),
+                     "wystawiono": t.wystawiono.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"),
                      "title": t.title, "dup": t.dup if "dup" in t else "", "price": t.price, "wartosc": t.wartosc, "zysk": t.zarobek,
                      "werdykt_ui": t.werdykt_ui, "dni_olx": t.dni_olx, "city": t.city, "dost": C.dost_ikona(t),
                      "url": t.url}, index=t.index)
@@ -244,6 +245,7 @@ ev = C.tabela(view, wyroznij=True, height=C.table_height(len(view), 18, 46), row
               cfg={"podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
                                                           help="Nasz podgląd: analiza i porównanie z bazą"),
                    "foto": st.column_config.ImageColumn("", width=60),
+                   "wystawiono": st.column_config.TextColumn("Wystawiono", width=80, help="Data wystawienia na OLX"),
                    "title": st.column_config.TextColumn("Oferta", width="large"),
                    "dup": C.COLS["dup"],
                    "price": st.column_config.NumberColumn("Cena", format="%.0f zł"),

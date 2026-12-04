@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 01.12 – 🕒 Czas dodania w każdej tabeli
+Kolumna „Wystawiono” (dzień i godzina) jest teraz po lewej także we Wszystkich ofertach i w Szukaj, nie tylko w Świeżych.
+
 ## 01.12 – ↕️ Sortowanie po dwóch cechach i chronologicznie
 W Świeżych, Wszystkich ofertach i Szukaj przycisk „Sortuj: …” pozwala wybrać cechę i kierunek (malejąco / rosnąco), a do tego drugą cechę, gdy pierwsza jest równa. Do wyboru: zarobek, data wystawienia (od najnowszych albo od najstarszych), cena, „Sprzedamy za”, „Vs rynek”, dni na OLX, a przy dyskach zł za TB.
 
