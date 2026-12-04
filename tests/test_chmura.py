@@ -130,7 +130,33 @@ def test_team_script_is_filled_from_env(monkeypatch):
     monkeypatch.setenv("GITHUB_REPO_KOD", "ktos/radar-olx")
     monkeypatch.setenv("GITHUB_TOKEN", "tok123")
     s = chmura.skrypt()
-    assert "ktos/radar-dane" in s and "tok123" in s and "__TOKEN__" not in s and "@version      3.5" in s
+    assert "ktos/radar-dane" in s and "tok123" in s and "__TOKEN__" not in s and "@version      3.6" in s
     assert "__PANEL_URL__" not in s and "radar-olx.streamlit.app" in s
     monkeypatch.setenv("GITHUB_REPO_KOD", "")
     assert chmura.skrypt() is None
+
+
+def test_ostatnia_to_pokrycie_nie_czas_paczki(chm, tmp_path):
+    """Etap 1 (v3.6): „od kiedy” dla „Tylko nowe” = najnowsze POKRYCIE z paczek, nie czas ostatniej paczki.
+    Paczka z błędem/bez granicy (bez pokrycia) nie przesuwa daty – następny skan pobierze ten kawałek jeszcze raz."""
+    ok = dump([ad(3, 250)], "2026-11-04T11:00:00.000Z", complete=False, mode="quick")
+    ok.update(wersja="3.6", since="2026-11-04T09:50:00.000Z", pokrycie={"od": "2026-11-04T09:50:00.000Z", "do": "2026-11-04T10:58:00.000Z"},
+              jobs=[{"name": "Dyski", "strony": 2, "pobrane": 80, "swieze": 41, "granica": True}])
+    zly = dump([ad(4, 260)], "2026-11-04T13:00:00.000Z", complete=False, mode="quick")
+    zly.update(wersja="3.6", since="2026-11-04T10:58:00.000Z", error="HTTP 403",
+               jobs=[{"name": "Dyski", "strony": 1, "pobrane": 40, "swieze": 40, "granica": False}])
+    chm.dodaj("skrzynka", "dump_dyski_quick_1795000000000_ab12cd.json.gz", ok)
+    chm.dodaj("skrzynka", "dump_dyski_quick_1795000000005_ab12ce.json.gz", zly)
+    chmura.przetworz(tmp_path / "praca")
+    st = json.loads(chm.files["stan.json"][0])
+    assert st["ostatnia"]["dyski"] == "2026-11-04T10:58:00.000Z"          # nie 13:00 (paczka z błędem)
+    c = _baza(chm, tmp_path)
+    w, diag = c.execute("SELECT wersja, diag FROM scrape_runs WHERE pokrycie_do IS NOT NULL").fetchone()
+    assert w == "3.6" and json.loads(diag)["jobs"][0]["swieze"] == 41
+
+
+def test_ostatnia_bez_pokrycia_ma_zapas(conn):
+    """Przejście z v3.5: dział bez żadnej paczki z pokryciem – stara data minus zapas (v3.5 przesuwało ją po błędach)."""
+    run(conn, dump([ad(1, 300)], "2026-11-04T10:00:00+00:00"), "a")
+    o = chmura.ostatnia_pokrycie(conn)
+    assert o["dyski"].startswith(f"2026-11-04T{10 - chmura.ZAPAS_BEZ_POKRYCIA_H:02d}:00")

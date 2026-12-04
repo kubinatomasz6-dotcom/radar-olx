@@ -324,6 +324,11 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     from .ustawienia import SCHEMA as UST_SCHEMA         # historia zmian ustawień z panelu
     conn.executescript(UST_SCHEMA)
     # watchlist.kto added 2026-11-05 (praca zespołowa w panelu)
+    # v3.6 bota: pokrycie „Tylko nowe” (do kiedy dział jest kompletny) + pomiar skanu
+    rcols = {r[1] for r in conn.execute("PRAGMA table_info(scrape_runs)")}
+    for col in ("pokrycie_od", "pokrycie_do", "wersja", "diag"):
+        if col not in rcols:
+            conn.execute(f"ALTER TABLE scrape_runs ADD COLUMN {col} TEXT")
     if "kto" not in {r[1] for r in conn.execute("PRAGMA table_info(watchlist)")}:
         conn.execute("ALTER TABLE watchlist ADD COLUMN kto TEXT")
         conn.commit()

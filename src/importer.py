@@ -89,10 +89,25 @@ def import_dump(conn, dump: dict, source: str) -> dict:
         db.upsert_offer(conn, to_offer(ad, profile), ad, run_ts)
     db.backfill_offer_columns(conn)            # wiersze dodane przez starszą wersję bota
     db.finish_run(conn, run_ts, profile, complete)
+    pokr = dump.get("pokrycie") or {}
+    diag = _diag(dump)
+    conn.execute("UPDATE scrape_runs SET pokrycie_od = ?, pokrycie_do = ?, wersja = ?, diag = ? WHERE started_at = ?",
+                 (pokr.get("od"), pokr.get("do"), dump.get("wersja"), json.dumps(diag, ensure_ascii=False) if diag else None, run_ts))
     events = zmiany.record_events(conn, before, run_ts, profile, {ad["id"] for ad in dump["ads"]}, complete)
     conn.commit()
     return {"run_ts": run_ts, "profile": profile, "mode": dump.get("mode", "full"), "complete": complete,
-            "source": source, "n_ads": len(dump["ads"]), "events": events}
+            "source": source, "n_ads": len(dump["ads"]), "events": events, "pokrycie": pokr.get("do"),
+            "wersja": dump.get("wersja"), "diag": diag}
+
+
+def _diag(dump: dict) -> dict:
+    """Pomiar skanu z paczki bota (v3.6+): od kiedy, ile stron, ile świeżych, czy doszedł do granicy."""
+    if not dump.get("wersja"):
+        return {}
+    jobs = [{k: j.get(k) for k in ("name", "strony", "pobrane", "swieze", "granica") if j.get(k) is not None}
+            for j in dump.get("jobs") or [] if isinstance(j, dict)]
+    return {"since": dump.get("since"), "error": dump.get("error"), "requests": dump.get("requests"),
+            "jobs": [j for j in jobs if len(j) > 1]}
 
 
 def run_pipeline(conn, dumps: list[tuple[dict, str]], quiet: bool = False) -> list[dict]:

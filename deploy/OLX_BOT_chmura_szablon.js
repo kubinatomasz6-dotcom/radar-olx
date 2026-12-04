@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.5
+// @version      3.6
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -43,13 +43,17 @@ const AUTO = {
   fullEveryHours: 24,         // pełny skan raz na dobę (zniknięte oferty, zmiany cen)
   quickMaxPages: 8,           // „Tylko nowe” bez znanej daty ostatniego skanu: maks. stron na profil (8 × 40 = 320)
   newMaxPages: 25,            // „Tylko nowe” od ostatniego skanu zespołu: do 25 stron (1000 ofert = limit OLX)
-  newMarginMin: 10,           // zapas przy dacie ostatniego skanu (oferty dodane w trakcie poprzedniego skanu)
+  newMarginMin: 20,           // zapas przy dacie ostatniego skanu (przestawki w kolejności OLX, opóźnienie indeksu, zegar komputera)
+  przerwaPoOdmowieMin: 30,    // OLX odmówił (403/429): żadnych zapytań przez tyle minut – nie dobijamy się co minutę
+  ponowPelnyMin: 15,          // pełny skan przerwany błędem: następna próba najwcześniej po tylu minutach
   receiver: 'chmura (prywatne repo GitHub)',
 };
 
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
+const WERSJA = '3.6';
+
 const PROFILE = {
   dyski: [
     { kategoria: 'dyski' },                          // cała kategoria Dyski
@@ -285,16 +289,19 @@ const OLX = (() => {
       const maxPages = since ? AUTO.newMaxPages : AUTO.quickMaxPages;
       const swiezosc = a => Math.max(Date.parse(a.last_refresh_time || a.lastRefreshTime || '') || 0,
                                      Date.parse(a.created_time || a.createdTime || '') || 0);
-      let p = 0, granica = false;
+      let p = 0, granica = false, pobrane = 0, swieze = 0;
       for (; p < maxPages; p++) {
         const page = await query(job, null, null, p * CFG.pageSize);
         if (p === 0) { jl.total = page.count; checkCategory(job, page); }
         const nowe = since ? page.ads.filter(a => !swiezosc(a) || swiezosc(a) >= since) : page.ads;
         nowe.forEach(ad => keep(job, ad));
-        if (!page.ads.length) { granica = true; break; }
-        if (since && !nowe.length) { granica = true; break; }      // cała strona sprzed ostatniego skanu – koniec
+        pobrane += page.ads.length; swieze += nowe.length;
+        if (!page.ads.length) { granica = true; p++; break; }
+        if (since && !nowe.length) { granica = true; p++; break; }   // cała strona sprzed ostatniego skanu – koniec
       }
-      jl.nowe = S.ads.size;
+      // pomiar (v3.6): ile stron, ile ofert, czy doszliśmy do granicy – idzie w paczce do chmury i do dziennika
+      Object.assign(jl, { nowe: swieze, strony: p, pobrane, swieze, granica });
+      log(`  ${profil}: ${p} str., ${pobrane} ofert na listach, ${swieze} świeżych${granica ? '' : ' · BEZ granicy'}`);
       if (since && !granica && p >= maxPages)
         S.warnings.push(`${job.name}: ponad ${maxPages * CFG.pageSize} nowych ofert od ostatniego skanu – zrób pełny skan, żeby dociągnąć resztę`);
     }
@@ -315,6 +322,7 @@ const OLX = (() => {
       if (opts.flush && !/zapis do odbiornika/.test(e.message)) { try { await flush(true); } catch (e2) { /* spróbujemy przy wznowieniu */ } }
     }
     return {
+      wersja: WERSJA, since: opts.since || null,
       profil, mode, startedAt: S.startedAt, finishedAt: new Date().toISOString(), requests: S.prevRequests + S.requests,
       complete: mode === 'full' && !S.stopped && S.jobs.every(j => j.done), error: S.error || null,
       warnings: S.warnings, jobs: S.jobs, nAds: S.base + S.ads.size,
@@ -541,7 +549,8 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       show(`${NAMES[cp.profil] || cp.profil}: import do bazy (klasyfikacja, model)…`);
       return post('/scan-finish', { scan_id: cp.scanId, meta }, 25 * 60e3);
     }
-    async function fullScan(profil, onProgress) {
+    const quickDue = () => now() - (Date.parse(get('olx_last_quick', '') || 0) || 0) >= AUTO.quickEveryMin * 60e3;
+    async function fullScan(profil, onProgress, ustap) {
       let cp = checkpoint(profil);
       if (cp && now() - cp.created > AUTO.fullEveryHours * 3600e3) {
         // stary, niedokończony skan: wczytaj to, co jest (jako NIEPEŁNY), i zacznij od nowa
@@ -559,88 +568,114 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       set(cpKey(profil), cp);
       const out = await OLX.run(profil, 'full', {
         resume: cp,
-        shouldStop: () => get('olx_paused', false),
+        // v3.6: pełny skan ustępuje „Tylko nowe” – gdy minął ich czas, zapisuje postęp i oddaje kolejkę; dokończy potem
+        shouldStop: () => get('olx_paused', false) || (quickDue() && (ustap.teraz = true)),
         onProgress,
         flush: async ads => { takeLock(); return post('/scan-chunk', { scan_id: cp.scanId, profil, ads }, 3 * 60e3); },
         onCheckpoint: st => { cp = { ...cp, ...st }; set(cpKey(profil), cp); },
       });
       if (!out.complete) return { out, res: { error: out.error || 'przerwano', resumable: true } };
+      // pokrycie: komplet widział wszystkie oferty z chwili STARTU skanu (nowsze mogły się prześlizgnąć w trakcie)
+      out.pokrycie = { od: null, do: out.startedAt };
       const res = await finishScan(cp, { ...out, ads: [] });
       if (!res.error) set(cpKey(profil), null);
       return { out, res };
     }
 
     // ---------- jeden cykl: kilka działów po kolei ----------
+    // „Od kiedy” dla „Tylko nowe” (v3.6) = POKRYCIE: chwila, do której mamy pewność, że widzieliśmy wszystkie oferty działu.
+    // Przesuwa się TYLKO po udanym skanie: „Tylko nowe” doszło do granicy na każdej liście (od = poprzednie pokrycie,
+    // do = START tego skanu) albo pełny skan skończył się kompletem (do = START pełnego skanu). Błąd, limit stron,
+    // przerwany skan – pokrycie stoi i następny skan pobierze ten kawałek jeszcze raz (v3.5 przesuwało datę mimo to).
+    // Zespół: chmura podaje najnowsze pokrycie z paczek wszystkich osób (stan.json → ostatnia).
     async function cycle(mode, profiles = AUTO.profiles) {
       busy = true;
       if (!(await claimLock())) { busy = false; show('inna karta OLX właśnie pobiera...'); return; }
       const beat = setInterval(takeLock, 30e3);
-      // data ostatniego skanu – per dział i dla CAŁEGO zespołu (stan.json z chmury) + własne aktualizacje tej przeglądarki
-      let team = {};
-      try { team = (await refreshReceiver()).ostatnia || {}; } catch (e) { team = {}; }
-      const sinceOf = p => {
-        const ps = profState()[p] || {};
-        const t = Math.max(Date.parse(team[p] || '') || 0, Date.parse(ps.lastQuick || '') || 0,
-                           Date.parse(get('olx_last_full_' + p, '') || '') || 0);
-        return t ? new Date(t).toISOString() : null;
-      };
       const summary = [];
-      note(`${mode === 'quick' ? 'Szybka aktualizacja' : 'Pełny skan'}: ${profiles.map(p => NAMES[p] || p).join(', ')}`);
-      for (let i = 0; i < profiles.length; i++) {
-        const profil = profiles[i];
-        if (get('olx_paused', false)) { summary.push('wstrzymano'); break; }
-        const cp = mode === 'full' ? checkpoint(profil) : null;
-        cur = { profil, mode, ads: cp ? cp.sent : 0, requests: cp ? cp.requests : 0, total: null, startedAt: now(),
-                lastAt: now(), range: null, resumed: !!cp, reqStart: cp ? cp.requests : 0,
-                queue: profiles.slice(i + 1).map(p => NAMES[p] || p).join(', ') };
-        show(`${mode === 'quick' ? 'szybka' : 'pełna'} aktualizacja: ${NAMES[profil] || profil}...`);
-        const onProgress = s => {
-          takeLock();
-          cur.total = (s.jobs || []).reduce((a, j) => a + (j.total || 0), 0) || null;
-          // po wznowieniu część ofert jest liczona podwójnie (zapisane + pobrane ponownie) – nie więcej niż całość
-          cur.ads = Math.min((s.base || 0) + s.ads.size, cur.total || Infinity); cur.requests = (s.prevRequests || 0) + s.requests;
-          cur.lastAt = s.lastAt || now(); cur.range = s.lastRange;
-          show(`${NAMES[profil] || profil}: ${cur.ads} ofert, ${cur.requests} zapytań`);
+      try {
+        let team = {};
+        try { team = (await refreshReceiver()).ostatnia || {}; } catch (e) { team = {}; }
+        const sinceOf = p => {
+          const t = Math.max(Date.parse(team[p] || '') || 0, Date.parse((profState()[p] || {}).pokrycie || '') || 0);
+          return t ? new Date(t).toISOString() : null;
         };
-        let out, res;
-        if (mode === 'full') ({ out, res } = await fullScan(profil, onProgress));
-        else {
-          const since = sinceOf(profil);
-          if (since) note(`${NAMES[profil] || profil}: tylko nowe od ${new Date(since).toLocaleString('pl-PL')}`);
-          out = await OLX.run(profil, mode, { since, shouldStop: () => get('olx_paused', false), onProgress });
-          res = out.error && out.nAds === 0 ? { error: out.error } : await send(out);
-        }
-        (out.warnings || []).forEach(w => note(w, 'warn'));
-        if (res.ofert_w_pliku != null) out.nAds = res.ofert_w_pliku;      // dokładna liczba bez duplikatów (z odbiornika)
-        if (res.error) {
-          const hard = /HTTP 403|filtr/.test(res.error);
-          const stop = /^STOP$/.test(res.error);
-          summary.push(`${profil}: ${stop ? 'wstrzymano' : res.error}`);
-          if (!stop) {
-            setProf(profil, { error: res.error + (res.resumable ? ' – wznowię od tego miejsca' : ''), at: new Date(now()).toISOString() });
-            note(`${NAMES[profil] || profil}: ${res.error}` + (res.resumable ? ` · zapisane ${out.nAds} ofert, następna próba wznowi skan` : ''), 'bad');
-            rx('POST', '/zdarzenie', { poziom: hard ? '🛑' : '⚠️',
-                                       tekst: `Skrypt OLX: ${NAMES[profil] || profil} – ${res.error}` + (hard ? ' · aktualizacje wstrzymane do następnej próby' : res.resumable ? ' · skan zostanie wznowiony' : '') });
+        note(`${mode === 'quick' ? 'Tylko nowe' : 'Pełny skan'}: ${profiles.map(p => NAMES[p] || p).join(', ')}`);
+        for (let i = 0; i < profiles.length; i++) {
+          const profil = profiles[i];
+          if (get('olx_paused', false)) { summary.push('wstrzymano'); break; }
+          const cp = mode === 'full' ? checkpoint(profil) : null;
+          cur = { profil, mode, ads: cp ? cp.sent : 0, requests: cp ? cp.requests : 0, total: null, startedAt: now(),
+                  lastAt: now(), range: null, resumed: !!cp, reqStart: cp ? cp.requests : 0,
+                  queue: profiles.slice(i + 1).map(p => NAMES[p] || p).join(', ') };
+          show(`${mode === 'quick' ? 'tylko nowe' : 'pełny skan'}: ${NAMES[profil] || profil}...`);
+          const onProgress = s => {
+            takeLock();
+            cur.total = (s.jobs || []).reduce((a, j) => a + (j.total || 0), 0) || null;
+            // po wznowieniu część ofert jest liczona podwójnie (zapisane + pobrane ponownie) – nie więcej niż całość
+            cur.ads = Math.min((s.base || 0) + s.ads.size, cur.total || Infinity); cur.requests = (s.prevRequests || 0) + s.requests;
+            cur.lastAt = s.lastAt || now(); cur.range = s.lastRange;
+            show(`${NAMES[profil] || profil}: ${cur.ads} ofert, ${cur.requests} zapytań`);
+          };
+          const ustap = { teraz: false };
+          let out, res;
+          if (mode === 'full') ({ out, res } = await fullScan(profil, onProgress, ustap));
+          else {
+            const since = sinceOf(profil);
+            note(`${NAMES[profil] || profil}: ` + (since ? `tylko nowe od ${new Date(since).toLocaleString('pl-PL')}`
+                                                        : `brak daty ostatniego skanu – biorę ${AUTO.quickMaxPages} najnowszych stron`));
+            out = await OLX.run(profil, mode, { since, shouldStop: () => get('olx_paused', false), onProgress });
+            if (!out.error && since && out.jobs.every(j => j.granica)) out.pokrycie = { od: since, do: out.startedAt };
+            res = out.error && out.nAds === 0 ? { error: out.error } : await send(out);
           }
-          if (hard || stop) break;
-          continue;
+          (out.warnings || []).forEach(w => note(w, 'warn'));
+          if (res.ofert_w_pliku != null) out.nAds = res.ofert_w_pliku;      // dokładna liczba bez duplikatów (z odbiornika)
+          if (res.error) {
+            const hard = /HTTP 403|HTTP 429|filtr/.test(res.error);
+            const stop = /^STOP$/.test(res.error);
+            if (stop && ustap.teraz) {
+              summary.push(`${profil}: przerwa na „Tylko nowe”`);
+              note(`${NAMES[profil] || profil}: pełny skan – przerwa na „Tylko nowe”, dokończę od tego miejsca`);
+              break;
+            }
+            summary.push(`${profil}: ${stop ? 'wstrzymano' : res.error}`);
+            if (!stop) {
+              setProf(profil, { error: res.error + (res.resumable ? ' – wznowię od tego miejsca' : ''), at: new Date(now()).toISOString() });
+              note(`${NAMES[profil] || profil}: ${res.error}` + (res.resumable ? ` · zapisane ${out.nAds} ofert, następna próba wznowi skan` : ''), 'bad');
+              if (hard) {
+                set('olx_przerwa_do', now() + AUTO.przerwaPoOdmowieMin * 60e3);
+                note(`OLX odmówił – żadnych zapytań przez ${AUTO.przerwaPoOdmowieMin} min`, 'bad');
+              } else if (mode === 'full') set('olx_full_retry_' + profil, now() + AUTO.ponowPelnyMin * 60e3);
+              rx('POST', '/zdarzenie', { poziom: hard ? '🛑' : '⚠️',
+                                         tekst: `Skrypt OLX: ${NAMES[profil] || profil} – ${res.error}` + (hard ? ' · aktualizacje wstrzymane do następnej próby' : res.resumable ? ' · skan zostanie wznowiony' : '') });
+            }
+            if (hard || stop) break;
+            continue;
+          }
+          // chmura nie liczy nowych od ręki (przelicza automat za kilka minut) – pokazujemy, ile wysłano
+          const wynik = res.nowe != null ? `+${res.nowe} nowych, −${res.zniknely} znikło, ↓${res.obnizki} taniej`
+                                         : `wysłano ${out.nAds} ofert`;
+          summary.push(`${profil}: ${wynik}`);
+          if (mode === 'quick') pushHist(profil, res.nowe ?? out.nAds ?? 0);
+          const iso = new Date(now()).toISOString();
+          const ps = profState()[profil] || {};
+          const pokr = out.pokrycie && (Date.parse(out.pokrycie.do) > (Date.parse(ps.pokrycie || '') || 0)) ? { pokrycie: out.pokrycie.do } : {};
+          setProf(profil, { error: null, result: wynik, nAds: out.nAds, ...(mode === 'full' && out.complete ? { lastFull: iso } : {}), lastQuick: iso, ...pokr });
+          note(`${NAMES[profil] || profil}: ${wynik}` + (mode === 'full' ? (out.complete ? ' · komplet' : ' · NIEPEŁNY')
+               : out.pokrycie ? '' : ' · bez granicy – ten kawałek pobiorę jeszcze raz'), out.complete || out.pokrycie ? 'good' : 'warn');
+          if (mode === 'full' && out.complete) { set('olx_last_full_' + profil, iso); lastFullCache[profil] = now(); set('olx_full_retry_' + profil, 0); }
         }
-        const result = `+${res.nowe} −${res.zniknely} ↓${res.obnizki}`;
-        summary.push(`${profil}: +${res.nowe} nowych, -${res.zniknely} znikło, ↓${res.obnizki} taniej`);
-        pushHist(profil, res.nowe || 0);
-        const iso = new Date(now()).toISOString();
-        setProf(profil, { error: null, result, nAds: out.nAds, ...(mode === 'full' && out.complete ? { lastFull: iso } : {}), lastQuick: iso });
-        note(`${NAMES[profil] || profil}: ${out.nAds} ofert · +${res.nowe} nowych, −${res.zniknely} znikło, ↓${res.obnizki} taniej`
-             + (mode === 'full' ? (out.complete ? ' · komplet' : ' · NIEPEŁNY') : ''), out.complete || mode === 'quick' ? 'good' : 'warn');
-        if (mode === 'full' && out.complete) { set('olx_last_full_' + profil, iso); lastFullCache[profil] = now(); }
+      } catch (e) {
+        note(`Błąd bota: ${e && e.message || e} – spróbuję w następnym cyklu`, 'bad');   // nigdy nie zostawiaj bota „zajętego”
+      } finally {
+        cur = null;
+        clearInterval(beat);
+        if (mode === 'quick') set('olx_last_quick', new Date(now()).toISOString());
+        releaseLock();
+        busy = false;
       }
-      cur = null;
-      clearInterval(beat);
-      set('olx_last_quick', new Date(now()).toISOString());
-      releaseLock();
       set('olx_last_summary', summary.join(' | '));
       OLX.log('Aktualizacja:', summary.join(' | '));
-      busy = false;
       refreshReceiver().then(render);
     }
 
@@ -700,22 +735,27 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     }
 
     // ---------- harmonogram ----------
+    // v3.6: „Tylko nowe” mają pierwszeństwo – pełny skan nie może ich zablokować (ustępuje i wznawia się potem).
+    // Odmowa OLX (403/429) = przerwa na AUTO.przerwaPoOdmowieMin; pełny skan z błędem – ponowienie po AUTO.ponowPelnyMin.
     async function tick() {
       if (busy) return;
       if (get('olx_paused', false)) { show('wstrzymany – wznowisz w menu ⚙'); return; }
+      const przerwa = +get('olx_przerwa_do', 0) || 0;
+      if (now() < przerwa) { show(`OLX odmówił – przerwa do ${new Date(przerwa).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`); return; }
       busy = true;                          // na czas pytania odbiornika o stan
       if (lockedByOther()) {
         const left = Math.max(1, Math.ceil((LOCK_MS - (now() - lockInfo().t)) / 60e3));
         busy = false; show(`inna karta OLX właśnie pobiera (sprawdzę znów za ≤${left} min)`); return;
       }
       const lastQ = Date.parse(get('olx_last_quick', '') || 0) || 0;
-      const lastF = await lastFullByProfile();
-      busy = false;
-      // najpierw dokończ przerwane skany, potem działy, którym minął czas pełnego skanu
-      const resumable = AUTO.profiles.filter(p => checkpoint(p));
-      const due = AUTO.profiles.filter(p => !resumable.includes(p) && now() - lastF[p] >= AUTO.fullEveryHours * 3600e3);
-      if (resumable.length || due.length) return cycle('full', [...resumable, ...due]);
+      let lastF;
+      try { lastF = await lastFullByProfile(); } finally { busy = false; }
       if (now() - lastQ >= AUTO.quickEveryMin * 60e3) return cycle('quick');
+      // potem przerwane pełne skany, potem działy, którym minął czas pełnego skanu
+      const odlozony = p => now() < (+get('olx_full_retry_' + p, 0) || 0);
+      const resumable = AUTO.profiles.filter(p => checkpoint(p) && !odlozony(p));
+      const due = AUTO.profiles.filter(p => !checkpoint(p) && !odlozony(p) && now() - lastF[p] >= AUTO.fullEveryHours * 3600e3);
+      if (resumable.length || due.length) return cycle('full', [...resumable, ...due]);
       if (await checkCycle()) return;          // kolejka "sprawdź aktualność" z panelu / obserwowane
       const mins = Math.max(0, Math.round((lastQ + AUTO.quickEveryMin * 60e3 - now()) / 60e3));
       show(`następna aktualizacja za ${mins} min · ${get('olx_last_summary', '')}`);
@@ -1049,6 +1089,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       if (busy || cur) { note('Już trwa aktualizacja – poczekaj, aż się skończy', 'warn'); return; }
       if (lockedByOther()) { note('Inna karta OLX właśnie pobiera', 'warn'); return; }
       set('olx_paused', false);
+      set('olx_przerwa_do', 0);                       // ręczne kliknięcie = świadoma decyzja, przerwa po odmowie OLX znika
       note(mode === 'full' ? `Pełny skan uruchomiony ręcznie${profiles ? ': ' + profiles.map(p => NAMES[p]).join(', ') : ''}` : 'Tylko nowe oferty (od ostatniego skanu zespołu) – uruchomione ręcznie');
       cycle(mode, profiles || AUTO.profiles);
     }

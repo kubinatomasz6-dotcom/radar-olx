@@ -127,6 +127,12 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
         ev = r["events"]
         log(f"{r['profile']} ({'pełny' if r['complete'] else 'szybki'}): {r['n_ads']} ofert, +{ev.get('nowa', 0)} nowych, "
             f"-{ev.get('zniknela', 0)} zniknęło, {ev.get('obnizka', 0)} obniżek")
+        d = r.get("diag") or {}
+        if d:                                            # pomiar „Tylko nowe” (bot v3.6+)
+            listy = "; ".join(f"{j.get('strony')} str./{j.get('swieze')} świeżych{'' if j.get('granica') else ' BEZ granicy'}"
+                              for j in d.get("jobs") or [])
+            log(f"  pomiar v{r.get('wersja')}: od {d.get('since') or '-'} · {listy or '-'} · pokrycie do {r.get('pokrycie') or 'BRAK'}"
+                + (f" · błąd: {d['error']}" if d.get("error") else ""))
 
     # pełna baza -> szuflada „pelna”, kopia dla strony -> „baza”, stan.json
     c = sqlite3.connect(baza)
@@ -144,11 +150,32 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
     return out
 
 
+ZAPAS_BEZ_POKRYCIA_H = 3      # dział bez żadnej paczki v3.6: stara data minus zapas (jednorazowo, przy przejściu)
+
+
+def ostatnia_pokrycie(c: sqlite3.Connection) -> dict:
+    """„Od kiedy” dla „Tylko nowe” całego zespołu: najnowsze POKRYCIE działu (bot v3.6 wysyła je tylko po udanym
+    skanie: doszedł do granicy / pełny komplet; = START tamtego skanu). Działy bez paczki v3.6 (przejście z v3.5):
+    stara data ostatniej paczki minus ZAPAS_BEZ_POKRYCIA_H – v3.5 przesuwało ją także po błędach, więc z zapasem."""
+    cols = {r[1] for r in c.execute("PRAGMA table_info(scrape_runs)")}
+    pokr = dict(c.execute("SELECT profile, MAX(pokrycie_do) FROM scrape_runs WHERE pokrycie_do IS NOT NULL GROUP BY profile"))         if "pokrycie_do" in cols else {}
+    out = {}
+    for p, ts in c.execute("SELECT profile, MAX(run_ts) FROM run_stats GROUP BY profile"):
+        if pokr.get(p):
+            continue
+        try:
+            t = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+            out[p] = (t - timedelta(hours=ZAPAS_BEZ_POKRYCIA_H)).isoformat(timespec="seconds")
+        except ValueError:
+            pass
+    return {**out, **{p: v for p, v in pokr.items() if v}}
+
+
 def stan(baza: Path) -> dict:
     c = sqlite3.connect(f"file:{baza}?mode=ro", uri=True)
     try:
         pelne = dict(c.execute("SELECT profile, MAX(started_at) FROM scrape_runs WHERE complete = 1 GROUP BY profile"))
-        ostatnia = dict(c.execute("SELECT profile, MAX(run_ts) FROM run_stats GROUP BY profile"))
+        ostatnia = ostatnia_pokrycie(c)
         bz = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
             """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
                FROM offers GROUP BY profile""")}
