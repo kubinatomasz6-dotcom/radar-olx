@@ -154,7 +154,7 @@ class Chmura {
 }
 
 // ---------------------------------------------------------------------------- jedna przeglądarka z Tampermonkey
-function przegladarka({ Z, kod, chmura, swiaty, gm = new Map(), awarie = () => null, nazwa = 'A' }) {
+function przegladarka({ Z, kod, chmura, swiaty, gm = new Map(), awarie = () => null, nazwa = 'A', zawies = () => false }) {
   const log = [];
   const ctx = {
     console: { log: (...a) => log.push(a.filter(x => typeof x === 'string' && !x.startsWith('%c')).join(' ')), error: () => {}, warn: () => {} },
@@ -197,6 +197,7 @@ function przegladarka({ Z, kod, chmura, swiaty, gm = new Map(), awarie = () => n
     const done = (status, text = '') => Promise.resolve().then(() => req.onload({ status, responseText: text }));
     const u = req.url;
     if (/releases\/tags\/skrzynka$/.test(u)) return done(200, JSON.stringify({ id: 1 }));
+    if (/\/assets\?name=/.test(u) && zawies(Z.T)) return;          // wysyłka zawisła na zawsze (bez onload/ontimeout)
     if (/\/assets\?name=/.test(u)) {
       const nazwa = decodeURIComponent(u.split('name=')[1]);
       Promise.resolve(req.data.text()).then(t => { chmura.paczki.push({ nazwa, obj: JSON.parse(t), od: nazwa }); req.onload({ status: 201, responseText: '{}' }); });
@@ -235,6 +236,8 @@ const SCENARIUSZE = {
                       startedAt: new Date(START - 50 * H).toISOString(), done: [], jobs: null, sent: 3000, requests: 80 } } },
   // pełne skany należne od razu, duże działy (jak prawdziwe „komputery” ~30 tys. ofert: skan trwa długo)
   duzy_pelny: { godzin: 12, pelneTemu: 25, mnoznik: 2.5 },
+  // dwie karty OLX; w pierwszej od 2. godziny każda wysyłka paczki zawisa na zawsze (v3.6: blokada wisiała, nic nie szło)
+  zawieszona_karta: { godzin: 12, osoby: [{ karty: [{ zawies: T => T > START + 2 * H }, {}] }] },
   // dwie osoby z botem, różne godziny pracy
   zespol: { godzin: 24, osoby: [{ sen: [[0, 8], [16, 24]] }, { sen: [[8, 16]] }] },
 };
@@ -266,9 +269,11 @@ async function symuluj(nazwa, { skrypt, model }) {
     gm.set('olx_settings', JSON.stringify({}));
     gm.set('olx_last_quick', JSON.stringify(new Date(START - 30 * MIN).toISOString()));
     Object.entries(sc.gm || {}).forEach(([k, v]) => gm.set(k, JSON.stringify(v)));
-    const kto = String.fromCharCode(65 + i);
-    Z.sen[kto] = (o.sen || []).map(([a, b]) => [START + a * H, START + b * H]);
-    bots.push(przegladarka({ Z, kod, chmura, swiaty, gm, awarie: sc.awarie, nazwa: kto }));
+    (o.karty || [{}]).forEach((k, j) => {                       // kilka kart OLX jednej osoby = wspólny Tampermonkey
+      const kto = String.fromCharCode(65 + i) + (j ? j + 1 : '');
+      Z.sen[kto] = (o.sen || []).map(([a, b]) => [START + a * H, START + b * H]);
+      bots.push(przegladarka({ Z, kod, chmura, swiaty, gm, awarie: sc.awarie, nazwa: kto, zawies: k.zawies }));
+    });
   });
   await Z.biegnij(koniec);
   chmura.przetworz();

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.6
+// @version      3.7
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -52,7 +52,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.6';
+const WERSJA = '3.7';
 
 const PROFILE = {
   dyski: [
@@ -390,14 +390,24 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       try { sessionStorage.setItem('olx_bot_tab', TAB_ID); } catch (e) { /* jw. */ }
     }
     const lockInfo = () => { const l = get('olx_lock', 0); return typeof l === 'number' ? { t: l, tab: null } : (l || { t: 0, tab: null }); };
-    const lockedByOther = () => { const l = lockInfo(); return !!l.t && now() - l.t < LOCK_MS && l.tab !== TAB_ID; };
-    const takeLock = () => set('olx_lock', { t: now(), tab: TAB_ID });
+    // v3.7: blokada pamięta też OSTATNI POSTĘP karty (zapytanie do OLX / wysłana paczka). Karta, której cykl się zawiesił,
+    // dalej „pulsuje” – ale bez postępu od ZAWIS_MS jej blokada się nie liczy (v3.6 i starsze: wisiała w nieskończoność).
+    const ZAWIS_MS = 10 * 60e3;
+    let ostatniPostep = 0;
+    const postep = () => { ostatniPostep = now(); };
+    const lockedByOther = () => {
+      const l = lockInfo();
+      if (!l.t || now() - l.t >= LOCK_MS || l.tab === TAB_ID) return false;
+      return !(l.postep && now() - l.postep > ZAWIS_MS);
+    };
+    const takeLock = () => set('olx_lock', { t: now(), tab: TAB_ID, postep: ostatniPostep || now(), co: cur ? `${cur.mode === 'quick' ? 'tylko nowe' : cur.mode === 'check' ? 'aktualność' : 'pełny skan'} · ${NAMES[cur.profil] || cur.profil}` : '' });
+    const puls = () => { if (now() - ostatniPostep < ZAWIS_MS) takeLock(); };     // bez postępu nie odnawiamy
     const releaseLock = () => { if (lockInfo().tab === TAB_ID) set('olx_lock', 0); };
     // Kilka kart OLX może sprawdzić blokadę w tej samej sekundzie. Zapisz swoją, odczekaj 1,5–3,5 s,
     // sprawdź, czy nadal jest TWOJA – jeśli nie, ustąp.
     async function claimLock() {
       if (lockedByOther()) return false;
-      takeLock();
+      postep(); takeLock();
       await new Promise(r => setTimeout(r, 1500 + Math.random() * 2000));
       if (lockInfo().tab !== TAB_ID) return false;
       takeLock();
@@ -531,7 +541,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       let res = null;
       for (let i = 0; i < parts; i++) {
         show(`${NAMES[out.profil] || out.profil}: wysyłam do odbiornika ${i + 1}/${parts}…`);
-        takeLock();
+        postep(); takeLock();
         const last = i === parts - 1;
         res = await post('/import-part', { id, part: i, parts, meta: i === 0 ? meta : null, ads: ads.slice(i * CHUNK, (i + 1) * CHUNK) },
                          last ? 20 * 60e3 : 3 * 60e3);
@@ -549,6 +559,8 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       show(`${NAMES[cp.profil] || cp.profil}: import do bazy (klasyfikacja, model)…`);
       return post('/scan-finish', { scan_id: cp.scanId, meta }, 25 * 60e3);
     }
+    // v3.7: ktoś kliknął „Tylko nowe” w innej karcie – pełny skan tu robi przerwę (prośba ważna 3 min)
+    const prosbaSzybki = () => now() - (+get('olx_prosba_szybki', 0) || 0) < 3 * 60e3;
     const quickDue = () => now() - (Date.parse(get('olx_last_quick', '') || 0) || 0) >= AUTO.quickEveryMin * 60e3;
     async function fullScan(profil, onProgress, ustap) {
       let cp = checkpoint(profil);
@@ -569,9 +581,9 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const out = await OLX.run(profil, 'full', {
         resume: cp,
         // v3.6: pełny skan ustępuje „Tylko nowe” – gdy minął ich czas, zapisuje postęp i oddaje kolejkę; dokończy potem
-        shouldStop: () => get('olx_paused', false) || (quickDue() && (ustap.teraz = true)),
+        shouldStop: () => get('olx_paused', false) || ((quickDue() || prosbaSzybki()) && (ustap.teraz = true)),
         onProgress,
-        flush: async ads => { takeLock(); return post('/scan-chunk', { scan_id: cp.scanId, profil, ads }, 3 * 60e3); },
+        flush: async ads => { postep(); takeLock(); return post('/scan-chunk', { scan_id: cp.scanId, profil, ads }, 3 * 60e3); },
         onCheckpoint: st => { cp = { ...cp, ...st }; set(cpKey(profil), cp); },
       });
       if (!out.complete) return { out, res: { error: out.error || 'przerwano', resumable: true } };
@@ -588,10 +600,13 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     // do = START tego skanu) albo pełny skan skończył się kompletem (do = START pełnego skanu). Błąd, limit stron,
     // przerwany skan – pokrycie stoi i następny skan pobierze ten kawałek jeszcze raz (v3.5 przesuwało datę mimo to).
     // Zespół: chmura podaje najnowsze pokrycie z paczek wszystkich osób (stan.json → ostatnia).
+    let pokolenie = 0;                      // v3.7: zawieszony cykl porzucony przez strażnika nie psuje stanu, gdy kiedyś „ożyje”
     async function cycle(mode, profiles = AUTO.profiles) {
       busy = true;
       if (!(await claimLock())) { busy = false; show('inna karta OLX właśnie pobiera...'); return; }
-      const beat = setInterval(takeLock, 30e3);
+      const moje = ++pokolenie;
+      if (mode === 'quick') set('olx_prosba_szybki', 0);
+      const beat = setInterval(puls, 30e3);
       const summary = [];
       try {
         let team = {};
@@ -610,7 +625,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
                   queue: profiles.slice(i + 1).map(p => NAMES[p] || p).join(', ') };
           show(`${mode === 'quick' ? 'tylko nowe' : 'pełny skan'}: ${NAMES[profil] || profil}...`);
           const onProgress = s => {
-            takeLock();
+            postep(); takeLock();
             cur.total = (s.jobs || []).reduce((a, j) => a + (j.total || 0), 0) || null;
             // po wznowieniu część ofert jest liczona podwójnie (zapisane + pobrane ponownie) – nie więcej niż całość
             cur.ads = Math.min((s.base || 0) + s.ads.size, cur.total || Infinity); cur.requests = (s.prevRequests || 0) + s.requests;
@@ -668,12 +683,15 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       } catch (e) {
         note(`Błąd bota: ${e && e.message || e} – spróbuję w następnym cyklu`, 'bad');   // nigdy nie zostawiaj bota „zajętego”
       } finally {
-        cur = null;
         clearInterval(beat);
-        if (mode === 'quick') set('olx_last_quick', new Date(now()).toISOString());
-        releaseLock();
-        busy = false;
+        if (moje === pokolenie) {
+          cur = null;
+          if (mode === 'quick') set('olx_last_quick', new Date(now()).toISOString());
+          releaseLock();
+          busy = false;
+        }
       }
+      if (moje !== pokolenie) return;
       set('olx_last_summary', summary.join(' | '));
       OLX.log('Aktualizacja:', summary.join(' | '));
       refreshReceiver().then(render);
@@ -704,7 +722,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       if (!q || !q.ids || !q.ids.length) return false;
       busy = true;
       if (!(await claimLock())) { busy = false; return false; }
-      const beat = setInterval(takeLock, 30e3);
+      const beat = setInterval(puls, 30e3);
       const total = q.w_kolejce;
       let done = 0, gone = 0, stopped = false, batch = q;
       note(`Sprawdzenie aktualności: ${total} ogłoszeń (${batch.source || 'panel'})`);
@@ -716,7 +734,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
           const r = await checkOne(id);
           await OLX.pause();
           done++; if (r.status === 'gone') gone++;
-          cur.ads = done; cur.requests = done; cur.lastAt = now();
+          cur.ads = done; cur.requests = done; cur.lastAt = now(); postep();
           show(`sprawdzanie aktualności: ${done}/${total} · zniknęło ${gone}`);
           takeLock();
           if (r.stop) { note(`OLX odmówił (${r.why}) – przerywam sprawdzanie`, 'bad'); rx('POST', '/zdarzenie', { poziom: '🛑', tekst: `Sprawdzanie aktualności przerwane: OLX odmówił (${r.why})` }); stopped = true; break; }
@@ -738,6 +756,11 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     // v3.6: „Tylko nowe” mają pierwszeństwo – pełny skan nie może ich zablokować (ustępuje i wznawia się potem).
     // Odmowa OLX (403/429) = przerwa na AUTO.przerwaPoOdmowieMin; pełny skan z błędem – ponowienie po AUTO.ponowPelnyMin.
     async function tick() {
+      if (busy && cur && ostatniPostep && now() - ostatniPostep > 2 * ZAWIS_MS) {
+        // strażnik: cykl stoi bez postępu ponad 20 min (zawieszone zapytanie / wysyłka) – porzuć go i działaj dalej
+        note(`Bot stał bez postępu ${Math.round((now() - ostatniPostep) / 60e3)} min (${cur.mode} · ${NAMES[cur.profil] || cur.profil}) – restart cyklu`, 'bad');
+        pokolenie++; cur = null; busy = false; releaseLock();
+      }
       if (busy) return;
       if (get('olx_paused', false)) { show('wstrzymany – wznowisz w menu ⚙'); return; }
       const przerwa = +get('olx_przerwa_do', 0) || 0;
@@ -755,7 +778,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const odlozony = p => now() < (+get('olx_full_retry_' + p, 0) || 0);
       const resumable = AUTO.profiles.filter(p => checkpoint(p) && !odlozony(p));
       const due = AUTO.profiles.filter(p => !checkpoint(p) && !odlozony(p) && now() - lastF[p] >= AUTO.fullEveryHours * 3600e3);
-      if (resumable.length || due.length) return cycle('full', [...resumable, ...due]);
+      if ((resumable.length || due.length) && !prosbaSzybki()) return cycle('full', [...resumable, ...due]);
       if (await checkCycle()) return;          // kolejka "sprawdź aktualność" z panelu / obserwowane
       const mins = Math.max(0, Math.round((lastQ + AUTO.quickEveryMin * 60e3 - now()) / 60e3));
       show(`następna aktualizacja za ${mins} min · ${get('olx_last_summary', '')}`);
@@ -858,7 +881,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       if (paused) return { dot: C.muted, text: 'Wstrzymany', sub: 'nic nie pobiera – wznowisz w menu' };
       if (cur && now() - (cur.lastAt || now()) > 90e3) return { dot: C.bad, text: 'Brak odpowiedzi OLX – ponawiam', sub: 'zapytanie zostanie powtórzone' };
       if (cur) return { dot: C.acc, text: cur.mode === 'check' ? 'Sprawdza aktualność ogłoszeń' : `${cur.mode === 'quick' ? 'Szybka aktualizacja' : 'Pełny skan'} · ${NAMES[cur.profil] || cur.profil}` };
-      if (lockedByOther()) return { dot: C.acc, text: 'Pobiera inna karta OLX', sub: 'ta karta czeka' };
+      if (lockedByOther()) { const l = lockInfo(); return { dot: C.acc, text: 'Pobiera inna karta OLX', sub: l.co ? `${l.co} · ta karta czeka` : 'ta karta czeka' }; }
       if (receiver.ok === false) return { dot: C.bad, text: 'Brak połączenia z chmurą', sub: 'sprawdź internet – ponawiam' };
       return { dot: C.good, text: 'Czeka na następną aktualizację' };
     }
@@ -1086,8 +1109,27 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     setTimeout(paintBar, 0);
 
     function startCycle(mode, profiles) {
-      if (busy || cur) { note('Już trwa aktualizacja – poczekaj, aż się skończy', 'warn'); return; }
-      if (lockedByOther()) { note('Inna karta OLX właśnie pobiera', 'warn'); return; }
+      if (busy || cur) {
+        if (mode === 'quick' && cur && cur.mode === 'full') { set('olx_prosba_szybki', now()); note('Pełny skan zrobi przerwę po bieżącym zapytaniu, potem „Tylko nowe”'); return; }
+        note('Już trwa aktualizacja – poczekaj, aż się skończy', 'warn'); return;
+      }
+      if (lockedByOther()) {
+        const l = lockInfo();
+        if (mode !== 'quick') { note(`Inna karta OLX właśnie pobiera${l.co ? ' (' + l.co + ')' : ''}`, 'warn'); return; }
+        // v3.7: poproś tamtą kartę o przerwę i ruszaj, jak tylko odda blokadę (najdłużej ~2 min)
+        set('olx_prosba_szybki', now());
+        note(`Inna karta pobiera${l.co ? ' (' + l.co + ')' : ''} – poprosiłem ją o przerwę, „Tylko nowe” ruszy za chwilę`);
+        let n = 0;
+        const czekaj = setInterval(() => {
+          if (busy || cur) { clearInterval(czekaj); return; }
+          if (!lockedByOther()) { clearInterval(czekaj); set('olx_paused', false); set('olx_przerwa_do', 0); cycle('quick'); return; }
+          if (++n >= 24) {
+            clearInterval(czekaj);
+            note('Inna karta nie oddała blokady. Zamknij albo odśwież (F5) pozostałe karty OLX – mogą mieć starą wersję skryptu. W ostateczności: ⚙ → Ustawienia → „Zwolnij blokadę kart”.', 'bad');
+          }
+        }, 5000);
+        return;
+      }
       set('olx_paused', false);
       set('olx_przerwa_do', 0);                       // ręczne kliknięcie = świadoma decyzja, przerwa po odmowie OLX znika
       note(mode === 'full' ? `Pełny skan uruchomiony ręcznie${profiles ? ': ' + profiles.map(p => NAMES[p]).join(', ') : ''}` : 'Tylko nowe oferty (od ostatniego skanu zespołu) – uruchomione ręcznie');

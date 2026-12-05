@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 05.12 – 🔓 Bot v3.7: koniec z „inna karta OLX pobiera”, gdy nic nie pobiera – podmień skrypt
+Zawieszona karta nie blokuje już pozostałych: jeśli przez 10 min nic nie pobrała, jej blokada przestaje się liczyć, a po 20 min bot sam ją restartuje. Kliknięcie „Tylko nowe”, gdy inna karta robi pełny skan, prosi ją o przerwę i rusza od razu. Menu pokazuje, co robi ta druga karta. Po podmianie skryptu odśwież (F5) wszystkie otwarte karty OLX.
+
 ## 05.12 – ⏩ Nowe oferty szybciej na stronie
 Strona sprawdza nową paczkę danych co 2 minuty zamiast co 10. Po „Tylko nowe” oferty pojawiają się na stronie po ok. 5 minutach (przeliczenie w chmurze + odświeżenie strony).
 
