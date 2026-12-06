@@ -309,6 +309,10 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.deepStrictEqual(oplDla(null, 'search%5Bprivate_business%5D=business'), ['9105'], 'tylko firmowe');
   assert.deepStrictEqual(oplDla(null, 'search%5Bcourier%5D=1'), ['9105'], 'z przesyłką OLX');
   assert.deepStrictEqual(oplDla(null, 'search%5Bphotos%5D=1'), ['9102', '9101'], 'tylko ze zdjęciem');
+  assert.deepStrictEqual(oplDla(null, 'courier=1&search%5Border%5D=created_at%3Adesc'), ['9105'], '„Tylko z przesyłką” z adresu OLX (courier=1)');
+  klik('pokaz:wszystkie'); ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/Pokaż tylko opłacalne <span[^>]*>· 1 w całej liście/.test(pasek.html), 'zmiana filtra OLX -> nowa liczba opłacalnych w karcie: ' + pasek.html);
+  assert.strictEqual(Object.fromEntries(ctx.T.rnLista().api).courier, '1', 'przesyłka też w zapytaniu dopełniania');
   assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Aasc'), ['9102', '9105', '9101'], 'sortowanie OLX: od najtańszych');
   assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Adesc'), ['9101', '9105', '9102'], 'sortowanie OLX: od najdroższych');
   oplDla('mazowieckie', 'search%5Bfilter_enum_state%5D%5B0%5D=new&search%5Bfilter_enum_brand%5D%5B0%5D=nvidia');

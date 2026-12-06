@@ -420,12 +420,14 @@
       (() => { const a = k.querySelector('a[href*="/d/oferta/"]') || k.querySelector('a[href]'); const t = tokenZ(a && (a.getAttribute ? a.getAttribute('href') : a.href)); return t && (RN_TOK_ID[t] || (RD_TOK && RD_TOK[t])) || null; })();
     // ---------- v3.22: filtry OLX z adresu listy – Radar filtruje niezależne cechy, OLX-owe działają jak zawsze ----------
     const RN_STAN = { used: 'Używane', new: 'Nowe', damaged: 'Uszkodzone' };
+    const RN_FILTRY_GOLE = ['courier', 'photos', 'delivery', 'olx_delivery'];
     function rnFiltryOlx() {                            // -> { lok, dist, stan[], firma 0|1|null, foto, dostawa, sort, inne[] }
       const job = RN_OPC.olx && RN_OPC.olx.lista && RN_OPC.olx.lista(); if (!job) return null;
       const f = { lok: job.lok || null, dist: 0, stan: [], firma: null, foto: false, dostawa: false, sort: 'created_at:desc', inne: [] };
       for (const [k, v] of new URL(location.href).searchParams) {
-        const m = k.match(/^search\[([^\]]+)\]/); if (!m) continue;
-        const n = m[1];
+        const m = k.match(/^search\[([^\]]+)\]/);
+        if (!m && !RN_FILTRY_GOLE.includes(k)) continue;  // OLX: „Tylko z przesyłką” = courier=1 (bez search[…])
+        const n = m ? m[1] : k;
         if (n === 'order') f.sort = v;
         else if (/^filter_float_price:(from|to)$/.test(n)) { /* cena od–do: już w job.from / job.to */ }
         else if (n === 'filter_enum_state') { if (RN_STAN[v]) f.stan.push(RN_STAN[v]); }
@@ -469,6 +471,7 @@
       let sort = 'created_at:desc';
       for (const [k, v] of sp) { const m = k.match(/^search\[([^\]]+)\](.*)$/); if (!m) continue; if (m[1] === 'order') sort = v; else api.append(m[1] + m[2], v); }
       api.set('sort_by', sort);
+      for (const k of RN_FILTRY_GOLE) if (sp.has(k)) api.set(k, sp.get(k));
       if (sp.has('search[dist]')) api.set('distance', sp.get('search[dist]'));
       if (sp.has('search[private_business]')) api.set('owner_type', sp.get('search[private_business]'));
       if (job.lok) { const l = rnLokId(job.lok); if (l) api.set(l[0] + '_id', l[1]); }

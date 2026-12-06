@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🚚 Bot OLX v3.25: „Tylko z przesyłką” zmienia listę opłacalnych – podmień skrypt
+OLX zapisuje „Tylko z przesyłką” w adresie inaczej niż pozostałe filtry, więc wtyczka go nie widziała. Po zaznaczeniu przesyłki „Pokaż tylko opłacalne” dalej pokazywało liczbę i oferty z całej listy. Teraz liczba w przycisku od razu pokazuje opłacalne z przesyłką OLX, a lista zawiera tylko je. Dopełnianie „Śledzone” też szuka tylko ofert z przesyłką. Podmień skrypt: Update danych → OLX v3.25.
+
 ## 06.12 – 🖼️ Bot OLX v3.24: właściwe tytuły na kartach opłacalnych, bez powtórek – podmień skrypt
 Karty dokładane przez wtyczkę („Pokaż tylko opłacalne” i dopełnianie „Śledzone”) miały tytuł skopiowany z innej oferty, np. „Nowa Pamięć RAM…” przy zdjęciu karty graficznej. Zdjęcie, cena i link były dobre, a mylił tytuł. Teraz każda karta ma swój tytuł. Lista opłacalnych pomija też tę samą ofertę wystawioną kilka razy (ten sam tytuł, cena i miasto) i zostawia najnowszą. Podmień skrypt: Update danych → OLX v3.24.
 
