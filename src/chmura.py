@@ -125,7 +125,7 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
         conn.close()
     for r in runs:
         ev = r["events"]
-        log(f"{r['profile']} ({'pełny' if r['complete'] else 'szybki'}): {r['n_ads']} ofert, +{ev.get('nowa', 0)} nowych, "
+        log(f"{'Vinted ' if r.get('zrodlo') == 'vinted' else ''}{r['profile']} ({'pełny' if r['complete'] else 'szybki'}): {r['n_ads']} ofert, +{ev.get('nowa', 0)} nowych, "
             f"-{ev.get('zniknela', 0)} zniknęło, {ev.get('obnizka', 0)} obniżek")
         d = r.get("diag") or {}
         if d:                                            # pomiar „Tylko nowe” (bot v3.6+)
@@ -158,9 +158,10 @@ def ostatnia_pokrycie(c: sqlite3.Connection) -> dict:
     skanie: doszedł do granicy / pełny komplet; = START tamtego skanu). Działy bez paczki v3.6 (przejście z v3.5):
     stara data ostatniej paczki minus ZAPAS_BEZ_POKRYCIA_H – v3.5 przesuwało ją także po błędach, więc z zapasem."""
     cols = {r[1] for r in c.execute("PRAGMA table_info(scrape_runs)")}
-    pokr = dict(c.execute("SELECT profile, MAX(pokrycie_do) FROM scrape_runs WHERE pokrycie_do IS NOT NULL GROUP BY profile"))         if "pokrycie_do" in cols else {}
+    pokr = dict(c.execute("SELECT profile, MAX(pokrycie_do) FROM scrape_runs WHERE pokrycie_do IS NOT NULL "
+                          "AND profile NOT LIKE '%:%' GROUP BY profile")) if "pokrycie_do" in cols else {}
     out = {}
-    for p, ts in c.execute("SELECT profile, MAX(run_ts) FROM run_stats GROUP BY profile"):
+    for p, ts in c.execute("SELECT profile, MAX(run_ts) FROM run_stats WHERE profile NOT LIKE '%:%' GROUP BY profile"):
         if pokr.get(p):
             continue
         try:
@@ -174,11 +175,12 @@ def ostatnia_pokrycie(c: sqlite3.Connection) -> dict:
 def stan(baza: Path) -> dict:
     c = sqlite3.connect(f"file:{baza}?mode=ro", uri=True)
     try:
-        pelne = dict(c.execute("SELECT profile, MAX(started_at) FROM scrape_runs WHERE complete = 1 GROUP BY profile"))
+        pelne = dict(c.execute("SELECT profile, MAX(started_at) FROM scrape_runs WHERE complete = 1 "
+                               "AND profile NOT LIKE '%:%' GROUP BY profile"))
         ostatnia = ostatnia_pokrycie(c)
         bz = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
             """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
-               FROM offers GROUP BY profile""")}
+               FROM offers WHERE zrodlo = 'olx' GROUP BY profile""")}
         # do kanałów stanu na Discordzie (src/discord_stan.py): okazje teraz i sprzedaże z doby
         extra = {}
         try:
@@ -233,15 +235,16 @@ def wyslij_baze_lokalna() -> dict:
     return {"pelna_mb": round(a["size"] / 1e6), "strona_mb": k["mb_gz"]}
 
 
-def skrypt(token: str | None = None) -> str | None:
-    """Gotowy skrypt Tampermonkey v3.0 dla zespołu (z kluczem) – albo None, gdy chmura nie jest skonfigurowana."""
+def skrypt(token: str | None = None, plik: str = "OLX_BOT_chmura_szablon.js") -> str | None:
+    """Gotowy skrypt Tampermonkey dla zespołu (z kluczem) – albo None, gdy chmura nie jest skonfigurowana.
+    plik: szablon z deploy/ (bot OLX albo VINTED_BOT_chmura_szablon.js)."""
     import os
     repo = os.getenv("GITHUB_REPO_DANE", "").strip()
     kod = os.getenv("GITHUB_REPO_KOD", "").strip()
     token = (token or os.getenv("GITHUB_TOKEN_SKRYPT", "") or os.getenv("GITHUB_TOKEN", "")).strip()
     if not (repo and kod and token):
         return None
-    s = (Path(__file__).resolve().parent.parent / "deploy" / "OLX_BOT_chmura_szablon.js").read_text(encoding="utf-8")
+    s = (Path(__file__).resolve().parent.parent / "deploy" / plik).read_text(encoding="utf-8")
     panel = os.getenv("RADAR_PANEL_URL", "").strip() or "https://radar-olx.streamlit.app"
     return (s.replace("__REPO_DANE__", repo).replace("__REPO_KOD__", kod).replace("__TOKEN__", token)
             .replace("__PANEL_URL__", panel))

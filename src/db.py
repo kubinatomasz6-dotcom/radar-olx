@@ -324,6 +324,10 @@ def connect(path: Path | None = None) -> sqlite3.Connection:
     from .ustawienia import SCHEMA as UST_SCHEMA         # historia zmian ustawień z panelu
     conn.executescript(UST_SCHEMA)
     # watchlist.kto added 2026-11-05 (praca zespołowa w panelu)
+    # Vinted (Etap 2, 06.12): skąd oferta – 'olx' (domyślnie) albo 'vinted'
+    if "zrodlo" not in {r[1] for r in conn.execute("PRAGMA table_info(offers)")}:
+        conn.execute("ALTER TABLE offers ADD COLUMN zrodlo TEXT NOT NULL DEFAULT 'olx'")
+        conn.commit()
     # v3.6 bota: pokrycie „Tylko nowe” (do kiedy dział jest kompletny) + pomiar skanu
     rcols = {r[1] for r in conn.execute("PRAGMA table_info(scrape_runs)")}
     for col in ("pokrycie_od", "pokrycie_do", "wersja", "diag"):
@@ -377,7 +381,7 @@ def backfill_offer_columns(conn: sqlite3.Connection) -> None:
                                     json_extract(raw_json, '$.user.name')),
              is_business = CASE WHEN json_extract(raw_json, '$.business') THEN 1 ELSE 0 END,
              seller_since = json_extract(raw_json, '$.user.created')
-           WHERE region IS NULL AND seller_id IS NULL""")
+           WHERE region IS NULL AND seller_id IS NULL AND zrodlo = 'olx'""")
 
 
 def upsert_offer(conn: sqlite3.Connection, offer: dict, raw: dict, run_ts: str) -> None:
@@ -387,10 +391,10 @@ def upsert_offer(conn: sqlite3.Connection, offer: dict, raw: dict, run_ts: str) 
         """
         INSERT INTO offers (id, profile, url, title, description, price, currency, city,
                             category_id, condition, olx_delivery, region, seller_id, seller_name, is_business,
-                            seller_since, created_at, refreshed_at, first_seen, last_seen, active, raw_json)
+                            seller_since, created_at, refreshed_at, first_seen, last_seen, active, raw_json, zrodlo)
         VALUES (:id, :profile, :url, :title, :description, :price, :currency, :city,
                 :category_id, :condition, :olx_delivery, :region, :seller_id, :seller_name, :is_business,
-                :seller_since, :created_at, :refreshed_at, :run_ts, :run_ts, 1, :raw_json)
+                :seller_since, :created_at, :refreshed_at, :run_ts, :run_ts, 1, :raw_json, :zrodlo)
         ON CONFLICT(id) DO UPDATE SET
             profile = excluded.profile, url = excluded.url, title = excluded.title,
             description = excluded.description, price = excluded.price,
@@ -403,7 +407,7 @@ def upsert_offer(conn: sqlite3.Connection, offer: dict, raw: dict, run_ts: str) 
             last_seen = MAX(offers.last_seen, excluded.last_seen), active = 1,
             raw_json = excluded.raw_json
         """,
-        {**offer, "run_ts": run_ts, "raw_json": json.dumps(raw, ensure_ascii=False)},
+        {"zrodlo": "olx", **offer, "run_ts": run_ts, "raw_json": json.dumps(raw, ensure_ascii=False)},
     )
     if prev is None or prev["price"] != offer["price"]:
         conn.execute(
@@ -419,14 +423,15 @@ def start_run(conn: sqlite3.Connection, run_ts: str, profile: str, source: str) 
     )
 
 
-def finish_run(conn: sqlite3.Connection, run_ts: str, profile: str, complete: bool) -> None:
-    """Record the run. Only a complete download may mark this profile's unseen offers inactive."""
+def finish_run(conn: sqlite3.Connection, run_ts: str, profile: str, complete: bool, zrodlo: str = "olx") -> None:
+    """Record the run. Only a complete download may mark this profile's unseen offers inactive – only offers of the
+    same source (a full OLX scan must not switch off Vinted offers)."""
     if complete:
         conn.execute(
-            "UPDATE offers SET active = 0 WHERE profile = ? AND last_seen < ?", (profile, run_ts)
+            "UPDATE offers SET active = 0 WHERE profile = ? AND zrodlo = ? AND last_seen < ?", (profile, zrodlo, run_ts)
         )
     n = conn.execute(
-        "SELECT COUNT(*) FROM offers WHERE profile = ? AND last_seen = ?", (profile, run_ts)
+        "SELECT COUNT(*) FROM offers WHERE profile = ? AND zrodlo = ? AND last_seen = ?", (profile, zrodlo, run_ts)
     ).fetchone()[0]
     conn.execute(
         "UPDATE scrape_runs SET finished_at = ?, complete = ?, n_offers = ? WHERE started_at = ?",

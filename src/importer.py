@@ -8,6 +8,7 @@ Usage (from the project folder):
 The automatic hourly updates go through the same run_pipeline() via src/odbiornik.py.
 """
 import argparse
+from datetime import datetime, timedelta
 import html
 import json
 import re
@@ -78,24 +79,87 @@ def to_offer(ad: dict, profile: str) -> dict:
     }
 
 
+# ---------------------------------------------------------------------------------------------------------- Vinted
+# Wtyczka Vinted (deploy/VINTED_BOT_chmura_szablon.js) wysyła ofertę z listy katalogu (api.vinted.pl/svc-catalogue/items)
+# + „szczegoly” ze strony ogłoszenia: opis, „Dodane …” (przeliczone przez wtyczkę na datę), wysyłka, rezerwacja.
+# Rozpoznanie: docs/vinted_rekon.md.
+VINTED_STAN = {"nowy z metką": "Nowe", "nowy bez metki": "Nowe", "nowy": "Nowe", "bardzo dobry": "Używane",
+               "dobry": "Używane", "zadowalający": "Używane", "uszkodzony": "Uszkodzone"}
+VINTED_WYGASA_DNI = 14         # bez pełnego skanu Vinted: oferta niewidziana tyle dni -> nieaktywna
+
+
+def _kwota(x) -> float | None:
+    try:
+        return float((x or {}).get("amount"))
+    except (TypeError, ValueError):
+        return None
+
+
+def to_offer_vinted(item: dict, profile: str, run_ts: str) -> dict:
+    """Oferta Vinted (lista katalogu + szczegoly) -> wiersz tabeli offers (te same kolumny co OLX)."""
+    sz = item.get("szczegoly") or {}
+    box = item.get("item_box") or {}
+    user = item.get("user") or {}
+    url = item.get("url") or ""
+    if url.startswith("/"):
+        url = "https://www.vinted.pl" + url
+    stan = (box.get("second_line") or "").strip()
+    dodane = sz.get("dodane") or run_ts
+    return {
+        "id": int(item["id"]),
+        "profile": profile,
+        "url": url,
+        "title": (item.get("title") or "").strip(),
+        "description": (sz.get("opis") or "").strip(),
+        "price": _kwota(item.get("price")),
+        "currency": (item.get("price") or {}).get("currency_code") or "PLN",
+        "city": None,
+        "category_id": int(item["catalog_id"]) if str(item.get("catalog_id") or "").isdigit() else None,
+        "condition": VINTED_STAN.get(stan.lower(), stan or None),
+        "olx_delivery": 1,                      # Vinted = zawsze wysyłka z ochroną kupującego
+        "region": None,
+        "seller_id": user.get("id"),
+        "seller_name": user.get("login"),
+        "is_business": int(bool(user.get("business"))),
+        "seller_since": None,
+        "created_at": dodane,
+        "refreshed_at": dodane,
+        "zrodlo": "vinted",
+    }
+
+
 def import_dump(conn, dump: dict, source: str) -> dict:
     """Import one download (dict) and record what changed. Returns a per-run summary."""
     profile = dump.get("profil") or "dyski"
+    zrodlo = dump.get("zrodlo") or "olx"
     run_ts = dump.get("finishedAt") or db.now_iso()
     complete = bool(dump.get("complete"))
-    before = zmiany.snapshot(conn, profile)
-    db.start_run(conn, run_ts, profile, source)
+    klucz = profile if zrodlo == "olx" else f"{zrodlo}:{profile}"          # przebiegi Vinted osobno od OLX
+    before = zmiany.snapshot(conn, profile, zrodlo)
+    db.start_run(conn, run_ts, klucz, source)
     for ad in dump["ads"]:
-        db.upsert_offer(conn, to_offer(ad, profile), ad, run_ts)
+        if zrodlo == "vinted":
+            o = to_offer_vinted(ad, profile, run_ts)
+            stary = conn.execute("SELECT description, created_at FROM offers WHERE id = ?", (o["id"],)).fetchone()
+            if stary and not ad.get("szczegoly"):          # sama lista (bez wejścia w ogłoszenie) nie kasuje opisu
+                o.update(description=stary[0], created_at=stary[1], refreshed_at=stary[1])
+            db.upsert_offer(conn, o, ad, run_ts)
+        else:
+            db.upsert_offer(conn, to_offer(ad, profile), ad, run_ts)
     db.backfill_offer_columns(conn)            # wiersze dodane przez starszą wersję bota
-    db.finish_run(conn, run_ts, profile, complete)
+    db.finish_run(conn, run_ts, profile, complete, zrodlo)
+    if zrodlo == "vinted" and not complete:
+        granica = (datetime.fromisoformat(run_ts.replace("Z", "+00:00")) - timedelta(days=VINTED_WYGASA_DNI)).isoformat()
+        conn.execute("UPDATE offers SET active = 0 WHERE zrodlo = 'vinted' AND profile = ? AND active = 1 AND last_seen < ?",
+                     (profile, granica))
+    conn.execute("UPDATE scrape_runs SET profile = ? WHERE started_at = ?", (klucz, run_ts))
     pokr = dump.get("pokrycie") or {}
     diag = _diag(dump)
     conn.execute("UPDATE scrape_runs SET pokrycie_od = ?, pokrycie_do = ?, wersja = ?, diag = ? WHERE started_at = ?",
                  (pokr.get("od"), pokr.get("do"), dump.get("wersja"), json.dumps(diag, ensure_ascii=False) if diag else None, run_ts))
-    events = zmiany.record_events(conn, before, run_ts, profile, {ad["id"] for ad in dump["ads"]}, complete)
+    events = zmiany.record_events(conn, before, run_ts, profile, {int(ad["id"]) for ad in dump["ads"]}, complete, zrodlo)
     conn.commit()
-    return {"run_ts": run_ts, "profile": profile, "mode": dump.get("mode", "full"), "complete": complete,
+    return {"run_ts": run_ts, "profile": profile, "zrodlo": zrodlo, "mode": dump.get("mode", "full"), "complete": complete,
             "source": source, "n_ads": len(dump["ads"]), "events": events, "pokrycie": pokr.get("do"),
             "wersja": dump.get("wersja"), "diag": diag}
 
@@ -119,7 +183,7 @@ def run_pipeline(conn, dumps: list[tuple[dict, str]], quiet: bool = False) -> li
         # klasyfikacja i cechy po KAŻDYM pliku, żeby statystyki opisywały stan po tej aktualizacji
         classify_all(conn)
         extract_all(conn)
-        r["stats"] = zmiany.record_stats(conn, r["run_ts"], r["profile"], r["complete"], r["events"])
+        r["stats"] = zmiany.record_stats(conn, r["run_ts"], r["profile"], r["complete"], r["events"], r["zrodlo"])
         conn.commit()
         ev = r["events"]
         say(f"  {source}: {r['n_ads']} ogłoszeń, profil {r['profile']} ({'pełne' if r['complete'] else 'częściowe'}) – "
@@ -128,7 +192,8 @@ def run_pipeline(conn, dumps: list[tuple[dict, str]], quiet: bool = False) -> li
         runs.append(r)
     if runs:
         from .powiadomienia import notify_runs
-        notify_runs(conn, runs)              # publikuj.py (git push na hosting) usunięty 27.11 – strona działa na serwerze
+        # Vinted na Discord dopiero po Etapie 3 (oznaczenie źródła na stronie)
+        notify_runs(conn, [r for r in runs if r["zrodlo"] == "olx"])              # publikuj.py (git push na hosting) usunięty 27.11 – strona działa na serwerze
     return runs
 
 

@@ -1115,6 +1115,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
         has_kz = c.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_kosztorys'").fetchone()
         kz_sql = ("(SELECT k.data FROM ai_kosztorys k WHERE k.offer_id = o.id ORDER BY k.created_at DESC LIMIT 1) AS kz"
                   if has_kz else "NULL AS kz")
+        # Vinted (Etap 2) – w bazie, ale w tabelach dopiero po Etapie 3 (odznaka i filtr źródła)
+        tylko_olx = " AND o.zrodlo = 'olx'" if any(r[1] == "zrodlo" for r in c.execute("PRAGMA table_info(offers)")) else ""
         df = pd.read_sql(
             f"""SELECT o.id, o.profile, o.title, o.url, o.price, o.city, o.region, o.condition, o.created_at,
                       o.refreshed_at, o.first_seen, o.last_seen, o.active, o.olx_delivery, o.seller_id, o.seller_name,
@@ -1131,7 +1133,7 @@ def _build_offers(geo: dict) -> pd.DataFrame:
                        ORDER BY a.created_at DESC LIMIT 1) AS werdykt
                FROM offers o JOIN classification c ON c.offer_id = o.id JOIN features f ON f.offer_id = o.id
                LEFT JOIN watchlist w ON w.offer_id = o.id
-               WHERE c.is_target = 1""", c)
+               WHERE c.is_target = 1{tylko_olx}""", c)
         # miniatura zdjęcia (28.11) – wszystkie oferty, też nieaktywne (sprzedane – widać je w profilach i podglądzie)
         foto = dict(c.execute("SELECT id, json_extract(raw_json, '$.photos[0].link') FROM offers"))
         new_ids = {r[0] for r in c.execute(
