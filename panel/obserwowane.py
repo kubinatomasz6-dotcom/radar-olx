@@ -12,7 +12,7 @@ import streamlit as st
 
 from panel import common as C
 from panel import widok as W
-from src import obserwowane as OB
+from src import okazje, obserwowane as OB
 from src import osoby as O
 
 C.setup()
@@ -57,7 +57,7 @@ df = C.load_offers()
 
 
 def _znajdz(tekst: str):
-    """Link OLX albo ID oferty -> wiersz z naszej bazy (None, gdy nie ma)."""
+    """Link OLX / Vinted albo ID oferty -> wiersz z naszej bazy (None, gdy nie ma)."""
     t = (tekst or "").strip()
     if not t:
         return None
@@ -77,7 +77,7 @@ if osoba:
     with st.container(border=True, key="obs_dodaj"):
         c1, c2 = st.columns([4, 1], vertical_alignment="bottom")
         wpis = c1.text_input("Dodaj ogłoszenie do obserwowanych", key="obs_wpis",
-                             placeholder="wklej link z OLX albo ID oferty (np. z Podglądu)")
+                             placeholder="wklej link z OLX / Vinted albo ID oferty (np. z Podglądu)")
         if c2.button("⭐ Dodaj", type="primary", width="stretch", key="obs_dodaj_btn"):
             r = _znajdz(wpis)
             if r is None:
@@ -142,7 +142,7 @@ for oid, w in wiersze:
         if werdykt:
             info += f' &nbsp;<span>{html.escape(str(werdykt))}</span>'
         stan_o = ("" if aktywna is None else "" if aktywna else
-                  ' · <span style="color:var(--bad, #c0392b)">zniknęło z OLX</span>')
+                  f' · <span style="color:var(--bad, #c0392b)">zniknęło z {okazje.serwis(r.url)}</span>')
         info += (f'<br><span style="color:var(--muted)">dodane przez: <b>{html.escape(str(w.get("dodal", "?")))}</b>'
                  f' · {_kiedy(w.get("kiedy", ""))}{stan_o}</span>')
         glosy = [f"👍 {len(lapki)}: {', '.join(lapki)}" if lapki else "",
@@ -169,4 +169,4 @@ for oid, w in wiersze:
         elif lapki or dol:
             akcje.caption(f"👍 {len(lapki)} · 👎 {len(dol)}")
         if r is not None and isinstance(r.url, str) and r.url:
-            akcje.link_button("OLX ↗", r.url, width="stretch", disabled=aktywna is False)
+            akcje.link_button(f"{okazje.serwis(r.url)} ↗", r.url, width="stretch", disabled=aktywna is False)

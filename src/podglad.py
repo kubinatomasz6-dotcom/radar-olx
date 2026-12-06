@@ -124,14 +124,14 @@ def dane(conn, offer_id: int, now: datetime | None = None) -> dict | None:
     if dni is not None and dni >= 14 and vs is not None and vs <= -10:
         ryzyka.append(f"wisi {dni} dni mimo dobrej ceny – sprawdź, czy nie ma haczyka")
     e, kol = werdykt(cost, val, ryzyka)
-    photos = [p.get("link") for p in (raw.get("photos") or []) if p.get("link")][:10]
+    photos = [p.get("link") for p in (raw.get("photos") or []) if p.get("link")][:10] or         [x for x in [(raw.get("photo") or {}).get("url")] if x]                        # Vinted: zdjęcie z listy
     n_seller = conn.execute("SELECT COUNT(*) FROM offers WHERE seller_id = ? AND active = 1", (seller,)).fetchone()[0] \
         if seller else None
     hist = [{"kiedy": t, "cena": p} for t, p in conn.execute(
         "SELECT seen_at, price FROM price_history WHERE offer_id = ? ORDER BY seen_at", (oid,))]
     pl = w.get("plynnosc") or {}
     out = {
-        "oferta": {"id": oid, "dzial": prof, "tytul": title, "link": url, "cena": price, "miasto": city,
+        "oferta": {"id": oid, "dzial": prof, "tytul": title, "link": url, "serwis": okazje.serwis(url), "cena": price, "miasto": city,
                    "przesylka": bool(deliv), "stan": cond, "opis": czysc_opis(desc), "zdjecia": photos, "aktywna": bool(active),
                    "dni_na_olx": dni, "widziana": last_seen, "sprzedawca": seller_name, "firma": bool(biz),
                    "ofert_sprzedawcy": n_seller, "historia_ceny": hist, "rodzaj": kind, "wlasciwa": bool(is_target),

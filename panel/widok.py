@@ -53,7 +53,7 @@ def karta(o: dict, foto: str | None, key: str, negocjuj: bool = False, opis: str
         if o.get("pewnosc_wyceny"):
             info.append(f"wycena: {PEWNOSC.get(o['pewnosc_wyceny'], o['pewnosc_wyceny'])}")
         if o.get("dni_na_olx") is not None:
-            info.append(f"na OLX od {o['dni_na_olx']} dni")
+            info.append(f"na {o.get('serwis') or 'OLX'} od {o['dni_na_olx']} dni")
         if o.get("werdykt_ai"):
             info.append(f"agent AI: {o['werdykt_ai']}")
         txt.caption(" · ".join(info))
@@ -66,10 +66,10 @@ def karta(o: dict, foto: str | None, key: str, negocjuj: bool = False, opis: str
                 from src import wiadomosci
                 tekst, _ = wiadomosci.generate({"id": o["id"], "profile": o["dzial"], "title": o["tytul"],
                                                 "price": o["cena"], "market_median": o.get("wartosc"),
-                                                "przesylka": o.get("dostawa") == "Przesyłka OLX",
-                                                "lokalnie": o.get("dostawa") != "Przesyłka OLX", "city": o.get("miasto")},
+                                                "przesylka": str(o.get("dostawa") or "").startswith("Przesyłka"),
+                                                "lokalnie": not str(o.get("dostawa") or "").startswith("Przesyłka"), "city": o.get("miasto")},
                                                opis, target=o.get("cena_docelowa"))
-                st.caption("Skopiuj (ikonka w rogu) i wklej sprzedawcy na OLX. Bot niczego nie wysyła sam.")
+                st.caption(f"Skopiuj (ikonka w rogu) i wklej sprzedawcy na {o.get('serwis') or 'OLX'}. Bot niczego nie wysyła sam.")
                 st.code(tekst, language=None, wrap_lines=True)
 
 

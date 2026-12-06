@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – ↕️ Sortowanie po kliknięciu w nagłówek i filtry pasują też do Vinted
+Kliknięcie w nagłówek kolumny sortuje teraz poprawnie: „Wystawiono” chronologicznie (wcześniej jak tekst, np. 05.12 przed 30.11), a zarobek, cena i inne liczby jak liczby. Filtry i opisy są wspólne dla OLX i Vinted: „Tylko przesyłka” zamiast „Przesyłka OLX”, „Dni wystawione” zamiast „Dni na OLX”, a karta, Podgląd i Obserwowane piszą, z którego serwisu jest oferta („zniknęło z Vinted”, „Vinted ↗”). Koszt oferty z Vinted liczy opłatę Vinted za ochronę kupującego i wysyłkę z ogłoszenia. Wartość części dalej liczymy z cen sprzedaży na OLX, a oferty z Vinted porównujemy do niej.
+
 ## 06.12 – 🟢 Oferty z Vinted na stronie: przełącznik Mix / OLX / Vinted
 W Świeżych, Wszystkich ofertach i Szukaj jest nowy wiersz „Źródło”: Mix (oba razem), tylko OLX albo tylko Vinted. Wybór pamięta się między stronami. W trybie Mix oferty z Vinted mają mały znak „V” i tytuł w morskim kolorze Vinted, a na telefonie dopisek „Vinted”. Przycisk w karcie oferty prowadzi wtedy na Vinted („Vinted ↗”), a dostawa to „📦 Vinted”. Oferty z Vinted pojawią się, gdy ktoś uruchomi wtyczkę Vinted v1.1.
 

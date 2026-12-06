@@ -124,8 +124,11 @@ if "sz_dzial" not in st.session_state:
 if st.session_state.sz_dzial not in dzialy:
     st.session_state.sz_dzial = "wszystkie"
 MIASTO = f"📍 {C.pref_city()}"
-NAJPIERW = f"{C.pref_city()} i Przesyłka najpierw"
-SZYBKIE = ["Przesyłka OLX", MIASTO, "Ostatnie 24 h", "Zarobek od 50 zł", "Ukryj wątpliwe", NAJPIERW]
+NAJPIERW = f"{C.pref_city()} i przesyłka najpierw"
+PRZESYLKA = "Tylko przesyłka"                    # Przesyłka OLX albo Vinted
+SZYBKIE = [PRZESYLKA, MIASTO, "Ostatnie 24 h", "Zarobek od 50 zł", "Ukryj wątpliwe", NAJPIERW]
+if "sz_szybkie" in st.session_state:             # etykiety z poprzedniej wersji strony („Przesyłka OLX”) – wypadają
+    st.session_state.sz_szybkie = [x for x in (st.session_state.sz_szybkie or []) if x in SZYBKIE]
 # Z-3.8 (SZ-02, SZ-05): działy w osobnym wierszu (nic nie ucina), szybkie filtry i sortowanie w drugim
 prof = st.pills("Dział", dzialy, key="sz_dzial", label_visibility="collapsed",
                    format_func=lambda p: (f"Wszystkie {C.liczba(len(v))}" if p == "wszystkie"
@@ -135,7 +138,7 @@ szybkie = r1[0].pills("Szybkie filtry", SZYBKIE, selection_mode="multi", default
                       key="sz_szybkie", label_visibility="collapsed")
 # sortowanie po 1–2 cechach z kierunkiem (C.sortowanie); „Data wystawienia” = chronologicznie
 CECHY = {"Zarobek": "zarobek", "Data wystawienia": "wystawiono", "Cena": "price", "Sprzedamy za": "wartosc",
-         "Vs rynek": "vs_market_pct", "Dni na OLX": "dni_olx"}
+         "Vs rynek": "vs_market_pct", "Dni wystawione": "dni_olx"}
 by, asc = C.sortowanie(CECHY, "sz_sort", gdzie=r1[1], domyslna="Zarobek")
 if prof != "wszystkie":
     v = v[v.profile == prof]
@@ -187,7 +190,7 @@ if prof != "wszystkie":
     if stan:
         v = v[v.stan.isin(stan)]
 
-if "Przesyłka OLX" in szybkie:
+if PRZESYLKA in szybkie:
     v = v[v.przesylka]
 if MIASTO in szybkie:
     v = v[v.lokalnie]
@@ -218,7 +221,7 @@ if tokens and len(v):
                     + "".join(kafle) + "</div>", unsafe_allow_html=True)
 
 # ---------------- wyniki ----------------
-najpierw = NAJPIERW in szybkie                # priorytet: moje miasto i Przesyłka OLX na górze (D-7, domyślnie tak)
+najpierw = NAJPIERW in szybkie                # priorytet: moje miasto i przesyłka (OLX/Vinted) na górze (D-7, domyślnie tak)
 v = (v.assign(_daleko=~(v.przesylka | v.lokalnie))
      .sort_values((["_daleko"] if najpierw else []) + by, ascending=([True] if najpierw else []) + asc,
                   na_position="last").drop(columns="_daleko"))
@@ -231,12 +234,12 @@ opis_ukrytych = C.ukryte_opis(ukr, n_przed - len(v))
 if opis_ukrytych:
     st.caption(opis_ukrytych + (" · wyłącz „Ukryj wątpliwe”, żeby je zobaczyć" if len(ukr) else ""))
 if not len(v):
-    st.info("Nic nie pasuje. Usuń część słów albo filtrów (np. „Ukryj wątpliwe”, „Przesyłka OLX”).")
+    st.info("Nic nie pasuje. Usuń część słów albo filtrów (np. „Ukryj wątpliwe”, „Tylko przesyłka”).")
     st.stop()
 t = v.head(500)
 view = pd.DataFrame({"podglad": W.linki_ofert(t.id, "szukaj"),
                      "foto": t.foto.map(lambda u: C.photo_url(u, "200x150")),
-                     "wystawiono": t.wystawiono.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"),
+                     "wystawiono": t.wystawiono.dt.tz_convert("Europe/Warsaw").dt.tz_localize(None),   # data – sortowanie
                      **({"zr": C.znak_zrodla(t)} if zrodlo == "Mix" else {}),
                      "title": t.title, "dup": t.dup if "dup" in t else "", "price": t.price, "wartosc": t.wartosc, "zysk": t.zarobek,
                      "werdykt_ui": t.werdykt_ui, "dni_olx": t.dni_olx, "city": t.city, "dost": C.dost_ikona(t),
@@ -249,7 +252,7 @@ ev = C.tabela(view, wyroznij=True, height=C.table_height(len(view), 18, 46), row
               cfg={"podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
                                                           help="Nasz podgląd: analiza i porównanie z bazą"),
                    "foto": st.column_config.ImageColumn("", width=60),
-                   "wystawiono": st.column_config.TextColumn("Wystawiono", width=80, help="Data wystawienia na OLX"),
+                   "wystawiono": C.COLS["wystawiono"],
                    "title": st.column_config.TextColumn("Oferta", width="large"),
                    "dup": C.COLS["dup"],
                    "price": st.column_config.NumberColumn("Cena", format="%.0f zł"),
@@ -257,7 +260,7 @@ ev = C.tabela(view, wyroznij=True, height=C.table_height(len(view), 18, 46), row
                                                             help=W.SLOWNICZEK["Za ile sprzedamy"]),
                    "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł", help=W.SLOWNICZEK["Zarobek"]),
                    "werdykt_ui": C.COLS["werdykt_ui"],
-                   "dni_olx": st.column_config.NumberColumn("Dni na OLX", format="%.0f"),
+                   "dni_olx": C.COLS["dni_olx"],
                    "city": st.column_config.TextColumn("Miasto", width=130),
                    "dost": C.COLS["dost_ik"],                         # SZ-05: tylko ikona, miasto obok
                    "zr": C.COLS["zr"], "url": C.COLS["url"]})

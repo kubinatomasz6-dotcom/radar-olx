@@ -53,7 +53,7 @@ act = C.filtr_zrodla(df[df.active == 1], zrodlo)
 if SWIEZE:
     ts = pd.to_datetime(act.created_at, errors="coerce", utc=True, format="ISO8601")
     act = act.assign(wystawiono_ts=ts)[ts >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=OKNA[okno])]
-    act = act.assign(wystawiono=act.wystawiono_ts.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"))
+    act = act.assign(wystawiono=act.wystawiono_ts.dt.tz_convert("Europe/Warsaw").dt.tz_localize(None))   # data, nie napis
 with st.container(horizontal=True, key="hx_bar2", vertical_alignment="center"):
     st.html('<span class="hx-l">Dział</span>', width="content")
     prof = C.profile_bar({"wszystkie": len(act), **act.profile.value_counts().to_dict()})
@@ -62,9 +62,11 @@ pool = act[act.profile == prof] if prof else act
 # ---------------- filtry (zawsze widoczne; telefon: po dwa w rzędzie) ----------------
 # sortowanie po 1–2 cechach z kierunkiem (C.sortowanie); „Data wystawienia” = chronologicznie
 CECHY = {"Zarobek": "zysk", "Data wystawienia": "wystawiono_ts" if SWIEZE else "na_olx_ts", "Cena": "price",
-         "Sprzedamy za": "wartosc", "Vs rynek": "vs_market_pct", "Dni na OLX": "dni_olx",
+         "Sprzedamy za": "wartosc", "Vs rynek": "vs_market_pct", "Dni wystawione": "dni_olx",
          **({"Zł za TB": "pln_per_tb"} if prof == "dyski" else {})}
-DOSTAWA = ["Każda dostawa", "Przesyłka lub " + C.pref_city(), "Przesyłka OLX", C.pref_city()]
+DOSTAWA = ["Każda dostawa", "Przesyłka lub " + C.pref_city(), "Tylko przesyłka", C.pref_city()]   # przesyłka = OLX albo Vinted
+if st.session_state.get(KP + "dost") not in (None, *DOSTAWA):       # stara etykieta z poprzedniej wersji strony
+    st.session_state[KP + "dost"] = DOSTAWA[0]
 opcje_gdzie = st
 if MOB:                                         # Z-3.6 (SW-15): telefon – poza wyszukiwarką wszystko pod „Filtry (n)”
     ss = st.session_state                       # ile filtrów odbiega od domyślnych (wartości z poprzedniego przebiegu)
@@ -91,8 +93,8 @@ cena_do = f[4].number_input("Cena do", 0, 100000, value=None, step=50, placehold
 tylko_zysk = f[5].toggle("Tylko zarobek", key=KP + "zysk", help="Ukryj ogłoszenia bez wyceny i bez zarobku")
 opcje = opcje_gdzie.container(horizontal=True, key=KP + "opcje", vertical_alignment="center", gap="medium")
 with opcje:
-    najpierw = st.toggle(f"{C.pref_city()} i Przesyłka OLX najpierw", value=True, key=KP + "najpierw",
-                         help="Włączone: oferty z Przesyłką OLX albo z naszego miasta na górze, potem sortowanie. "
+    najpierw = st.toggle(f"{C.pref_city()} i przesyłka najpierw", value=True, key=KP + "najpierw",
+                         help="Włączone: oferty z przesyłką (Przesyłka OLX albo Vinted) albo z naszego miasta na górze, potem sortowanie. "
                               "Wyłączone: czyste sortowanie (zarobek ofert „tylko odbiór” zawiera już koszt dojazdu).")
     pokaz_ukryte = st.toggle("Pokaż ukryte", key=KP + "ukryte",
                              help="Handlarze, stary tani sprzęt, uszkodzone, podróbki, komplety, odrzucone przez agenta "
@@ -138,7 +140,8 @@ with head:
     zakres = f"Wystawione w ostatnich <b>{okno}</b>" if SWIEZE else "Wszystkie aktywne oferty"
     C.hero("Świeże ogłoszenia" if SWIEZE else "Wszystkie oferty",
            zakres + (f" · {C.esc(C.dzial(prof))}" if prof else "")
-           + (f" · {C.esc(C.pref_city())} i Przesyłka OLX najpierw" if najpierw else " · bez priorytetu dostawy"),
+           + (f" · {C.esc(C.pref_city())} i przesyłka najpierw" if najpierw else " · bez priorytetu dostawy")
+           + (f" · tylko {zrodlo}" if not MIX else ""),
            [(C.liczba(len(pool)), f"ogłoszeń z {okno}" if SWIEZE else "aktywnych ofert", ""),
             (C.liczba(n_zysk), "z zarobkiem", "zy"),
             (C.zl_signed(best.zysk) if best is not None else "—",
@@ -148,7 +151,7 @@ with head:
 
 # ---------------- kolumny tabeli ----------------
 if not SWIEZE:                                  # czas dodania widoczny po lewej także we Wszystkich ofertach
-    d = d.assign(wystawiono=d.na_olx_ts.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"))
+    d = d.assign(wystawiono=d.na_olx_ts.dt.tz_convert("Europe/Warsaw").dt.tz_localize(None))
 cols = ["podglad", "foto", "wystawiono", *(["dzial_short"] if prof is None else []),
         *(["zr"] if MIX else []), "title", "dup", "price", "zysk", "werdykt_ui", "wartosc"]   # bez „Vs rynek” (D-4, jest w Podglądzie)
 if prof == "dyski":
@@ -156,10 +159,10 @@ if prof == "dyski":
 elif prof in ("ram", "karty_graficzne"):
     cols += ["capacity_gb"]
 # poprawka po weryfikacji 4: Dostawa i Miasto zaraz za ceną (priorytet: Przesyłka OLX / nasze miasto), wiek i Model
-# dalej; w Świeżych bez „Dni na OLX” (jest „Wystawiono”). „Wszystkie”: węższe Dział i Oferta – na 1440 px Dostawa
+# dalej; w Świeżych bez „Dni wystawione” (jest „Wystawiono”). „Wszystkie”: węższe Dział i Oferta – na 1440 px Dostawa
 # i Miasto w ekranie (z kolumną zaznaczania ~1 130 px)
 cols += ["dost_ik", "city", *([] if SWIEZE else ["dni_olx"]), "model_key", "url"]
-CFG = {**C.COLS, "wystawiono": st.column_config.TextColumn("Wystawiono", width=80, help="Data wystawienia na OLX")}
+CFG = dict(C.COLS)
 if prof is None:
     CFG |= {"dzial_short": st.column_config.TextColumn("Dział", width=96),
             "title": st.column_config.TextColumn("Oferta", width=220),

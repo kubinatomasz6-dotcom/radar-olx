@@ -105,7 +105,7 @@ def _unit_prices(conn) -> dict:
             """SELECT o.id, o.price, f.capacity_gb, f.disk_type, f.model_key, COALESCE(f.flags, '') || c.flags, o.active,
                       json_extract(o.raw_json, '$.valid_to_time')
                FROM features f JOIN offers o ON o.id = f.offer_id JOIN classification c ON c.offer_id = o.id
-               WHERE o.profile = 'ram' AND f.capacity_gb > 0 AND o.price > 1"""):
+               WHERE o.profile = 'ram' AND f.capacity_gb > 0 AND o.price > 1 AND COALESCE(o.zrodlo, 'olx') = 'olx'"""):
         if key and " DIMM" in key and not any(b in fl for b in bad):
             put(ram, (ddr or "").replace("L", ""), oid, active, valid_to, price / gb)
     disk = collections.defaultdict(lambda: ([], []))
@@ -113,7 +113,7 @@ def _unit_prices(conn) -> dict:
             """SELECT o.id, f.pln_per_tb, c.kind, COALESCE(f.flags, '') || c.flags, o.active,
                       json_extract(o.raw_json, '$.valid_to_time')
                FROM features f JOIN offers o ON o.id = f.offer_id JOIN classification c ON c.offer_id = o.id
-               WHERE o.profile = 'dyski' AND f.pln_per_tb > 0"""):
+               WHERE o.profile = 'dyski' AND f.pln_per_tb > 0 AND COALESCE(o.zrodlo, 'olx') = 'olx'"""):
         if not any(b in fl for b in bad):
             put(disk, kind.upper(), oid, active, valid_to, per_tb)
     return {"ram": {k: wycena.sold_or_ask(*v, s) for k, v in ram.items()},

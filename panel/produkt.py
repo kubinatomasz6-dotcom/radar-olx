@@ -90,7 +90,7 @@ with prawa:
         ("Sprzedaży w bazie", f"{len(sp)}")]))
     st.html(_panel("Ceny wystawionych teraz", [
         ("Najtańsza", _q(of, 0)), ("Mediana", _q(of, .5)), ("Najdroższa", _q(of, 1)),
-        ("Z Przesyłką OLX", f"{przes} ({_proc(przes, len(oferty))})"), (f"W mieście {C.pref_city()}", str(waw)),
+        ("Z przesyłką (OLX / Vinted)", f"{przes} ({_proc(przes, len(oferty))})"), (f"W mieście {C.pref_city()}", str(waw)),
         ("Z zarobkiem ≥ 30 zł", f"{len(dobre)}" + (f" · najlepszy {C.zl_signed(max(zar))}" if zar and max(zar) > 0 else ""))]))
     if len(sw):
         po_obn = int((sw.obnizki.fillna(0) > 0).sum())

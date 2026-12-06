@@ -31,6 +31,8 @@ def update(conn: sqlite3.Connection, offers: list[dict], eng, days_back: int | N
         return 0
     pos, base = {}, []
     for o in offers:                                                # najbardziej konkretna pozycja ogłoszenia
+        if o.get("zrodlo") == "vinted":                             # statystyki rynku = OLX (jak cennik)
+            continue
         lv = [x for x in levels(o) if x[3] is None and x[1][1] in PRICED_KINDS]
         if lv:
             pos[o["id"]] = key_str(lv[-1][1])

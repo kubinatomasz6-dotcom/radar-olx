@@ -263,6 +263,8 @@ QUERY = """SELECT o.id, o.profile, o.price, o.active, o.condition, o.olx_deliver
                   o.created_at, o.first_seen, o.last_seen, o.url, o.is_business,
                   json_extract(o.raw_json, '$.map.lat') AS lat, json_extract(o.raw_json, '$.map.lon') AS lon,
                   json_extract(o.raw_json, '$.valid_to_time') AS valid_to,
+                  COALESCE(o.zrodlo, 'olx') AS zrodlo, json_extract(o.raw_json, '$.total_item_price.amount') AS vt_total,
+                  json_extract(o.raw_json, '$.szczegoly.wysylka_zl') AS vt_wysylka,
                   f.model_key, f.capacity_gb, f.disk_type, f.is_ssd, f.health_pct, f.hours, f.extra,
                   COALESCE(f.flags, '[]') AS fflags, COALESCE(c.flags, '[]') AS cflags
            FROM features f JOIN offers o ON o.id = f.offer_id JOIN classification c ON c.offer_id = o.id
@@ -417,7 +419,8 @@ class Engine:
         """Mnożnik nowe / używane per dział – z modeli, które mają ≥3 nowe i ≥3 używane aktywne oferty."""
         by = collections.defaultdict(lambda: ([], []))
         for o in offers:
-            if o["active"] and o["model_key"] and o["price"] and o["price"] > 1 and not o["flags"] & set(EXCLUDE):
+            if (o["active"] and o["model_key"] and o["price"] and o["price"] > 1 and not o["flags"] & set(EXCLUDE)
+                    and o.get("zrodlo") != "vinted"):
                 c = o["condition"] or ""
                 if c.startswith("Now"):
                     by[(o["profile"], o["model_key"])][0].append(o["price"])
@@ -430,7 +433,7 @@ class Engine:
         return {p: min(1.6, max(1.0, statistics.median(r))) for p, r in ratios.items() if len(r) >= 3}
 
     def _add(self, o: dict) -> None:
-        if not self.ok(o):
+        if o.get("zrodlo") == "vinted" or not self.ok(o):      # Etap 3: rynek = OLX; Vinted tylko wyceniane względem niego
             return
         price = self._used_price(o)
         if o["active"]:
@@ -603,9 +606,21 @@ class Engine:
 SSD_TYPES = {"nvme_gen5", "nvme_gen4", "nvme_gen3", "nvme", "m2_sata", "sata_25", "ssd", "zewnetrzny_ssd", "sas_ssd"}
 
 
+def _liczba(v) -> float | None:
+    try:
+        return float(v) if v not in (None, "") else None
+    except (TypeError, ValueError):
+        return None
+
+
 def total_cost(o: dict, s: dict, loc: dict) -> tuple[float, str]:
-    """Cena + dostawa: Przesyłka OLX, moje miasto (0), tylko odbiór -> dojazd w obie strony, reszta -> wysyłka."""
+    """Cena + dostawa: Przesyłka OLX, moje miasto (0), tylko odbiór -> dojazd w obie strony, reszta -> wysyłka.
+    Vinted: cena z opłatą za ochronę kupującego (z listy Vinted; brak -> 5% + 0,70 zł) + wysyłka ze strony ogłoszenia."""
     price = o["price"]
+    if o.get("zrodlo") == "vinted":
+        z_oplata = _liczba(o.get("vt_total")) or round(price * 1.05 + 0.70, 2)
+        wys = _liczba(o.get("vt_wysylka")) or s["ship"]
+        return z_oplata + wys, f"Vinted: ochrona kupującego +{z_oplata - price:.0f} zł, wysyłka +{wys:.0f} zł"
     if (o["city"] or "").strip().lower() == loc["miasto"].lower():
         return price, "odbiór w moim mieście"
     if o["olx_delivery"]:
@@ -676,7 +691,7 @@ def sync_sales(conn: sqlite3.Connection, offers: list[dict], eng: "Engine") -> i
     liczy Engine), reszta z powodem. Historia zostaje (bez okna czasu); oferta, która wróciła na OLX, wypada z rejestru."""
     rows = {}
     for o in offers:
-        if o["active"] or not o.get("gone_ts"):
+        if o["active"] or not o.get("gone_ts") or o.get("zrodlo") == "vinted":     # rejestr sprzedaży = rynek OLX
             continue
         sold = likely_sold(o, eng.now, eng.s, window=False)
         lv = [x for x in levels(o) if x[3] is None and x[1][1] in PRICED_KINDS]

@@ -14,7 +14,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from . import lokalizacja
+from . import lokalizacja, okazje
 from .score import load_config
 
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
@@ -161,7 +161,7 @@ def watched_message(conn, run_tss: list[str]) -> str | None:
     for event, title, url, price, old in watched:
         what = (f"taniej: ~~{old:.0f}~~ → **{price:.0f} zł**" if event == "obnizka" else
                 f"drożej: {old:.0f} → {price:.0f} zł" if event == "podwyzka" else
-                "❌ zniknęło z OLX (sprzedane albo usunięte)" if event == "zniknela" else "↩️ wróciło na OLX")
+                f"❌ zniknęło z {okazje.serwis(url)} (sprzedane albo usunięte)" if event == "zniknela" else f"↩️ wróciło na {okazje.serwis(url)}")
         lines.append(f"  [{title[:70]}]({url}) – {what}")
     return "\n".join(lines)
 
@@ -312,7 +312,7 @@ def build_message(conn: sqlite3.Connection, runs: list[dict], with_watched: bool
         for event, title, url, price, old in watched:
             what = (f"taniej: ~~{old:.0f}~~ → **{price:.0f} zł**" if event == "obnizka" else
                     f"drożej: {old:.0f} → {price:.0f} zł" if event == "podwyzka" else
-                    "❌ zniknęło z OLX (sprzedane albo usunięte)" if event == "zniknela" else "↩️ wróciło na OLX")
+                    f"❌ zniknęło z {okazje.serwis(url)} (sprzedane albo usunięte)" if event == "zniknela" else f"↩️ wróciło na {okazje.serwis(url)}")
             lines.append(f"  [{title[:70]}]({url}) – {what}")
     text = "\n".join(lines)
     return text if len(text) <= 1990 else text[:1980] + "\n…"

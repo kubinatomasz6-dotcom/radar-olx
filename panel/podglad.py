@@ -59,11 +59,11 @@ def _obserwuj(i: int, o: dict) -> None:
         st.rerun()
 
 
-def _dni_olx(n) -> str | None:
-    """0 -> „dziś na OLX”, 1 -> „1 dzień na OLX”, inaczej „N dni na OLX”."""
+def _dni_olx(n, sw: str = "OLX") -> str | None:
+    """0 -> „dziś na OLX”, 1 -> „1 dzień na OLX”, inaczej „N dni na OLX” (sw: OLX albo Vinted)."""
     if n is None:
         return None
-    return "dziś na OLX" if n <= 0 else "1 dzień na OLX" if n == 1 else f"{n} dni na OLX"
+    return f"dziś na {sw}" if n <= 0 else f"1 dzień na {sw}" if n == 1 else f"{n} dni na {sw}"
 
 
 def _okres(w: dict) -> str:
@@ -135,7 +135,8 @@ st.html("""<style>
 nav = st.columns([1.2, 3], vertical_alignment="center")
 W.powrot("swieze", nav[0])                          # Z-3.9: „wróć” wg ?z= (Świeże, Wszystkie, Szukaj, Profil…)
 Z_ = (st.query_params.get("z"), st.query_params.get("zk"))   # inne oferty z tej strony wracają tam, skąd przyszliśmy
-widziana = "aktywne na OLX" if o["aktywna"] else "już zniknęło z OLX"
+SW = o.get("serwis") or "OLX"                      # Etap 3: ogłoszenie z OLX albo z Vinted
+widziana = f"aktywne na {SW}" if o["aktywna"] else f"już zniknęło z {SW}"
 nav[1].html(f'<div class="pg-crumb" style="justify-content:flex-end">{e(C.dzial(o["dzial"]))}'
             + (f' · {e(W.nazwa_produktu(m))}' if m else "")
             + f' · <span style="color:{"var(--good)" if o["aktywna"] else "var(--muted)"};font-weight:600">● {widziana}</span></div>')
@@ -148,8 +149,8 @@ with left:
     st.iframe(galeria.html([C.photo_url(u, "1000x750") for u in zd], [C.photo_url(u, "160x120") for u in zd],
                            [C.photo_url(u, "1600x1200") for u in zd], str(o.get("tytul") or ""), C.dark()))
 with right:
-    chipy = [o.get("stan"), o.get("miasto"), "Przesyłka OLX" if o["przesylka"] else "tylko odbiór",
-             _dni_olx(o.get("dni_na_olx")),
+    chipy = [o.get("stan"), o.get("miasto"), f"Przesyłka {SW}" if o["przesylka"] else "tylko odbiór",
+             _dni_olx(o.get("dni_na_olx"), SW),
              ("firma" if o.get("firma") else "sprzedawca prywatny")]
     hist = o.get("historia_ceny") or []
     zmiana = (f"cena zmieniana {len(hist) - 1}×, była {W.zl(hist[0]['cena'])}" if len(hist) > 1
@@ -158,7 +159,7 @@ with right:
     plus = dost.split("+", 1)[1].strip() if "+" in dost else ""
     if not o["aktywna"]:                            # Z-2.7: zniknęła z OLX – nie do kupienia, bez kwoty i bez AI
         wid = pd.to_datetime(o.get("widziana"), utc=True, errors="coerce")
-        st.error("Ogłoszenie zniknęło z OLX" + (f" {wid.tz_convert('Europe/Warsaw'):%d.%m}" if pd.notna(wid) else "")
+        st.error(f"Ogłoszenie zniknęło z {SW}" + (f" {wid.tz_convert('Europe/Warsaw'):%d.%m}" if pd.notna(wid) else "")
                  + " – nie do kupienia. Rachunek niżej tylko dla porównania.", icon=":material/block:")
     st.html('<div class="pg-chips">' + "".join(f"<span>{e(str(c))}</span>" for c in chipy if c) + "</div>"
             f'<div class="pg-t">{e(o["tytul"])}</div>'
@@ -224,7 +225,7 @@ with right:
     # z profilem produktu przycisk AI idzie do osobnego wiersza pod spodem, bez profilu stoi obok „Otwórz na OLX”.
     b = st.columns(2)                                               # OLX · (Profil produktu albo AI)
     b[0].link_button(f"Otwórz na {'Vinted' if 'vinted.' in str(o['link']) else 'OLX'} ↗", o["link"], type="primary", width="stretch", disabled=not o["aktywna"],
-                     help=None if o["aktywna"] else "Ogłoszenie zniknęło z OLX")
+                     help=None if o["aktywna"] else f"Ogłoszenie zniknęło z {SW}")
     ai_miejsce = (st.container() if m else b[1]) if o["aktywna"] else None
     if m:
         if C.telefon():                             # D-8: telefon – ta sama karta (bez mnożenia kart)
@@ -313,7 +314,7 @@ if m:
     l1.html(f'<div class="pg-li"><div class="h">Najtańsze teraz <span>({min(6, len(tansze))} z {max(m.get("taniej_ofert") or 0, len(tansze))})</span></div>'
             + ("".join(f'<a href="{W.link_oferty(k["id"], *Z_)}" {W.cel()}><span style="min-width:0">'
                        f'<span class="n">{e(k["tytul"])}</span><span class="m">{e(k.get("miasto") or "")} · '
-                       f'{"Przesyłka OLX" if k.get("przesylka") else "odbiór"}</span></span>'
+                       f'{("Vinted" if "vinted." in str(k.get("link") or "") else "Przesyłka OLX") if k.get("przesylka") else "odbiór"}</span></span>'
                        f'<span class="c">{W.zl(k["cena"])}</span></a>' for k in tansze[:6])
                or '<div class="r"><span class="m">Brak tańszych ofert – ta jest najtańsza.</span><span></span></div>')
             + "</div>")

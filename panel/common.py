@@ -381,6 +381,8 @@ def _grupy_duplikatow(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     if "seller_name" in p:
         kto = kto.fillna(p["seller_name"].astype("string"))
     kto = kto.fillna("#" + p.index.to_series().astype("string"))     # bez sprzedawcy: nie łączymy po sprzedawcy
+    if "zrodlo" in p:                                # konto Vinted 77 to nie konto OLX 77 (osobne numeracje)
+        kto = kto.where(p["zrodlo"].ne("vinted"), "v:" + kto)
     tyt = p.title.fillna("").str.lower().str.replace(r"[^0-9a-ząćęłńóśźż]+", " ", regex=True).str.strip()
     cena = pd.to_numeric(p.price, errors="coerce").fillna(-1.0)
     o = pd.DataFrame({"kto": kto, "tyt": tyt, "c": cena}).sort_values(["kto", "tyt", "c"])
@@ -418,7 +420,7 @@ _GRUPY: dict = {}
 def _grupy_pamiec(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
     """_grupy_duplikatow z pamięcią (Z-5.2): klucz = skrót treści (indeks, sprzedawca, tytuł, cena) – ta sama pula przy
     kolejnym kliknięciu (np. „Wszystkie”, ~20 tys. ofert) nie jest grupowana od nowa (~0,7 s -> ~0,05 s)."""
-    kol = [c for c in ("seller_id", "seller_name", "title", "price") if c in p]
+    kol = [c for c in ("seller_id", "seller_name", "title", "price", "zrodlo") if c in p]
     try:
         klucz = (len(p), int(pd.util.hash_pandas_object(p[kol], index=True).sum()))
     except TypeError:
@@ -1398,7 +1400,7 @@ COLS = {
     "obs": st.column_config.TextColumn("", help="⭐ = obserwowana", width=28),
     "nowosc": st.column_config.TextColumn("", help="🆕 = z ostatniej aktualizacji", width=28),
     "znaki": st.column_config.TextColumn("", help="⭐ obserwowana · 🆕 z ostatniej aktualizacji", width=44),
-    "pref": st.column_config.TextColumn("", help="📦 Przesyłka OLX · 📍 moje miasto", width=36),
+    "pref": st.column_config.TextColumn("", help="📦 przesyłka (OLX albo Vinted) · 📍 moje miasto", width=36),
     "status_ai": st.column_config.TextColumn("Agent AI", width=124,
                                              help="Status u agenta AI: ⏳ czeka → ✅ wstępnie OK → 🟢 potwierdzona"),
     "dzial": "Dział", "dzial_short": st.column_config.TextColumn("Dział", width=120),
@@ -1412,9 +1414,12 @@ COLS = {
                                                                      "nazwa w podglądzie 🔍 i w karcie po kliknięciu wiersza"),
     "city": st.column_config.TextColumn("Miasto", width=130),
     "dost": st.column_config.TextColumn("Dostawa", width=92,
-                                        help="📦 Przesyłka OLX · 📍 moje miasto · odbiór = tylko odbiór osobisty"),
+                                        help="📦 przesyłka (Przesyłka OLX albo Vinted) · 📍 moje miasto · odbiór = tylko odbiór osobisty"),
     "dost_ik": st.column_config.TextColumn("Dostawa", width=64,
-                                           help="📦 Przesyłka OLX · 📍 moje miasto · odbiór = tylko odbiór osobisty"),
+                                           help="📦 przesyłka (Przesyłka OLX albo Vinted) · 📍 moje miasto · odbiór = tylko odbiór osobisty"),
+    # data jako DATA (nie napis „05.12 17:46”) – klik w nagłówek sortuje chronologicznie
+    "wystawiono": st.column_config.DatetimeColumn("Wystawiono", format="DD.MM HH:mm", width=80,
+                                                  help="Data wystawienia ogłoszenia (OLX albo Vinted)"),
     "stan": st.column_config.TextColumn("Stan", width=74),
     "price": st.column_config.NumberColumn("Cena", format="%.0f zł", width=80),
     "zysk": st.column_config.NumberColumn("Zarobek", format="%+.0f zł", width=84,
@@ -1434,7 +1439,8 @@ COLS = {
     "target_price": st.column_config.NumberColumn("Cena docelowa", format="%.0f zł",
                                                   help="Przy tej cenie oferta byłaby dobra – kwota do negocjacji"),
     "fair_conf": st.column_config.TextColumn("Pewność", width=72, help="Pewność wyceny: wysoka / średnia / niska"),
-    "dni_olx": st.column_config.NumberColumn("Dni na OLX", format="%d", width=78, help="Ile dni ogłoszenie wisi na OLX"),
+    "dni_olx": st.column_config.NumberColumn("Dni wystawione", format="%d", width=78,
+                                             help="Ile dni ogłoszenie wisi (na OLX albo na Vinted)"),
     "obnizki": st.column_config.NumberColumn("Obn.", format="%d", width=50, help="Ile razy sprzedawca obniżał cenę"),
     "schodzi": st.column_config.NumberColumn("Schodzi", format="%.1f d", width=72,
                                              help="Ile dni średnio sprzedają się podobne (znikają z OLX)"),
@@ -1450,7 +1456,7 @@ COLS = {
     "podglad": st.column_config.LinkColumn("🔍", display_text="🔍", width=40,
                                            help="Nasz podgląd: analiza i porównanie z bazą (nowa karta)"),
     "km": st.column_config.NumberColumn("km", format="%d km"),
-    "sprzedawca": "Sprzedawca", "flagi": "Flagi", "na_olx": "Data na OLX",
+    "sprzedawca": "Sprzedawca", "flagi": "Flagi", "na_olx": "Wystawiono",
 }
 _FMT = {"price": zl, "wartosc": zl, "market_median": zl, "total_cost": zl, "target_price": zl, "ai_wartosc": zl,
         "pln_per_tb": zl, "zysk": zl_signed, "ai_zysk": zl_signed, "zmiana": zl_signed, "vs_market_pct": pct,
@@ -1460,6 +1466,7 @@ _FMT = {"price": zl, "wartosc": zl, "market_median": zl, "total_cost": zl, "targ
         "health_pct": lambda v: "—" if pd.isna(v) else f"{v:.0f}%",
         "km": lambda v: "—" if pd.isna(v) else f"{v:.0f} km"}
 _NUM = lambda v: "—" if pd.isna(v) else f"{v:,.0f}".replace(",", " ")
+_DATA = lambda v: "—" if pd.isna(v) else v.strftime("%d.%m %H:%M")
 _TXT = lambda v: "—" if v is None or (isinstance(v, float) and pd.isna(v)) or v == "None" else str(v)
 
 
@@ -1534,6 +1541,13 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False, fmt: dict | None = None)
         top = top_mask(frame.zysk, frame.price, frame.vs_market_pct if "vs_market_pct" in frame else None)
     c = colors()
     frame = frame.copy()
+    # sortowanie po kliknięciu w nagłówek działa na WARTOŚCIACH: kolumna z samymi liczbami (z None, typ object) ma
+    # zostać liczbą, a nie zamienić się w napisy („—”, „1 799”) sortowane alfabetycznie
+    for col in frame.columns:
+        if frame[col].dtype == object and col not in ("url", "podglad", "foto"):
+            nn = frame[col].notna()
+            if nn.any() and frame[col][nn].map(lambda x: isinstance(x, (int, float, np.integer, np.floating)) and not isinstance(x, bool)).all():
+                frame[col] = pd.to_numeric(frame[col], errors="coerce")
     for col in frame.columns:                        # puste pola tekstowe: „—” zamiast szarego „None”
         if frame[col].dtype == object and col not in ("url", "podglad", "foto"):
             frame[col] = frame[col].where(frame[col].notna(), "—")
@@ -1547,6 +1561,8 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False, fmt: dict | None = None)
             fmt[col] = wlasne[col]
         elif pd.api.types.is_float_dtype(frame[col]):
             fmt[col] = _NUM                          # bez tego Styler pokazałby 8000.000000
+        elif pd.api.types.is_datetime64_any_dtype(frame[col]):
+            fmt[col] = _DATA                         # data zostaje datą (sortowanie), widać „05.12 17:46”
         elif frame[col].dtype == object and col not in ("url", "podglad", "foto"):
             fmt[col] = _TXT
     s = frame.style.format(fmt)
@@ -1641,7 +1657,7 @@ def _facts(r) -> list[tuple[str, str]]:
     if pd.notna(r.seller_id):
         since = f" · od {r.seller_since[:4]}" if isinstance(r.seller_since, str) else ""
         f.append(("Sprzedawca", esc(f"{r.seller_name or '?'} · {str(r.sprzedawca).split(' ', 1)[-1]}{since}")))
-    f.append(("Na OLX", esc(f"{days(r.dni_olx)} (od {r.na_olx or '?'})")))
+    f.append(("Wystawione", esc(f"{days(r.dni_olx)} (od {r.na_olx or '?'})")))
     f.append(("Obniżki", esc(f"{int(r.obnizki)}" if pd.notna(r.obnizki) and r.obnizki else "brak")))
     if r.flagi:
         f.append(("Flagi", f'<span class="w">{esc(r.flagi)}</span>'))
@@ -1670,7 +1686,8 @@ def _wycena_html(r) -> str:
         out += '<div class="note m">Brak wyceny rynkowej (za mało porównywalnych ofert).</div>'
     pl = w.get("plynnosc") or {}
     pairs = [("Korekty", esc(", ".join(w.get("korekty") or []) or "brak")),
-             ("Dostawa", esc(w.get("dostawa") or ("Przesyłka OLX" if r.przesylka else "odbiór osobisty")))]
+             ("Dostawa", esc(w.get("dostawa") or (("Przesyłka Vinted" if getattr(r, "zrodlo", "olx") == "vinted" else "Przesyłka OLX")
+                                                  if r.przesylka else "odbiór osobisty")))]
     if w.get("tanszych") is not None:
         n = int(w["tanszych"])
         pairs.append(("Tańsze teraz", f'<span class="{"b" if n >= 3 else "g" if n == 0 else ""}">'

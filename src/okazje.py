@@ -32,6 +32,11 @@ NEGOCJUJ_OK = {"ai_negocjuj"}    # jedyna flaga HOT_BAD, która przy poziomie �
 CONF_W = {"wysoka": 1.0, "srednia": 0.8, "niska": 0.5}
 
 
+
+def serwis(url) -> str:
+    """Skąd ogłoszenie (Etap 3): „Vinted” albo „OLX” – po linku, działa wszędzie, gdzie jest url."""
+    return "Vinted" if "vinted." in str(url or "") else "OLX"
+
 def zarobek(wartosc, koszt, profil=None, zysk_pc=None):
     """Jeden „Zarobek” całego panelu (D-1 = A, 29.11): ostrożny – wartość × (1 − RABAT) × (1 − PROWIZJA) − koszt
     z dostawą, zaokrąglony do złotówki; komputery – zysk z części (`extra.zysk_zl`, już po kosztach sprzedaży).
@@ -176,7 +181,9 @@ def lista(conn, profile: str | None = None, budzet: float | None = None, max_neg
              "pewnosc_wyceny": w.get("pewnosc") or ("z części" if prof == "komputery" else None),
              "sprzedanych_modelu": pl.get("sprzedanych", pl.get("sprzedanych_30d")), "okno_dni": pl.get("okno_dni"),
              "dni_do_sprzedazy_modelu": pl.get("dni_do_sprzedazy"),
-             "dostawa": "Przesyłka OLX" if deliv else "odbiór w moim mieście" if local else "tylko odbiór osobisty",
+             "dostawa": ("Przesyłka Vinted" if serwis(url) == "Vinted" else "Przesyłka OLX") if deliv
+             else "odbiór w moim mieście" if local else "tylko odbiór osobisty",
+             "serwis": serwis(url),
              "miasto": city,
              "km": round(km) if km is not None else None,
              "dni_na_olx": (now - created_at).days if created_at else None,
