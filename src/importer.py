@@ -8,7 +8,7 @@ Usage (from the project folder):
 The automatic hourly updates go through the same run_pipeline() via src/odbiornik.py.
 """
 import argparse
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import html
 import json
 import re
@@ -130,6 +130,18 @@ def to_offer_vinted(item: dict, profile: str, run_ts: str, pelny: bool = False) 
     }
 
 
+def _unikalny_ts(conn, run_ts: str, klucz: str) -> str:
+    """Synchronizacja kategorii z wtyczki wysyła paczkę na dział z TYM SAMYM finishedAt. Przebieg (scrape_runs,
+    run_stats) jest kluczowany czasem, więc kolejne działy nadpisywały poprzednie: w statystykach zostawał tylko
+    ostatni dział, a reszta wyglądała na nieaktualizowaną. Ten sam czas dla innego działu -> +1 ms."""
+    while True:
+        r = conn.execute("SELECT profile FROM scrape_runs WHERE started_at = ?", (run_ts,)).fetchone()
+        if not r or r[0] == klucz:
+            return run_ts
+        t = datetime.fromisoformat(run_ts.replace("Z", "+00:00")) + timedelta(milliseconds=1)
+        run_ts = t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
+
+
 def import_dump(conn, dump: dict, source: str) -> dict:
     """Import one download (dict) and record what changed. Returns a per-run summary."""
     profile = dump.get("profil") or "dyski"
@@ -137,6 +149,7 @@ def import_dump(conn, dump: dict, source: str) -> dict:
     run_ts = dump.get("finishedAt") or db.now_iso()
     complete = bool(dump.get("complete"))
     klucz = profile if zrodlo == "olx" else f"{zrodlo}:{profile}"          # przebiegi Vinted osobno od OLX
+    run_ts = _unikalny_ts(conn, run_ts, klucz)
     before = zmiany.snapshot(conn, profile, zrodlo)
     db.start_run(conn, run_ts, klucz, source)
     for ad in dump["ads"]:

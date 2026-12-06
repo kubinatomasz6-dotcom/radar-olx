@@ -380,3 +380,17 @@ def test_section_stats(conn):
     assert s["n_active"] == 2 and s["new_24h"] == 1 and s["gone_24h"] == 1
     png = statystyki.render(conn, "dyski")
     assert png is None or png[1:4] == b"PNG"
+
+
+def test_synchronizacja_wiele_dzialow_ten_sam_czas(conn):
+    """Synchronizacja kategorii z wtyczki: paczka na dział z tym samym finishedAt – każdy dział ma swój przebieg
+    (wcześniej kolejny dział nadpisywał poprzedni i strona pokazywała, że reszta działów się nie aktualizuje)."""
+    ts = "2026-12-06T19:22:31.597Z"
+    d1 = dump([ad(1, 100)], ts, complete=False, mode="quick", profil="dyski")
+    d2 = dump([ad(2, 900, title="Karta graficzna RTX 3060", cat=2184)], ts, complete=False, mode="quick", profil="karty_graficzne")
+    importer.run_pipeline(conn, [(d1, "a.json"), (d2, "b.json")], quiet=True)
+    runs = dict(conn.execute("SELECT profile, started_at FROM scrape_runs").fetchall())
+    assert set(runs) == {"dyski", "karty_graficzne"} and len(set(runs.values())) == 2
+    assert {p for (p,) in conn.execute("SELECT profile FROM run_stats")} >= {"dyski", "karty_graficzne"}
+    importer.run_pipeline(conn, [(d1, "a.json")], quiet=True)                   # ponowny import tej samej paczki
+    assert conn.execute("SELECT COUNT(*) FROM scrape_runs WHERE profile = 'dyski'").fetchone()[0] == 1

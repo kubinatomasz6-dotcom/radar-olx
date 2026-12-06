@@ -44,4 +44,5 @@ def test_przycisk_synchronizuj_kategorie():
     assert w["sync"][0]["n"] >= 950                                       # ~1000 ofert = 25 stron po 40
     st = w["sync_stan"]
     assert st["koniec"] and st["strona"] == 25 and st["wynik"].startswith("wysłano")
+    assert st["klucz"].startswith("strona:2184") and len(st["skan"]) >= 950       # skan listy dla „Pokaż tylko opłacalne”
     assert w["unikniete_bledy"] == [] and w["razem"]["pct_pominietych"] <= 1.0

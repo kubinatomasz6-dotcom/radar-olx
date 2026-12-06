@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🔧 Bot OLX v3.27 i chmura: skan listy się odnajduje, wszystkie działy się aktualizują – podmień skrypt
+Po synchronizacji z filtrem (np. „Tylko z przesyłką”) „Pokaż tylko opłacalne” dalej prosiło o synchronizację. OLX sam dopisuje i usuwa w adresie domyślne sortowanie, więc wtyczka nie rozpoznawała własnego skanu. Teraz porównuje same filtry i znajduje skan, także zrobiony przed podmianą skryptu. W chmurze: jedna synchronizacja wysyła paczkę na każdy dział z tym samym czasem, a kolejne działy nadpisywały poprzednie w statystykach. Na stronie wyglądało to tak, jakby aktualizowały się tylko procesory. Teraz każdy dział ma swój przebieg. Podmień skrypt: Update danych → OLX v3.27.
+
 ## 06.12 – 🎯 Bot OLX v3.26: skan i „opłacalne” dokładnie z listy, którą widzisz na OLX – podmień skrypt
 „Synchronizuj tę kategorię” skanuje teraz 25 stron dokładnie tej listy, którą pokazuje OLX: z Twoimi filtrami (przesyłka, stan, lokalizacja, prywatne/firmowe, cena) i sortowaniem. „Pokaż tylko opłacalne” bierze wyłącznie oferty z ostatniego skanu tej listy, w kolejności OLX. Starych ofert z bazy, których w skanie nie było (często już usuniętych), nie pokazuje. Gdy zmienisz filtr OLX bez nowego skanu, opłacalne biorą skan samej kategorii i nakładają na niego filtr; karta pisze wtedy „w skanie kategorii + filtry OLX”. Bez żadnego skanu karta prosi najpierw o synchronizację. Podmień skrypt: Update danych → OLX v3.26.
 

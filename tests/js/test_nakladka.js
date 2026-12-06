@@ -323,6 +323,9 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   // skan dokładnie tej listy (z przesyłką) ma pierwszeństwo: jego oferty, w jego kolejności
   gm.set('rn_skan', { ...gm.get('rn_skan'), 'K||courier=1&search%5Border%5D=created_at%3Adesc': { t: Date.now(), ids: ['9101', '9105'] } });
   assert.deepStrictEqual(ctx.T.rnOplLista().map(([id]) => id), ['9101', '9105'], 'skan tej listy: dokładnie to, co OLX pokazał z filtrami');
+  // OLX dokleja/usuwa domyślne sortowanie w adresie – skan zrobiony przy ?courier=1 dalej pasuje
+  gm.set('rn_skan', { K: gm.get('rn_skan').K, 'K||courier=1': { t: Date.now(), ids: ['9101', '9105'] } });
+  assert.deepStrictEqual(ctx.T.rnOplLista().map(([id]) => id), ['9101', '9105'], 'ten sam skan mimo innego zapisu sortowania w adresie');
   ctx.T.rnPasek(rnIleTeraz()); assert.ok(/· 2 w skanie tej listy/.test(pasek.html), 'opis: skan tej listy');
   // synchronizacja dostaje filtry OLX tej listy (bot skanuje 25 stron dokładnie tej listy)
   let filtrySync = null; const startPrzed = opc.sync.start; opc.sync.start = f => { filtrySync = f; return 'zajety'; };

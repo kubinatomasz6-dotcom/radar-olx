@@ -256,10 +256,19 @@
     }
     const rnSkan = () => {                              // skan dokładnie tej listy, a jak go nie ma – skan samej kategorii (+ filtry OLX na nim)
       const job = RN_OPC.olx && RN_OPC.olx.lista && RN_OPC.olx.lista(); if (!job || !job.key) return null;
-      const S = get('rn_skan', {}) || {};
-      if (S[job.key]) return { ...S[job.key], dokladny: true };
-      return job.keyBase && S[job.keyBase] ? { ...S[job.keyBase], dokladny: false } : null;
+      const S = get('rn_skan', {}) || {}, kl = rnKluczNorm(job.key), baza = job.keyBase && rnKluczNorm(job.keyBase);
+      const pasuje = k => Object.keys(S).filter(x => rnKluczNorm(x) === k).sort((x, y) => S[y].t - S[x].t)[0];
+      const d = pasuje(kl); if (d) return { ...S[d], dokladny: true };
+      const b = baza && pasuje(baza); return b ? { ...S[b], dokladny: false } : null;
     };
+    // klucz listy bez szumu adresu: OLX sam dokleja/usuwa domyślne sortowanie i parametry, które nie są filtrami
+    function rnKluczNorm(k) {
+      const [baza, lok = '', filtry = ''] = String(k || '').split('|');
+      const f = filtry.split('&').filter(Boolean).map(x => { try { return decodeURIComponent(x.replace(/\+/g, ' ')); } catch (e) { return x; } })
+        .filter(x => (/^search\[/.test(x) || /^(courier|photos|delivery|olx_delivery)=/.test(x)) && x !== 'search[order]=created_at:desc')
+        .sort().join('&');
+      return lok || f ? `${baza}|${lok}|${f}` : baza;
+    }
     async function rnPoSync() {                           // po wysłaniu: od razu „czeka na ocenę”, co 30 s nowe oceny, potem stan przed/po
       const st = RN_OPC.sync && RN_OPC.sync.stan();
       if (!st || !st.koniec || !RN_PO) return;
