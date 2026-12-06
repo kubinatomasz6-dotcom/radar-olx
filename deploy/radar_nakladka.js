@@ -179,6 +179,23 @@
     // Pasek na liście: podsumowanie + „Synchronizuj tę kategorię”; po kliknięciu karta postępu w 3 krokach
     // (pobieranie z OLX → wysyłka do Radaru → przeliczenie ocen w chmurze), na koniec stan strony przed/po.
     let RN_PO = null;                                     // po kliknięciu: { przed, ostatnio, gotowe, timeout, teraz }
+    let RN_MSG = null, RN_CZEKA_START = 0;                // komunikat na pasku { t, at }; ponawianie, gdy bot zajęty
+    const rnMsg = t => { RN_MSG = { t, at: now() }; rnPasek(rnIle); };
+    function rnStart() {                                  // synchronizacja z paska (przycisk albo „Ukryj nieśledzone”)
+      const karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length;
+      RN_PO = { przed: rnIle, karty };
+      Promise.resolve(RN_OPC.sync.start()).then(w => {
+        if (w === 'zajety') {
+          RN_PO = null;
+          if (!RN_CZEKA_START) RN_CZEKA_START = now();
+          if (now() - RN_CZEKA_START > 10 * 60e3) { RN_CZEKA_START = 0; rnMsg('Bot cały czas pobiera – spróbuj za kilka minut'); return; }
+          rnMsg('Bot właśnie pobiera nowe oferty – synchronizacja ruszy sama, gdy skończy');
+          setTimeout(rnStart, 20e3);
+        } else if (typeof w === 'string') { RN_PO = null; RN_CZEKA_START = 0; rnMsg('Nie da się teraz: ' + w); }
+        else RN_CZEKA_START = 0;
+      }).catch(e => { RN_PO = null; rnMsg('Błąd synchronizacji: ' + (e && e.message || e)); });
+      setTimeout(() => rnPasek(rnIle), 300);
+    }
     const RN_KROKI = ['Pobieranie z OLX', 'Wysyłka do Radaru', 'Przeliczenie ocen'];
     const czas = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`; };
     function rnCss() {
@@ -271,15 +288,16 @@
         p.addEventListener('click', e => {
           const b = e.target.closest && e.target.closest('button'); if (!b || !RN_OPC.sync) return;
           const co = b.dataset.rnsync;
-          if (co === 'start') { RN_PO = { przed: rnIle, karty: document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length }; RN_OPC.sync.start(); }
+          if (co === 'start') rnStart();
           else if (co === 'stop') RN_OPC.sync.stop();
           else if (co === 'zamknij') RN_PO = null;
           else if (co === 'ukryj') {
             const ukryj = !rnUkryj(); rnUkryjPoza(ukryj);
-            const st2 = RN_OPC.sync.stan();                // nic jeszcze nie wiadomo o działach – jedno kliknięcie robi synchronizację
-            if (ukryj && !rnKartyPoza().length && RN_OPC.sync.mozna() && !(st2 && !st2.koniec)) {
-              RN_PO = { przed: rnIle, karty: document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length }; RN_OPC.sync.start();
-            }
+            const n = rnKartyPoza().length, st2 = RN_OPC.sync.stan();
+            if (!ukryj) rnMsg(n ? `Pokazano ${n} ofert z działów, których nie śledzimy` : 'Nieśledzone będą widoczne');
+            else if (n) rnMsg(`Schowano ${n} ofert z działów, których nie śledzimy (zasilacze, wentylatory itd.)`);
+            else if (RN_OPC.sync.mozna() && !(st2 && !st2.koniec)) { rnMsg('Rozpoznaję działy ofert – synchronizuję tę listę, nieśledzone schowają się same'); rnStart(); }
+            else rnMsg('Nieśledzone schowają się, gdy tylko ich dział będzie znany');
           }
           setTimeout(() => rnPasek(rnIle), 300);
         });
@@ -297,11 +315,12 @@
           if (opisEl.innerHTML !== k.opis) opisEl.innerHTML = k.opis;
           return;
         }
-        p.dataset.rnsig = sig;
+        p.dataset.rnsig = sig; p._rnHtml = '';
         p.innerHTML = skin(rnKarta(k));
         return;
       }
       p.dataset.rnsig = '';
+      if (RN_MSG && now() - RN_MSG.at > 10e3) RN_MSG = null;
       const kupuj = RD ? [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')]
         .filter(x => x.dataset.rn && RD.o[x.dataset.rn] && RD.o[x.dataset.rn].w === 'k').length : 0;
       const at = RD ? Date.parse(RD.t || '') || 0 : 0;
@@ -314,7 +333,10 @@
         `font:700 12.5px ${FONT};border:1px solid ${C.ink}66">${rnUkryj() ? `Pokaż nieśledzone${nPoza ? ` (${nPoza})` : ''}` : `Ukryj nieśledzone${nPoza ? ` (${nPoza})` : ''}`}</button>`;
       if (mozna && !(st && !st.koniec)) h += `<button type="button" data-rnsync="start" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
         `background:${C.hi};color:${C.text};font:700 12.5px ${FONT}">Synchronizuj tę kategorię (do 25 stron)</button>`;
-      p.innerHTML = skin(h);
+      if (RN_MSG) h += `<span style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-top:6px;border-top:1px solid ${C.ink}33;color:${C.hi};font-weight:700">` +
+        `${ic('check', 14, 2.6)}${esc(RN_MSG.t)}</span>`;
+      h = skin(h);
+      if (p._rnHtml !== h) { p._rnHtml = h; p.innerHTML = h; }
     }
     function rnPrzebuduj() {                              // nowe oceny: karty od nowa
       RN_CZ = null; RN_PZ = null; rnCzekajace();                      // ocenione przez chmurę -> już nie „czeka”
@@ -409,7 +431,7 @@
       rnOdswiez();                                     // pasek z przyciskiem od razu, oceny dojdą
       await wczytajOceny();
       rnOdswiez();
-      setInterval(() => { if (RN_PO) { rnPoSync(); rnPasek(rnIle); } }, 1000);   // karta postępu synchronizacji
+      setInterval(() => { if (RN_PO) { rnPoSync(); rnPasek(rnIle); } else if (RN_MSG) rnPasek(rnIle); }, 1000);   // karta postępu / komunikat
       new MutationObserver(rnOdswiez).observe(document.body, { childList: true, subtree: true });
       setInterval(async () => { const przed = RD && RD.t; await wczytajOceny(); if (RD && RD.t !== przed) {
         rnPrzebuduj(); rnOdswiez(); } }, 60e3);

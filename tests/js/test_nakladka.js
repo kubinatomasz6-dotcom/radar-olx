@@ -89,7 +89,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -161,6 +161,19 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(kWen.style.display === 'none' && gm.get('rn_ukryj_poza') === true && kPc.style.display !== 'none', 'ukryte tylko nieśledzone');
   ctx.T.rnPasek(3); assert.ok(/Pokaż nieśledzone \(1\)/.test(pasek.html));
   klik('ukryj'); assert.ok(kWen.style.display === '' && gm.get('rn_ukryj_poza') === false, 'pokazane z powrotem');
+  assert.ok(/Pokazano 1 ofert/.test(pasek.html), 'komunikat po kliknięciu: ' + pasek.html);
+  // nic nie wiadomo o działach + bot zajęty: komunikat na pasku, synchronizacja rusza sama, gdy bot skończy
+  kWen.remove();
+  let proby = 0; opc.sync.start = () => (++proby === 1 ? 'zajety' : undefined);
+  const stareTO = ctx.setTimeout; ctx.setTimeout = (f, ms) => (ms >= 20e3 ? 0 : stareTO(f, ms));   // ponowienie za 20 s – ręcznie
+  klik('ukryj');
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(proby === 1 && /Bot właśnie pobiera nowe oferty – synchronizacja ruszy sama/.test(pasek.html), 'komunikat o zajętym bocie: ' + pasek.html);
+  ctx.setTimeout = stareTO; ctx.T.rnStart();
+  await new Promise(r => setTimeout(r, 20));
+  assert.ok(proby >= 2, 'ponowiona synchronizacja po zajętym bocie: ' + proby);
+  assert.ok(/Pobieranie z OLX/.test(pasek.html), 'po ponowieniu: karta synchronizacji widoczna');
+  const html1 = pasek.html; ctx.T.rnPasek(3); ctx.T.rnPasek(3);
 
   // strona ogłoszenia komputera: moduły przed opisem
   const tresc = body.appendChild(El('div'));

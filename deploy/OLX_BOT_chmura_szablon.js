@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.15
+// @version      3.16
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.15';
+const WERSJA = '3.16';
 
 const PROFILE = {
   dyski: [
@@ -727,11 +727,11 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     let syncStan = null;                                   // { strona, ofert, z, koniec, wynik } – do paska na stronie
     async function syncStrona() {
       const job = kategoriaStrony();
-      if (!job) { note('Synchronizacja: ta strona nie jest listą kategorii, którą śledzi Radar', 'warn'); return; }
-      if (busy || cur) { note('Synchronizacja: bot właśnie pobiera – spróbuj za chwilę', 'warn'); return; }
-      if (now() < (+get('olx_przerwa_do', 0) || 0)) { note('Synchronizacja: przerwa po odmowie OLX – spróbuj później', 'warn'); return; }
+      if (!job) { note('Synchronizacja: ta strona nie jest listą kategorii, którą śledzi Radar', 'warn'); return 'to nie jest lista kategorii Radaru'; }
+      if (busy || cur) { note('Synchronizacja: bot właśnie pobiera – spróbuj za chwilę', 'warn'); return 'zajety'; }
+      if (now() < (+get('olx_przerwa_do', 0) || 0)) { note('Synchronizacja: przerwa po odmowie OLX – spróbuj później', 'warn'); return 'przerwa po odmowie OLX – spróbuj później'; }
       busy = true;
-      if (!(await claimLock())) { busy = false; note('Synchronizacja: inna karta OLX właśnie pobiera', 'warn'); return; }
+      if (!(await claimLock())) { busy = false; note('Synchronizacja: inna karta OLX właśnie pobiera', 'warn'); return 'zajety'; }
       const beat = setInterval(puls, 30e3);
       syncStan = { nazwa: job.name, start: now(), faza: 'pobieram', strona: 0, ofert: 0, z: 25, koniec: false, wynik: '', wyslane: 0, nowe: 0, blad: '' };
       cur = { profil: 'strona', mode: 'quick', ads: 0, requests: 0, total: null, startedAt: now(), lastAt: now(), queue: '' };

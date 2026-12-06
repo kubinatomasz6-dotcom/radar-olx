@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 👆 Bot OLX v3.16: przyciski na pasku Radaru zawsze reagują – podmień skrypt
+Przyciski na pasku Radaru („Ukryj nieśledzone”, „Synchronizuj”) czasem nie łapały kliknięcia, bo pasek ciągle się przerysowywał. To naprawione. Po każdym kliknięciu pasek pokazuje, co się stało, np. „Schowano 12 ofert z działów, których nie śledzimy” albo „Rozpoznaję działy ofert – synchronizuję tę listę”. Gdy bot akurat pobiera nowe oferty, pasek o tym pisze, a synchronizacja rusza sama, gdy bot skończy. Podmień skrypt: Update danych → OLX v3.16.
+
 ## 06.12 – 🧩 Bot OLX v3.15: werdykt w ramce ogłoszenia, „Ukryj nieśledzone” zawsze pod ręką, szybsze oceny – podmień skrypt
 Werdykt, zysk i „sprzedamy za” są teraz w środku karty ogłoszenia, nad „miasto · data”. Wcześniej wychodziły pod kartę i nachodziły na następną ofertę. Przycisk „Ukryj nieśledzone” jest zawsze na pasku Radaru na liście kategorii. Jeśli wtyczka jeszcze nie zna działów ofert z tej listy, kliknięcie samo uruchamia synchronizację, a zasilacze, wentylatory itp. chowają się, gdy tylko ich dział jest znany. Chmura liczy teraz oceny dużo szybciej: klasyfikacja i wycena robią się raz na całą paczkę, a nie osobno dla każdego działu (wcześniej ok. 3 min, teraz ok. 1 min). Podmień skrypt: Update danych → OLX v3.15.
 
