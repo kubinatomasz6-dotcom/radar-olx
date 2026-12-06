@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🎛️ Bot OLX v3.19: nowa karta Radaru na OLX i „Pokaż: Opłacalne” – podmień skrypt
+Długi pasek na dole listy OLX zastąpiła karta Radaru w prawym dolnym rogu. Ma ten sam układ we wszystkich stanach: nagłówek z wiekiem ocen, trzy liczniki (w bazie, opłacalne, czeka na ocenę), przełącznik „Pokaż” i strefę akcji. Synchronizacja (kroki, pasek z procentem, „Zatrzymaj”), wynik i komunikaty pojawiają się w tej strefie, a karta nie zmienia kształtu. Nowy przełącznik „Pokaż: Wszystkie · Śledzone · Opłacalne”: „Opłacalne” zostawia na liście tylko zielone „kupuj”, a „Śledzone” chowa zasilacze, wentylatory i inne działy, których nie śledzimy (zastępuje „Ukryj nieśledzone”). Wybór działa na kolejnych stronach. Strzałka w lewym dolnym rogu dalej zwija kartę do zakładki. Podmień skrypt: Update danych → OLX v3.19.
+
 ## 06.12 – ↘️ Bot OLX v3.18: pasek Radaru można schować – podmień skrypt
 W lewym dolnym rogu paska Radaru na liście OLX jest mała strzałka. Kliknięcie zwija pasek do małej zakładki „Radar · 30/40 · 2 kupuj” (w trakcie synchronizacji z procentem), która nie zasłania ofert. Kliknięcie zakładki rozwija pasek z powrotem. Wybór działa na kolejnych stronach i po odświeżeniu. Podmień skrypt: Update danych → OLX v3.18.
 

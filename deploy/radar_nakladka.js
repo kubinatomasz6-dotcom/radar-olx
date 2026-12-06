@@ -111,6 +111,7 @@
         rnWstawRzad(karta, rzad);
       }
       rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
+      rnFiltruj();
       rnPasek(rnIle);
     }
     // v3.12: oferty wysłane „Synchronizuj tę kategorię” – od razu „Zsynchronizowane · ocena za chwilę” (też po F5),
@@ -137,15 +138,22 @@
       if (karta.id && RN_PZ[karta.id]) return karta.id;
       return RN_PZ_TOK[tokenZ(a && a.href)] || null;
     }
-    const rnUkryj = () => !!get('rn_ukryj_poza', false);
-    const rnKartyPoza = () => [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')].filter(k => k.dataset.rnpoza === '1');
-    function rnUkryjPoza(ukryj) {                         // jedno kliknięcie: chowa / pokazuje oferty z działów spoza Radaru
-      set('rn_ukryj_poza', !!ukryj);
-      for (const k of rnKartyPoza()) k.style.display = ukryj ? 'none' : '';
+    // v3.19: „Pokaż: Wszystkie · Śledzone · Opłacalne” (GM rn_pokaz) – śledzone chowa działy spoza Radaru,
+    // opłacalne zostawia tylko zielone „kupuj”. Dawne „Ukryj nieśledzone” (rn_ukryj_poza) = „Śledzone”.
+    const RN_KARTY = '[data-cy="l-card"],[data-testid="l-card"]';
+    const rnKartyPoza = () => [...document.querySelectorAll(RN_KARTY)].filter(k => k.dataset.rnpoza === '1');
+    const rnKupuj = k => !!(RD && k.dataset.rn && RD.o[k.dataset.rn] && RD.o[k.dataset.rn].w === 'k');
+    const rnPokaz = () => { const v = get('rn_pokaz', ''); return v || (get('rn_ukryj_poza', false) ? 'sledzone' : 'wszystkie'); };
+    function rnFiltruj() {
+      const tryb = rnPokaz();
+      for (const k of document.querySelectorAll(RN_KARTY)) {
+        const ukryj = (tryb === 'sledzone' && k.dataset.rnpoza === '1') || (tryb === 'oplacalne' && !rnKupuj(k));
+        const v = ukryj ? 'none' : '';
+        if (k.style.display !== v) k.style.display = v;
+      }
     }
     function rnKartaPoza(karta) {
       karta.dataset.rnpoza = '1';
-      if (rnUkryj()) karta.style.display = 'none';
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';
       rzad.style.cssText = `margin:6px 0;font:12px/1.35 ${FONT};color:${C.muted}`;
@@ -182,7 +190,7 @@
     let RN_PO = null;                                     // po kliknięciu: { przed, ostatnio, gotowe, timeout, teraz }
     let RN_MSG = null, RN_CZEKA_START = 0;                // komunikat na pasku { t, at }; ponawianie, gdy bot zajęty
     const rnMsg = t => { RN_MSG = { t, at: now() }; rnPasek(rnIle); };
-    function rnStart() {                                  // synchronizacja z paska (przycisk albo „Ukryj nieśledzone”)
+    function rnStart() {                                  // synchronizacja z karty (przycisk albo „Pokaż: Śledzone”)
       const karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length;
       RN_PO = { przed: rnIle, karty };
       Promise.resolve(RN_OPC.sync.start()).then(w => {
@@ -208,12 +216,12 @@
         '@keyframes rnKrec{to{transform:rotate(360deg)}}#radar-pasek [data-rnpb]{transition:width .6s ease}';
       (document.head || document.body).appendChild(st);
     }
-    function rnStanSync() {                               // -> {krok 0..3, pct|null, tytul, opis, ton} albo null
+    function rnStanSync() {                               // -> {krok 0..3, pct|null, tytul, opis, ton, stop, znowu} albo null
       const sync = RN_OPC.sync, st = sync && sync.stan();
       if (!st || !RN_PO) return null;
       const T = now();
       if (!st.koniec) {
-        if (st.faza === 'wysylam') return { krok: 1, pct: null, tytul: `Wysyłam ${nf(st.ofert)} ofert do Radaru…`, opis: st.nazwa || '' };
+        if (st.faza === 'wysylam') return { krok: 1, pct: null, tytul: `Wysyłam ${nf(st.ofert)} ofert do Radaru…`, opis: esc(st.nazwa || '') };
         const pct = st.strona ? Math.min(100, Math.round(100 * st.strona / Math.max(1, st.z))) : null;
         const zost = st.strona && st.start ? (T - st.start) / st.strona * Math.max(0, st.z - st.strona) : null;
         return { krok: 0, pct, tytul: `Synchronizuję: ${st.nazwa || 'ta kategoria'}`, stop: true,
@@ -223,16 +231,10 @@
       const wynik = `wysłano <b>${nf(st.wyslane)}</b> ofert · <b>${nf(st.nowe)}</b> nowych w Radarze` + (st.przerwano ? ' · zatrzymano' : '') +
         (st.blad ? ` · <span style="color:${C.warn}">${esc(st.blad)}</span>` : '');
       if (!st.wyslane) return { krok: 3, pct: 100, ton: 'warn', tytul: st.przerwano ? 'Zatrzymano – nic nie wysłano' : 'Brak ofert z naszych działów', opis: wynik, znowu: true };
-      const naStronie = (teraz, karty) => { const plus = teraz - RN_PO.przed;
-        return `na tej stronie teraz <b style="color:${C.hi}">${teraz} z ${karty}</b> w Radarze` + (plus > 0 ? ` <b style="color:${C.hi}">(+${plus})</b>` : '') + ` · było ${RN_PO.przed}`; };
-      if (RN_PO.gotowe) {
-        return { krok: 3, pct: 100, ton: 'good', tytul: 'Gotowe – oceny zaktualizowane', znowu: true,
-                 opis: `${wynik}<br>${naStronie(RN_PO.teraz, RN_PO.karty)}` };
-      }
+      if (RN_PO.gotowe) return { krok: 3, pct: 100, ton: 'good', tytul: 'Gotowe – oceny zaktualizowane', opis: wynik, znowu: true };
       if (RN_PO.timeout) return { krok: 3, pct: 100, ton: 'warn', tytul: 'Wysłano – oceny jeszcze się liczą', znowu: true,
-                                  opis: `${wynik}<br>${naStronie(rnIle, RN_PO.karty)}<br>chmura nie skończyła w 30 min; oceny pojawią się same (sprawdzam co 3 min)` };
-      return { krok: 2, pct: null, tytul: 'Zsynchronizowano – chmura liczy zysk…', opis: `${wynik}<br>${naStronie(rnIle, RN_PO.karty)}<br>` +
-               `oceny zwykle w 2–10 min (kolejka w chmurze) · minęło ${czas(T - (st.koniecAt || T))}` };
+                                  opis: `${wynik}<br>pojawią się same (sprawdzam co 3 min)` };
+      return { krok: 2, pct: null, tytul: 'Wysłano – chmura liczy zysk…', opis: `${wynik}<br>zwykle 1–5 min · minęło ${czas(T - (st.koniecAt || T))}` };
     }
     async function rnPoSync() {                           // po wysłaniu: od razu „czeka na ocenę”, co 30 s nowe oceny, potem stan przed/po
       const st = RN_OPC.sync && RN_OPC.sync.stan();
@@ -254,105 +256,115 @@
         }
       } finally { RN_PO.trwa = false; }
     }
-    function rnKarta(k) {                                 // karta postępu (HTML)
-      const kol = k.ton === 'bad' ? C.bad : k.ton === 'warn' ? C.warn : C.hi;
-      const kroki = RN_KROKI.map((t, i) => {
+    // ---------- karta Radaru (projekt: Claude Design, tablica „4 · Pasek Radaru”) ----------
+    const RN_ZIEL = '#4ADE80';
+    function rnSekcje(ile, karty, k, mozna) {
+      const kupuj = [...document.querySelectorAll(RN_KARTY)].filter(rnKupuj).length;
+      const nPoza = rnKartyPoza().length, czeka = rnIleCzeka(), tryb = rnPokaz();
+      const at = RD ? Date.parse(RD.t || '') || 0 : 0;
+      const plus = RN_PO && ile - RN_PO.przed > 0 ? ` <span style="color:${C.hi};font-size:12px">+${ile - RN_PO.przed}</span>` : '';
+      const hd = `<span style="width:20px;height:20px;border-radius:4px;background:${C.hi};color:${C.text};display:flex;align-items:center;justify-content:center;flex:none">${ic('check', 13, 3)}</span>` +
+        `<b style="font-size:14px;flex:1">Radar na tej stronie</b><small style="color:${C.ink}99;font-size:11.5px">${RD ? `oceny sprzed ${at ? age(at) : '?'}` : 'wczytuję oceny…'}</small>`;
+      const kaf = (t, v, kol) => `<div style="background:${C.ink}14;border-radius:4px;padding:7px 9px;min-width:0"><span style="display:block;font-size:11px;color:${C.ink}99">${t}</span>` +
+        `<b style="font:700 15px ${FONT};font-variant-numeric:tabular-nums;color:${kol || C.ink}">${v}</b></div>`;
+      const ts = kaf('w bazie', RD ? `${ile} / ${karty}${plus}` : '…') + kaf('opłacalne', RD ? kupuj : '…', RN_ZIEL) + kaf('czeka na ocenę', czeka);
+      const seg = (t, kod, n) => { const on = tryb === kod, g = kod === 'oplacalne';
+        return `<button type="button" data-rnsync="pokaz:${kod}" style="flex:1;min-width:0;height:28px;border:0;border-radius:3px;cursor:pointer;white-space:nowrap;` +
+          `background:${on ? (g ? '#22C55E' : C.hi) : 'transparent'};color:${on ? (g ? '#052E16' : C.text) : C.ink};font:600 12px ${FONT}">${t} <span style="opacity:.7;font-weight:500">${n}</span></button>`; };
+      const sg = `<span style="font-size:11.5px;color:${C.ink}99">Pokaż</span><div style="flex:1;display:flex;gap:3px;padding:3px;border-radius:4px;background:${C.ink}14">` +
+        seg('Wszystkie', 'wszystkie', karty) + seg('Śledzone', 'sledzone', karty - nPoza) + seg('Opłacalne', 'oplacalne', RD ? kupuj : '…') + `</div>`;
+      const btn = (co, t, jasny, szer) => `<button type="button" data-rnsync="${co}" style="${szer ? 'width:100%;height:38px;' : 'height:30px;'}padding:0 12px;border-radius:4px;cursor:pointer;white-space:nowrap;` +
+        `background:${jasny ? C.hi : 'transparent'};color:${jasny ? C.text : C.ink};font:700 ${szer ? 13 : 12}px ${FONT};border:${jasny ? '0' : `1px solid ${C.ink}66`}">${t}</button>`;
+      const msg = RN_MSG ? `<div style="margin-top:8px;padding:7px 10px;border-radius:4px;background:${C.hi}24;color:${C.hi};font-weight:600;display:flex;gap:6px;align-items:center">${ic('check', 13, 2.6)}${esc(RN_MSG.t)}</div>` : '';
+      if (!k) {
+        const ak = (mozna ? btn('start', `Synchronizuj tę kategorię <span style="font-weight:500;opacity:.75">· do 25 stron</span>`, true, true)
+                          : `<div style="color:${C.ink}99;padding:9px 0">Synchronizacja działa na liście kategorii OLX</div>`) + msg;
+        return { hd, ts, sg, akSig: 'idle|' + ak, ak };
+      }
+      const kol = k.ton === 'bad' ? C.bad : k.ton === 'warn' ? C.warn : k.ton === 'good' ? '#22C55E' : C.hi;
+      const kroki = ['Pobieranie z OLX', 'Wysyłka', 'Oceny'].map((t, i) => {
         const zrob = i < k.krok || (k.krok === 3 && k.ton === 'good'), teraz = i === k.krok;
-        const kropka = zrob ? `<span style="width:16px;height:16px;border-radius:50%;background:${C.hi};color:${C.text};display:inline-flex;align-items:center;justify-content:center">${ic('check', 10, 3)}</span>`
-          : `<span style="width:16px;height:16px;border-radius:50%;box-sizing:border-box;border:2px solid ${teraz ? kol : C.ink + '55'};${teraz ? 'animation:rnPuls 1.6s infinite' : ''}"></span>`;
-        return `<span style="display:inline-flex;align-items:center;gap:6px;opacity:${zrob || teraz ? 1 : .55};font-weight:${teraz ? 700 : 400}">${kropka}${t}</span>` +
-          (i < 2 ? `<span style="flex:1;height:1px;min-width:12px;background:${i < k.krok ? C.hi : C.ink + '40'}"></span>` : '');
+        return `<span style="display:inline-flex;align-items:center;gap:5px;${teraz ? `color:${C.ink};font-weight:700` : ''}"><i style="width:7px;height:7px;border-radius:50%;` +
+          `background:${zrob ? C.hi : teraz ? C.ink : C.ink + '4d'};${teraz ? `box-shadow:0 0 0 3px ${C.hi}59;animation:rnPuls 1.6s infinite` : ''}"></i>${t}</span>`;
       }).join('');
-      const pasy = `background-image:linear-gradient(45deg,rgba(255,255,255,.22) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.22) 75%,transparent 75%);background-size:28px 28px;animation:rnPasy 1s linear infinite`;
+      const pasy = `background-image:linear-gradient(45deg,rgba(255,255,255,.25) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.25) 50%,rgba(255,255,255,.25) 75%,transparent 75%);background-size:20px 20px;animation:rnPasy 1s linear infinite`;
       const pasek = k.pct == null
-        ? `<div style="position:relative;height:8px;border-radius:4px;background:${C.ink}2e;overflow:hidden"><div style="position:absolute;inset:0 auto 0 0;width:40%;border-radius:4px;background:${kol};animation:rnFala 1.3s ease-in-out infinite"></div></div>`
-        : `<div style="height:8px;border-radius:4px;background:${C.ink}2e;overflow:hidden"><div data-rnpb style="height:100%;width:${k.pct}%;border-radius:4px;background-color:${kol};${k.krok < 3 ? pasy : ''}"></div></div>`;
-      const btn = (co, t, jasny) => `<button type="button" data-rnsync="${co}" style="height:28px;padding:0 12px;border-radius:4px;cursor:pointer;white-space:nowrap;` +
-        `background:${jasny ? C.hi : 'transparent'};color:${jasny ? C.text : C.ink};font:700 12px ${FONT};border:${jasny ? '0' : `1px solid ${C.ink}66`}">${t}</button>`;
-      return `<div style="display:flex;flex-direction:column;gap:10px;width:100%">` +
-        `<div style="display:flex;align-items:center;gap:8px;font-size:11.5px">${kroki}</div>` +
-        `<div style="display:flex;align-items:center;gap:10px"><b style="font-size:14px;flex:1">${esc(k.tytul)}</b>` +
-          (k.pct != null && k.krok < 3 ? `<b data-rnpct style="color:${kol};font:700 14px ${MONO}">${k.pct}%</b>` : '') + `</div>` +
-        pasek +
-        `<div style="display:flex;align-items:flex-end;gap:10px"><span data-rnopis style="flex:1;opacity:.9;line-height:1.45">${k.opis}</span>` +
-          (k.stop ? btn('stop', 'Zatrzymaj') : '') + (k.znowu ? btn('start', 'Synchronizuj ponownie', true) + btn('zamknij', '✕') : '') + `</div></div>`;
+        ? `<div style="position:relative;height:8px;margin:8px 0;border-radius:4px;background:${C.ink}2e;overflow:hidden"><div style="position:absolute;inset:0 auto 0 0;width:40%;border-radius:4px;background:${kol};animation:rnFala 1.3s ease-in-out infinite"></div></div>`
+        : `<div style="height:8px;margin:8px 0;border-radius:4px;background:${C.ink}2e;overflow:hidden"><div data-rnpb style="height:100%;width:${k.pct}%;border-radius:4px;background-color:${kol};${k.krok < 3 ? pasy : ''}"></div></div>`;
+      const ak = `<div style="display:flex;gap:12px;font-size:11px;color:${C.ink}99">${kroki}</div>` + pasek +
+        `<div style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0;line-height:1.4"><b style="display:block;font-size:13px">${esc(k.tytul)}</b>` +
+        `<span data-rnopis style="color:${C.ink}cc">${k.opis}</span></span>` +
+        (k.pct != null && k.krok < 3 ? `<b data-rnpct style="color:${kol};font:700 14px ${MONO}">${k.pct}%</b>` : '') +
+        (k.stop ? btn('stop', 'Zatrzymaj') : '') + (k.znowu ? btn('start', 'Synchronizuj ponownie') + btn('zamknij', '✕') : '') + `</div>` + msg;
+      return { hd, ts, sg, akSig: `${k.krok}|${k.ton || ''}|${k.pct == null}|${k.tytul}|${k.stop}|${k.znowu}|${RN_MSG ? RN_MSG.t : ''}`, ak, pct: k.pct, opis: k.opis };
     }
     function rnPasek(ile) {
       let p = document.getElementById('radar-pasek');
-      const karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length;
-      const sync = RN_OPC.sync, st = sync && sync.stan(), mozna = sync && sync.mozna();
+      const karty = document.querySelectorAll(RN_KARTY).length;
+      const sync = RN_OPC.sync, mozna = sync && sync.mozna();
       const k = rnStanSync();
       if (!karty && !k) { if (p) p.remove(); return; }
+      if (RN_MSG && now() - RN_MSG.at > 10e3) RN_MSG = null;
       if (!p) {
         rnCss();
         p = document.createElement('div'); p.id = 'radar-pasek';
         p.addEventListener('click', e => {
           const b = e.target.closest && e.target.closest('button'); if (!b || !RN_OPC.sync) return;
-          const co = b.dataset.rnsync;
+          const co = b.dataset.rnsync || '';
           if (co === 'start') rnStart();
           else if (co === 'stop') RN_OPC.sync.stop();
           else if (co === 'zamknij') RN_PO = null;
-          else if (co === 'zwin' || co === 'rozwin') { set('rn_pasek_zwiniety', co === 'zwin'); p._rnHtml = ''; p.dataset.rnsig = ''; rnPasek(rnIle); return; }
-          else if (co === 'ukryj') {
-            const ukryj = !rnUkryj(); rnUkryjPoza(ukryj);
-            const n = rnKartyPoza().length, st2 = RN_OPC.sync.stan();
-            if (!ukryj) rnMsg(n ? `Pokazano ${n} ofert z działów, których nie śledzimy` : 'Nieśledzone będą widoczne');
-            else if (n) rnMsg(`Schowano ${n} ofert z działów, których nie śledzimy (zasilacze, wentylatory itd.)`);
-            else if (RN_OPC.sync.mozna() && !(st2 && !st2.koniec)) { rnMsg('Rozpoznaję działy ofert – synchronizuję tę listę, nieśledzone schowają się same'); rnStart(); }
-            else rnMsg('Nieśledzone schowają się, gdy tylko ich dział będzie znany');
-          }
+          else if (co === 'zwin' || co === 'rozwin') { set('rn_pasek_zwiniety', co === 'zwin'); p._sek = null; rnPasek(rnIle); return; }
+          else if (co.startsWith('pokaz:')) rnUstawPokaz(co.slice(6));
           setTimeout(() => rnPasek(rnIle), 300);
         });
         document.body.appendChild(p);
       }
-      if (get('rn_pasek_zwiniety', false)) {              // v3.18: zwinięty do małej zakładki (strzałka w lewym dolnym rogu paska)
-        p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;border-radius:4px;box-shadow:0 4px 16px ${C.shadow}`;
-        p.dataset.rnsig = '';
-        const kup = RD ? [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')]
-          .filter(x => x.dataset.rn && RD.o[x.dataset.rn] && RD.o[x.dataset.rn].w === 'k').length : 0;
-        const co = k && k.pct != null && k.krok < 3 ? ` · ${k.pct}%` : k && k.krok < 3 ? ' · synchronizuję…' : ` · ${ile}/${karty}` + (kup ? ` · <b style="color:#4ADE80">${kup} kupuj</b>` : '');
-        const h = `<button type="button" data-rnsync="rozwin" title="Pokaż pasek Radaru" style="display:flex;align-items:center;gap:6px;height:32px;padding:0 12px 0 8px;border:0;border-radius:4px;cursor:pointer;` +
-          `background:${C.acc};color:${C.ink};font:700 12.5px ${FONT}"><span style="font-size:15px;line-height:1">‹</span><span style="color:${C.hi};display:flex">${ic('check', 14, 2.6)}</span>Radar${co}</button>`;
-        if (p._rnHtml !== h) { p._rnHtml = h; p.innerHTML = skin(h); }
+      if (get('rn_pasek_zwiniety', false)) {              // zwinięta do zakładki (strzałka w lewym dolnym rogu karty)
+        p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;border-radius:4px;box-shadow:0 6px 24px ${C.shadow}`;
+        p._sek = null;
+        const kup = [...document.querySelectorAll(RN_KARTY)].filter(rnKupuj).length;
+        const co = k && k.krok < 3 ? (k.pct != null ? ` · synchronizuję ${k.pct}%` : ' · synchronizuję…') : ` · ${ile}/${karty}` + (kup ? ` · <span style="color:${RN_ZIEL}">${kup} opłacalne</span>` : '');
+        const h = skin(`<button type="button" data-rnsync="rozwin" title="Pokaż kartę Radaru" style="display:flex;align-items:center;gap:8px;height:34px;padding:0 12px 0 8px;border:0;border-radius:4px;cursor:pointer;` +
+          `background:${C.acc};color:${C.ink};font:700 12.5px ${FONT}"><span style="font-size:15px;line-height:1">‹</span>` +
+          `<span style="width:20px;height:20px;border-radius:4px;background:${C.hi};color:${C.text};display:flex;align-items:center;justify-content:center">${ic('check', 13, 3)}</span>Radar${co}</button>`);
+        if (p._rnHtml !== h) { p._rnHtml = h; p.innerHTML = h; }
         return;
       }
-      const RN_ZWIN = `<button type="button" data-rnsync="zwin" title="Schowaj pasek" style="position:absolute;left:-11px;bottom:-11px;width:24px;height:24px;padding:0;` +
+      p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;width:400px;max-width:calc(100vw - 32px);box-sizing:border-box;padding:14px 16px;` +
+        `background:${C.acc};color:${C.ink};border-radius:4px;font:12.5px/1.4 ${FONT};box-shadow:0 6px 24px ${C.shadow}`;
+      const S = rnSekcje(ile, karty, k, mozna);
+      const el = n => p.querySelector(`[data-rnsek="${n}"]`);
+      if (p._sek && el('ak')) {                           // ta sama karta: podmieniamy tylko zmienione sekcje (animacje lecą dalej)
+        for (const n of ['hd', 'ts', 'sg']) if (p._sek[n] !== S[n]) { el(n).innerHTML = skin(S[n]); p._sek[n] = S[n]; }
+        if (p._sek.akSig !== S.akSig) { el('ak').innerHTML = skin(S.ak); p._sek.akSig = S.akSig; }
+        else if (k) {
+          const f = p.querySelector('[data-rnpb]'); if (f && S.pct != null) f.style.width = S.pct + '%';
+          const pc = p.querySelector('[data-rnpct]'); if (pc && S.pct != null) pc.textContent = S.pct + '%';
+          const op = p.querySelector('[data-rnopis]'); if (op && op.innerHTML !== S.opis) op.innerHTML = S.opis;
+        }
+        return;
+      }
+      p._rnHtml = '';
+      p._sek = { hd: S.hd, ts: S.ts, sg: S.sg, akSig: S.akSig };
+      p.innerHTML = `<div data-rnsek="hd" style="display:flex;align-items:center;gap:8px;margin-bottom:12px">${skin(S.hd)}</div>` +
+        `<div data-rnsek="ts" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-bottom:12px">${skin(S.ts)}</div>` +
+        `<div data-rnsek="sg" style="display:flex;align-items:center;gap:8px;margin-bottom:12px">${skin(S.sg)}</div>` +
+        `<div data-rnsek="ak" style="min-height:62px;border-top:1px solid ${C.ink}24;padding-top:12px">${skin(S.ak)}</div>` +
+        `<button type="button" data-rnsync="zwin" title="Schowaj kartę" style="position:absolute;left:-11px;bottom:-11px;width:24px;height:24px;padding:0;` +
         `border-radius:50%;border:2px solid ${C.ink};background:${C.acc};color:${C.ink};cursor:pointer;display:flex;align-items:center;justify-content:center;` +
         `font:700 15px/1 ${FONT};box-shadow:0 2px 6px ${C.shadow}">›</button>`;
-      p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;display:flex;align-items:center;flex-wrap:wrap;gap:10px;` +
-        `max-width:calc(100vw - 120px);${k ? 'width:440px;box-sizing:border-box;padding:14px 16px;' : 'padding:8px 10px 8px 14px;'}` +
-        `background:${C.acc};color:${C.ink};border-radius:4px;font:12.5px ${FONT};box-shadow:0 4px 16px ${C.shadow}`;
-      if (k) {                                            // ten sam krok: tylko pasek i opis (płynne przesuwanie)
-        const sig = `${k.krok}|${k.ton || ''}|${k.pct == null}|${k.tytul}`;
-        const opisEl = p.dataset.rnsig === sig && p.querySelector('[data-rnopis]');
-        if (opisEl) {
-          const fill = p.querySelector('[data-rnpb]'); if (fill && k.pct != null) fill.style.width = k.pct + '%';
-          const pc = p.querySelector('[data-rnpct]'); if (pc) pc.textContent = k.pct + '%';
-          if (opisEl.innerHTML !== k.opis) opisEl.innerHTML = k.opis;
-          return;
-        }
-        p.dataset.rnsig = sig; p._rnHtml = '';
-        p.innerHTML = skin(rnKarta(k)) + RN_ZWIN;
-        return;
-      }
-      p.dataset.rnsig = '';
-      if (RN_MSG && now() - RN_MSG.at > 10e3) RN_MSG = null;
-      const kupuj = RD ? [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')]
-        .filter(x => x.dataset.rn && RD.o[x.dataset.rn] && RD.o[x.dataset.rn].w === 'k').length : 0;
-      const at = RD ? Date.parse(RD.t || '') || 0 : 0;
-      let h = `<span style="color:${C.hi};display:flex">${ic('check', 16, 2.4)}</span>` +
-        (RD ? `<span>Radar na tej stronie: <b style="color:${C.hi}">${ile} z ${karty}</b> w bazie` + (rnIleCzeka() ? ` (<b>${rnIleCzeka()}</b> czeka na ocenę)` : '') +
-              ` · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`
-            : `<span>Radar: wczytuję oceny…</span>`);
-      const nPoza = rnKartyPoza().length;
-      if (nPoza || mozna) h += `<button type="button" data-rnsync="ukryj" style="height:30px;padding:0 12px;border-radius:4px;cursor:pointer;background:transparent;color:${C.ink};` +
-        `font:700 12.5px ${FONT};border:1px solid ${C.ink}66">${rnUkryj() ? `Pokaż nieśledzone${nPoza ? ` (${nPoza})` : ''}` : `Ukryj nieśledzone${nPoza ? ` (${nPoza})` : ''}`}</button>`;
-      if (mozna && !(st && !st.koniec)) h += `<button type="button" data-rnsync="start" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
-        `background:${C.hi};color:${C.text};font:700 12.5px ${FONT}">Synchronizuj tę kategorię (do 25 stron)</button>`;
-      if (RN_MSG) h += `<span style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-top:6px;border-top:1px solid ${C.ink}33;color:${C.hi};font-weight:700">` +
-        `${ic('check', 14, 2.6)}${esc(RN_MSG.t)}</span>`;
-      h = skin(h) + RN_ZWIN;
-      if (p._rnHtml !== h) { p._rnHtml = h; p.innerHTML = h; }
+    }
+    function rnUstawPokaz(tryb) {
+      set('rn_pokaz', tryb); set('rn_ukryj_poza', false);
+      rnFiltruj();
+      const wsz = document.querySelectorAll(RN_KARTY).length, nPoza = rnKartyPoza().length;
+      const kup = [...document.querySelectorAll(RN_KARTY)].filter(rnKupuj).length, st2 = RN_OPC.sync.stan();
+      if (tryb === 'wszystkie') rnMsg('Widać wszystkie oferty');
+      else if (tryb === 'oplacalne') rnMsg(kup ? `Widać tylko ${kup} opłacalne („kupuj”) – ${wsz - kup} schowanych` : 'Na tej stronie nie ma opłacalnych ofert – przejdź dalej albo zsynchronizuj');
+      else if (nPoza) rnMsg(`Schowano ${nPoza} ofert z działów, których nie śledzimy (zasilacze, wentylatory itd.)`);
+      else if (RN_OPC.sync.mozna() && !(st2 && !st2.koniec)) { rnMsg('Rozpoznaję działy ofert – synchronizuję tę listę, nieśledzone schowają się same'); rnStart(); }
+      else rnMsg('Nieśledzone schowają się, gdy tylko ich dział będzie znany');
     }
     function rnPrzebuduj() {                              // nowe oceny: karty od nowa
       RN_CZ = null; RN_PZ = null; rnCzekajace();                      // ocenione przez chmurę -> już nie „czeka”

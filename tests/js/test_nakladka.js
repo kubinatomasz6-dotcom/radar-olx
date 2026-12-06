@@ -89,7 +89,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -117,21 +117,31 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/pomiń · cena rynkowa/.test(rzadRam.html) && /−3 zł/.test(rzadRam.html));
   assert.ok(!/border-radius:(1[0-9]|[5-9])px/.test(rzad.html), 'paleta OLX: kanciaste rogi');
   const pasek = ctx.document.getElementById('radar-pasek');
-  assert.ok(pasek && /2 z 3/.test(pasek.html) && /<b>1<\/b> do kupienia/.test(pasek.html), 'pasek podsumowania: ' + (pasek && pasek.html));
-
-  // jeden przycisk: synchronizacja kategorii (do 25 stron), postęp, zatrzymanie
+  // karta Radaru (v3.19, projekt „4 · Pasek Radaru”): nagłówek, 3 kafelki, „Pokaż”, strefa akcji – ten sam układ w każdym stanie
+  const kafel = (t, v) => new RegExp(t + '</span><b[^>]*>' + v).test(pasek.html);
+  const uklad = () => ['hd', 'ts', 'sg', 'ak'].every(n => pasek.html.includes(`data-rnsek="${n}"`)) && /width:400px/.test(pasek.style.cssText);
+  assert.ok(pasek && uklad() && kafel('w bazie', '2 / 3') && kafel('opłacalne', '1') && kafel('czeka na ocenę', '0'), 'karta: ' + (pasek && pasek.html));
   assert.ok(/Synchronizuj tę kategorię/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'przycisk synchronizacji');
-  assert.ok(/Ukryj nieśledzone</.test(pasek.html), 'przycisk ukrywania zawsze na liście kategorii');
+  assert.ok(/data-rnsync="pokaz:wszystkie"/.test(pasek.html) && /data-rnsync="pokaz:sledzone"/.test(pasek.html) && /data-rnsync="pokaz:oplacalne"/.test(pasek.html), 'Pokaż: Wszystkie · Śledzone · Opłacalne');
   const klik = co => pasek.on.click({ target: { closest: () => ({ dataset: { rnsync: co } }) } });
-  // strzałka w lewym dolnym rogu: zwija pasek do zakładki „Radar”, kliknięcie zakładki rozwija (zapamiętane)
+  // strzałka w lewym dolnym rogu: zwija kartę do zakładki „Radar”, kliknięcie zakładki rozwija (zapamiętane)
   assert.ok(/data-rnsync="zwin"/.test(pasek.html) && /left:-11px;bottom:-11px/.test(pasek.html), 'strzałka zwijania');
   klik('zwin');
-  assert.ok(gm.get('rn_pasek_zwiniety') === true && /data-rnsync="rozwin"/.test(pasek.html) && /Radar · 2\/3/.test(pasek.html) && !/Synchronizuj/.test(pasek.html), 'zwinięty: ' + pasek.html);
+  assert.ok(gm.get('rn_pasek_zwiniety') === true && /data-rnsync="rozwin"/.test(pasek.html) && /Radar · 2\/3 · <span[^>]*>1 opłacalne/.test(pasek.html) && !/Synchronizuj/.test(pasek.html), 'zwinięta: ' + pasek.html);
   klik('rozwin');
-  assert.ok(gm.get('rn_pasek_zwiniety') === false && /Synchronizuj tę kategorię/.test(pasek.html), 'rozwinięty');
+  assert.ok(gm.get('rn_pasek_zwiniety') === false && uklad() && /Synchronizuj tę kategorię/.test(pasek.html), 'rozwinięta');
+  // Pokaż: Opłacalne – zostaje tylko zielone „kupuj”; Wszystkie – wraca
+  klik('pokaz:oplacalne');
+  assert.ok(kPc.style.display === '' && kRam.style.display === 'none' && kObca.style.display === 'none' && gm.get('rn_pokaz') === 'oplacalne', 'tylko opłacalne');
+  ctx.T.rnPasek(2);
+  assert.ok(/Widać tylko 1 opłacalne/.test(pasek.html) && /pokaz:oplacalne" style="[^"]*background:#22C55E/.test(pasek.html), 'aktywny zielony segment + komunikat: ' + pasek.html);
+  klik('pokaz:wszystkie');
+  assert.ok(kRam.style.display === '' && kObca.style.display === '', 'wszystkie z powrotem');
+  ctx.T.czyscMsg();
   klik('start'); assert.strictEqual(startow, 1);
   ctx.T.rnPasek(2);
   const h1 = pasek.html;
+  assert.ok(uklad() && kafel('w bazie', '2 / 3'), 'ten sam układ w trakcie synchronizacji');
   assert.ok(/Pobieranie z OLX/.test(h1) && /Synchronizuję: Komputery/.test(h1) && />12%</.test(h1) && /width:12%/.test(h1), 'karta postępu: ' + h1);
   assert.ok(/strona <b>3<\/b> z 25/.test(h1) && /zostało ~/.test(h1) && /data-rnsync="stop"/.test(h1) && !/data-rnsync="start"/.test(h1) && !/NaN/.test(h1));
   sync.faza = 'wysylam'; ctx.T.rnPasek(2);
@@ -146,41 +156,39 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(rzadObca && /ocena za chwilę/.test(rzadObca.html));
   assert.ok(gm.get('rn_czeka')[OBCA], 'zapamiętane na F5');
   assert.ok(gm.get('rn_poza')['555'] && gm.get('rn_poza')['555'][1] === 'wen1', 'działy poza Radarem zapamiętane (szary dopisek na karcie)');
-  assert.ok(/3 z 3<\/b> w Radarze/.test(pasek.html) && /\(\+1\)/.test(pasek.html), 'stan strony od razu: ' + pasek.html);
-  // chmura przeliczyła: nowy plik ocen (oferta „obca” już w bazie) -> stan strony przed/po
+  assert.ok(kafel('w bazie', '3 / 3 <span[^>]*>\\+1') && kafel('czeka na ocenę', '1'), 'stan strony od razu: ' + pasek.html);
+  // chmura przeliczyła: nowy plik ocen (oferta „obca” już w bazie) -> stan po
   plik = { ...dane, t: new Date().toISOString(), o: { ...dane.o, [OBCA]: { s: 'o', p: 'ram', w: 'k', z: 60, v: 200, k: 'ram|x', t: 'X', cena: 100, m: 'Ł', u: '/d/oferta/obca-CID99-IDzzz.html' } } };
   wersja = 'T2'; przesuniecie = 3 * 60e3;
-  await ctx.T.rnPoSync(); ctx.T.rnPasek(2);
-  assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && /3 z 3<\/b> w Radarze/.test(pasek.html) && /\(\+1\)/.test(pasek.html) && /było 2/.test(pasek.html), 'koniec: ' + pasek.html);
-  assert.ok(/Synchronizuj ponownie/.test(pasek.html));
+  await ctx.T.rnPoSync(); ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && kafel('w bazie', '3 / 3 <span[^>]*>\\+1') && kafel('opłacalne', '2') && kafel('czeka na ocenę', '0'), 'koniec: ' + pasek.html);
+  assert.ok(/Synchronizuj ponownie/.test(pasek.html) && uklad());
   assert.ok(/Zsynchronizowane/.test(kObca.html), 'karta przebudowana z nowymi ocenami');
   assert.ok(!gm.get('rn_czeka')[OBCA] && /kupuj/.test(kObca.children[0].children.find(x => x.dataset.rn === 'rzad').html), 'po ocenie: zwykły werdykt zamiast „czeka”');
   klik('zamknij'); ctx.T.rnPasek(3);
-  assert.ok(/3 z 3<\/b> w bazie/.test(pasek.html) && /Synchronizuj tę kategorię/.test(pasek.html), 'zwykły pasek ze świeżym stanem');
+  assert.ok(kafel('w bazie', '3 / 3<') && /Synchronizuj tę kategorię/.test(pasek.html), 'spoczynek ze świeżym stanem: ' + pasek.html);
   przesuniecie = 0;
   const kWen = lista.appendChild(karta('555', 'https://www.olx.pl/d/oferta/wentylator-CID99-IDwen1.html'));
   ctx.T.rnKarty();
   const rWen = kWen.children[0].children.find(x => x.dataset.rn === 'rzad');
   assert.ok(kWen.dataset.rn === '-' && rWen && /dział, którego nie śledzimy/.test(rWen.html) && !/Zsynchronizowane/.test(kWen.html), 'oferta spoza działów Radaru');
-  // jedno kliknięcie: ukryj / pokaż nieśledzone (zapamiętane)
-  assert.ok(/Ukryj nieśledzone \(1\)/.test(pasek.html), 'przycisk ukrywania: ' + pasek.html);
-  klik('ukryj');
-  assert.ok(kWen.style.display === 'none' && gm.get('rn_ukryj_poza') === true && kPc.style.display !== 'none', 'ukryte tylko nieśledzone');
-  ctx.T.rnPasek(3); assert.ok(/Pokaż nieśledzone \(1\)/.test(pasek.html));
-  klik('ukryj'); assert.ok(kWen.style.display === '' && gm.get('rn_ukryj_poza') === false, 'pokazane z powrotem');
-  assert.ok(/Pokazano 1 ofert/.test(pasek.html), 'komunikat po kliknięciu: ' + pasek.html);
-  // nic nie wiadomo o działach + bot zajęty: komunikat na pasku, synchronizacja rusza sama, gdy bot skończy
+  // Pokaż: Śledzone – chowa tylko działy spoza Radaru (zapamiętane)
+  klik('pokaz:sledzone');
+  assert.ok(kWen.style.display === 'none' && gm.get('rn_pokaz') === 'sledzone' && kPc.style.display !== 'none' && kRam.style.display !== 'none', 'ukryte tylko nieśledzone');
+  ctx.T.rnPasek(4); assert.ok(/Schowano 1 ofert z działów/.test(pasek.html), 'komunikat: ' + pasek.html);
+  klik('pokaz:wszystkie'); assert.ok(kWen.style.display === '', 'pokazane z powrotem');
+  // nic nie wiadomo o działach + bot zajęty: komunikat w karcie, synchronizacja rusza sama, gdy bot skończy
   kWen.remove();
   let proby = 0; opc.sync.start = () => (++proby === 1 ? 'zajety' : undefined);
   const stareTO = ctx.setTimeout; ctx.setTimeout = (f, ms) => (ms >= 20e3 ? 0 : stareTO(f, ms));   // ponowienie za 20 s – ręcznie
-  klik('ukryj');
+  klik('pokaz:sledzone');
   await new Promise(r => setTimeout(r, 20));
   assert.ok(proby === 1 && /Bot właśnie pobiera nowe oferty – synchronizacja ruszy sama/.test(pasek.html), 'komunikat o zajętym bocie: ' + pasek.html);
   ctx.setTimeout = stareTO; ctx.T.rnStart();
   await new Promise(r => setTimeout(r, 20));
   assert.ok(proby >= 2, 'ponowiona synchronizacja po zajętym bocie: ' + proby);
-  assert.ok(/Pobieranie z OLX/.test(pasek.html), 'po ponowieniu: karta synchronizacji widoczna');
-  const html1 = pasek.html; ctx.T.rnPasek(3); ctx.T.rnPasek(3);
+  assert.ok(/Pobieranie z OLX/.test(pasek.html) && uklad(), 'po ponowieniu: karta synchronizacji widoczna');
+  gm.set('rn_pokaz', 'wszystkie');
 
   // strona ogłoszenia komputera: moduły przed opisem
   const tresc = body.appendChild(El('div'));
