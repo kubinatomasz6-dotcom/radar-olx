@@ -94,7 +94,9 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
     if pelna is None:
         raise SystemExit("Brak pełnej bazy w chmurze – najpierw: python -m src.chmura --wyslij-baze")
     log(f"pobieram pełną bazę ({pelna['size'] / 1e6:.0f} MB)")
+    etap = lambda co: log(f"  ⏱ {co}: {time.time() - t0:.0f} s od startu")   # gdzie leci czas (plik ocen ma być jak najszybciej)
     gz = gh.pobierz_baze(pelna["id"], praca / PELNA_ASSET)
+    etap("pobrana baza")
     with gzip.open(gz, "rb") as f, baza.open("wb") as g:
         shutil.copyfileobj(f, g, 1 << 20)
     gz.unlink()
@@ -121,11 +123,13 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
             paczki.append(({**meta, "ads": list(ads.values()), "nAds": len(ads)}, f"skan_{scan}"))
         zuzyte += s["czesci"] + ([s["koniec"]] if s["koniec"] else [])
 
+    etap("rozpakowana baza i paczki")
     conn = db.connect(baza)
     try:
         runs = importer.run_pipeline(conn, paczki, quiet=True) if paczki else []
     finally:
         conn.close()
+    etap("import paczek")
     for r in runs:
         ev = r["events"]
         log(f"{'Vinted ' if r.get('zrodlo') == 'vinted' else ''}{r['profile']} ({'pełny' if r['complete'] else 'szybki'}): {r['n_ads']} ofert, +{ev.get('nowa', 0)} nowych, "
@@ -142,10 +146,13 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
     c.execute("PRAGMA wal_checkpoint(TRUNCATE)")
     c.execute("PRAGMA journal_mode = DELETE")
     c.close()
+    _oceny(baza, praca)                                # najpierw plik ocen – wtyczka na OLX czeka na niego (v3.12)
+    etap("plik ocen dla wtyczki")
     gh.wyslij_do(PELNA, PELNA_ASSET, _spakuj(baza, praca / PELNA_ASSET))
+    etap("wysłana pełna baza")
     k = publikacja.zrob(praca / "online", src=baza)
     gh.wyslij_baze(Path(k["plik"]))
-    _oceny(baza, praca)
+    etap("baza strony")
     zapisz_stan(baza)
     for a in zuzyte:
         gh.usun(a["id"])

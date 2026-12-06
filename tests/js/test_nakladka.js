@@ -88,13 +88,14 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
                         stan: () => sync, mozna: () => true,
-                        stop: () => { stopow++; Object.assign(sync, { koniec: true, koniecAt: Date.now(), wyslane: 120, nowe: 40, przerwano: true, wynik: 'x' }); } } };
+                        stop: () => { stopow++; Object.assign(sync, { koniec: true, koniecAt: Date.now(), wyslane: 120, nowe: 40, przerwano: true, wynik: 'x', oferty: [[String(OBCA), 'https://www.olx.pl/d/oferta/obca-CID99-IDzzz.html']] }); } } };
   await ctx.T.radarNakladka(opc);
+  const rnIleTeraz = () => ctx.T.rnIleTeraz();
   await new Promise(r => setTimeout(r, 50));
   assert.ok(notatki.some(([m]) => /nowe oceny \(3 ofert\)/.test(m)), 'plik ocen pobrany i rozpakowany: ' + JSON.stringify(notatki));
   assert.ok(gm.get('rn_oceny_gz') && gm.get('rn_oceny_at') === 'T1', 'plik zapamiętany (bez pobierania przy każdej stronie)');
@@ -125,14 +126,22 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/Wysyłam 120 ofert do Radaru/.test(pasek.html) && /rnFala/.test(pasek.html), 'krok 2: wysyłka');
   klik('stop'); assert.strictEqual(stopow, 1);
   ctx.T.rnPasek(2);
-  assert.ok(/Chmura przelicza oceny/.test(pasek.html) && /wysłano <b>120<\/b> ofert · <b>40<\/b> nowych/.test(pasek.html) && /zatrzymano/.test(pasek.html), 'krok 3: ' + pasek.html);
+  await ctx.T.rnPoSync(); ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/chmura liczy zysk/.test(pasek.html) && /wysłano <b>120<\/b> ofert · <b>40<\/b> nowych/.test(pasek.html) && /zatrzymano/.test(pasek.html), 'krok 3: ' + pasek.html);
+  // od razu, bez czekania na chmurę: wysłana oferta „Zsynchronizowane · ocena za chwilę”, też po F5 (GM rn_czeka)
+  assert.ok(/Zsynchronizowane/.test(kObca.html) && kObca.dataset.rn === 'c' + OBCA, 'oferta wysłana od razu oznaczona: ' + kObca.dataset.rn);
+  const rzadObca = kObca.children[0].children.find(x => x.dataset.rn === 'rzad');
+  assert.ok(rzadObca && /ocena za chwilę/.test(rzadObca.html));
+  assert.ok(gm.get('rn_czeka')[OBCA], 'zapamiętane na F5');
+  assert.ok(/3 z 3<\/b> w Radarze/.test(pasek.html) && /\(\+1\)/.test(pasek.html), 'stan strony od razu: ' + pasek.html);
   // chmura przeliczyła: nowy plik ocen (oferta „obca” już w bazie) -> stan strony przed/po
   plik = { ...dane, t: new Date().toISOString(), o: { ...dane.o, [OBCA]: { s: 'o', p: 'ram', w: 'k', z: 60, v: 200, k: 'ram|x', t: 'X', cena: 100, m: 'Ł', u: '/d/oferta/obca-CID99-IDzzz.html' } } };
   wersja = 'T2'; przesuniecie = 3 * 60e3;
   await ctx.T.rnPoSync(); ctx.T.rnPasek(2);
-  assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && /3 z 3<\/b> w bazie/.test(pasek.html) && /\(\+1\)/.test(pasek.html) && /było 2/.test(pasek.html), 'koniec: ' + pasek.html);
+  assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && /3 z 3<\/b> w Radarze/.test(pasek.html) && /\(\+1\)/.test(pasek.html) && /było 2/.test(pasek.html), 'koniec: ' + pasek.html);
   assert.ok(/Synchronizuj ponownie/.test(pasek.html));
   assert.ok(/Zsynchronizowane/.test(kObca.html), 'karta przebudowana z nowymi ocenami');
+  assert.ok(!gm.get('rn_czeka')[OBCA] && /kupuj/.test(kObca.children[0].children.find(x => x.dataset.rn === 'rzad').html), 'po ocenie: zwykły werdykt zamiast „czeka”');
   klik('zamknij'); ctx.T.rnPasek(3);
   assert.ok(/3 z 3<\/b> w bazie/.test(pasek.html) && /Synchronizuj tę kategorię/.test(pasek.html), 'zwykły pasek ze świeżym stanem');
   przesuniecie = 0;

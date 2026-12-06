@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – ⚡ Bot OLX v3.12: zsynchronizowane oferty widać od razu, oceny szybciej – podmień skrypt
+Po „Synchronizuj tę kategorię” wysłane oferty od razu dostają na liście OLX „Zsynchronizowane · ocena za chwilę”, także po odświeżeniu strony. Gdy chmura policzy zysk, zamiast tego pojawia się zwykły werdykt i zarobek. Na karcie postępu od razu widać nowy stan strony, np. „teraz 37 z 39 w Radarze (+7)”. Chmura robi teraz plik ocen dla wtyczki zaraz po dodaniu ofert, a nie na końcu (po wysłaniu całej bazy), a wtyczka sprawdza nowe oceny co 30 s po synchronizacji i co 3 min normalnie (wcześniej co 10). Pasek postępu przesuwa się płynnie, bez zacinania. Podmień skrypt: Update danych → OLX v3.12.
+
 ## 06.12 – 📊 Bot OLX v3.11: synchronizacja kategorii z paskiem postępu – podmień skrypt
 Po kliknięciu „Synchronizuj tę kategorię” w prawym dolnym rogu pojawia się karta postępu z trzema krokami: pobieranie z OLX, wysyłka do Radaru i przeliczenie ocen. Przy pobieraniu widać pasek z procentami, stronę („7 z 25”), liczbę ofert i szacowany czas do końca, a przycisk „Zatrzymaj” przerywa pobieranie. Po wysyłce karta pokazuje, ile ofert wysłano i ile z nich jest nowych w Radarze, a potem czeka, aż chmura przeliczy oceny (zwykle 3–5 min). Gdy oceny są gotowe, karty na OLX same się odświeżają, a na karcie widać nowy stan strony, np. „teraz 37 z 39 w bazie (+7), było 30”. Podmień skrypt: Update danych → OLX v3.11.
 

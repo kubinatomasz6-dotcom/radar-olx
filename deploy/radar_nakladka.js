@@ -7,7 +7,7 @@
     //  Niczego nie wysyła do OLX – tylko czyta to, co już jest na stronie, i plik ocen z prywatnego repo.
     //  Wymaga w zasięgu: C, esc, skin, nf, ic, FONT, gh, GH_API, CHM, get, set, now, note, PANEL_URL.
     // =========================================================================
-    const RN = { tag: 'oceny', asset: 'oceny.json.gz', coMin: 10 };
+    const RN = { tag: 'oceny', asset: 'oceny.json.gz', coMin: 3, czekaH: 3 };   // v3.12: co 3 min (było 10); „czeka na ocenę” do 3 h
     const RN_W = {                                    // werdykt (src/werdykt.KOD) -> wygląd; kolory z motywu
       k: { t: 'kupuj', bg: C.vKupBg, ink: C.vKupInk, ring: C.vKup, z: C.vKup },
       na: { t: 'negocjuj (AI)', bg: C.vNegBg, ink: C.vNegInk, ring: C.vNeg, z: C.vNeg },
@@ -84,7 +84,9 @@
         const karta = a.closest('[data-cy="l-card"],[data-testid="l-card"]');
         if (!karta || karta.dataset.rn) continue;
         const f = ocena(karta.id && RD.o[karta.id] ? karta : a);
-        karta.dataset.rn = f ? f[0] : '-';
+        const cz = !f && rnCzekaId(karta, a);
+        karta.dataset.rn = f ? f[0] : cz ? 'c' + cz : '-';
+        if (cz) { rnKartaCzeka(karta, a); continue; }
         if (!f) continue;
         const o = f[1], w = RN_W[o.w] || RN_W.p;
         if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
@@ -103,6 +105,40 @@
       rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
       rnPasek(rnIle);
     }
+    // v3.12: oferty wysłane „Synchronizuj tę kategorię” – od razu „Zsynchronizowane · ocena za chwilę” (też po F5),
+    // aż chmura je oceni (plik ocen) albo minie RN.czekaH. GM: rn_czeka = { id: [czas, token linku] }.
+    function rnCzekajace() {
+      const m = get('rn_czeka', {}) || {}, T = now(); let zm = false;
+      for (const [id, [t]] of Object.entries(m)) if (T - t > RN.czekaH * 3600e3 || (RD && RD.o[id])) { delete m[id]; zm = true; }
+      if (zm) set('rn_czeka', m);
+      return m;
+    }
+    let RN_CZ = null, RN_CZ_TOK = null;
+    const rnIleCzeka = () => [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')].filter(k => /^c/.test(k.dataset.rn || '')).length;
+    function rnCzekaId(karta, a) {
+      if (!RN_CZ) { RN_CZ = rnCzekajace(); RN_CZ_TOK = {}; for (const [id, [, t]] of Object.entries(RN_CZ)) if (t) RN_CZ_TOK[t] = id; }
+      if (karta.id && RN_CZ[karta.id]) return karta.id;
+      return RN_CZ_TOK[tokenZ(a && a.href)] || null;
+    }
+    function rnDodajCzekajace(oferty) {
+      const m = rnCzekajace(), T = now();
+      for (const [id, url] of oferty || []) if (!(RD && RD.o[id])) m[id] = [T, tokenZ(url) || ''];
+      set('rn_czeka', m); RN_CZ = null;
+    }
+    function rnKartaCzeka(karta, a) {
+      if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
+      karta.style.boxShadow = `0 0 0 1px ${C.hi}`; karta.style.borderRadius = '4px';
+      karta.insertAdjacentHTML('beforeend', rnZnaczek());
+      const rzad = document.createElement('div');
+      rzad.dataset.rn = 'rzad';
+      rzad.style.cssText = `display:flex;align-items:center;gap:8px;padding:8px 10px 10px;font:12.5px/1.4 ${FONT};color:${C.muted}`;
+      rzad.innerHTML = skin(`<span style="width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid ${C.line};border-top-color:${C.text};animation:rnKrec .9s linear infinite"></span>` +
+        `<span>w Radarze · <b style="color:${C.text}">ocena za chwilę</b> (chmura liczy zysk)</span>`);
+      const tytul = karta.querySelector('[data-cy="ad-card-title"]');
+      if (tytul && tytul.parentElement && tytul.parentElement !== karta) tytul.parentElement.appendChild(rzad); else karta.appendChild(rzad);
+      rnCss();
+    }
+
     let RN_OPC = {};                                      // opcje z bota: sync {start, stan, mozna, stop}
     // Pasek na liście: podsumowanie + „Synchronizuj tę kategorię”; po kliknięciu karta postępu w 3 krokach
     // (pobieranie z OLX → wysyłka do Radaru → przeliczenie ocen w chmurze), na koniec stan strony przed/po.
@@ -115,7 +151,7 @@
       st.textContent = '@keyframes rnPasy{from{background-position:0 0}to{background-position:28px 0}}' +
         '@keyframes rnFala{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}' +
         '@keyframes rnPuls{0%,100%{box-shadow:0 0 0 0 rgba(35,229,219,.55)}50%{box-shadow:0 0 0 5px rgba(35,229,219,0)}}' +
-        '#radar-pasek [data-rnpb]{transition:width .6s ease}';
+        '@keyframes rnKrec{to{transform:rotate(360deg)}}#radar-pasek [data-rnpb]{transition:width .6s ease}';
       (document.head || document.body).appendChild(st);
     }
     function rnStanSync() {                               // -> {krok 0..3, pct|null, tytul, opis, ton} albo null
@@ -133,22 +169,25 @@
       const wynik = `wysłano <b>${nf(st.wyslane)}</b> ofert · <b>${nf(st.nowe)}</b> nowych w Radarze` + (st.przerwano ? ' · zatrzymano' : '') +
         (st.blad ? ` · <span style="color:${C.warn}">${esc(st.blad)}</span>` : '');
       if (!st.wyslane) return { krok: 3, pct: 100, ton: 'warn', tytul: st.przerwano ? 'Zatrzymano – nic nie wysłano' : 'Brak ofert z naszych działów', opis: wynik, znowu: true };
+      const naStronie = (teraz, karty) => { const plus = teraz - RN_PO.przed;
+        return `na tej stronie teraz <b style="color:${C.hi}">${teraz} z ${karty}</b> w Radarze` + (plus > 0 ? ` <b style="color:${C.hi}">(+${plus})</b>` : '') + ` · było ${RN_PO.przed}`; };
       if (RN_PO.gotowe) {
-        const plus = RN_PO.teraz - RN_PO.przed;
         return { krok: 3, pct: 100, ton: 'good', tytul: 'Gotowe – oceny zaktualizowane', znowu: true,
-                 opis: `${wynik}<br>na tej stronie teraz <b style="color:${C.hi}">${RN_PO.teraz} z ${RN_PO.karty}</b> w bazie` +
-                       (plus > 0 ? ` <b style="color:${C.hi}">(+${plus})</b>` : '') + ` · było ${RN_PO.przed}` };
+                 opis: `${wynik}<br>${naStronie(RN_PO.teraz, RN_PO.karty)}` };
       }
       if (RN_PO.timeout) return { krok: 3, pct: 100, ton: 'warn', tytul: 'Wysłano – oceny jeszcze się liczą', znowu: true,
-                                  opis: `${wynik}<br>chmura nie skończyła w 15 min; oceny pojawią się same (sprawdzam co 10 min)` };
-      return { krok: 2, pct: null, tytul: 'Chmura przelicza oceny…', opis: `${wynik}<br>zwykle 3–5 min · minęło ${czas(T - (st.koniecAt || T))}` };
+                                  opis: `${wynik}<br>${naStronie(rnIle, RN_PO.karty)}<br>chmura nie skończyła w 30 min; oceny pojawią się same (sprawdzam co 3 min)` };
+      return { krok: 2, pct: null, tytul: 'Zsynchronizowano – chmura liczy zysk…', opis: `${wynik}<br>${naStronie(rnIle, RN_PO.karty)}<br>` +
+               `oceny zwykle w 2–10 min (kolejka w chmurze) · minęło ${czas(T - (st.koniecAt || T))}` };
     }
-    async function rnPoSync() {                           // po wysłaniu: co 40 s nowe oceny, potem stan strony przed/po
+    async function rnPoSync() {                           // po wysłaniu: od razu „czeka na ocenę”, co 30 s nowe oceny, potem stan przed/po
       const st = RN_OPC.sync && RN_OPC.sync.stan();
-      if (!st || !st.koniec || !st.wyslane || !RN_PO || RN_PO.gotowe || RN_PO.timeout || RN_PO.trwa) return;
+      if (!st || !st.koniec || !st.wyslane || !RN_PO) return;
+      if (!RN_PO.zapisane) { RN_PO.zapisane = true; rnDodajCzekajace(st.oferty); rnPrzebuduj(); rnKarty(); }
+      if (RN_PO.gotowe || RN_PO.timeout || RN_PO.trwa) return;
       const T = now(), od = st.koniecAt || T;
-      if (T - od > 15 * 60e3) { RN_PO.timeout = true; return; }
-      if (T - od < 120e3 || T - (RN_PO.ostatnio || 0) < 40e3) return;
+      if (T - od > 30 * 60e3) { RN_PO.timeout = true; return; }
+      if (T - od < 30e3 || T - (RN_PO.ostatnio || 0) < 30e3) return;
       RN_PO.ostatnio = T; RN_PO.trwa = true;
       try {
         const przed = RD && RD.t;
@@ -156,7 +195,7 @@
         await wczytajOceny();
         if (RD && RD.t !== przed) {
           rnPrzebuduj(); rnKarty();
-          RN_PO.teraz = rnIle; RN_PO.karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length; RN_PO.gotowe = true;
+          RN_PO.teraz = rnIle - rnIleCzeka(); RN_PO.karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length; RN_PO.gotowe = true;
         }
       } finally { RN_PO.trwa = false; }
     }
@@ -207,11 +246,11 @@
         `background:${C.acc};color:${C.ink};border-radius:4px;font:12.5px ${FONT};box-shadow:0 4px 16px ${C.shadow}`;
       if (k) {                                            // ten sam krok: tylko pasek i opis (płynne przesuwanie)
         const sig = `${k.krok}|${k.ton || ''}|${k.pct == null}|${k.tytul}`;
-        const fill = p.dataset.rnsig === sig && p.querySelector('[data-rnpb]');
-        if (fill) {
-          fill.style.width = k.pct + '%';
+        const opisEl = p.dataset.rnsig === sig && p.querySelector('[data-rnopis]');
+        if (opisEl) {
+          const fill = p.querySelector('[data-rnpb]'); if (fill && k.pct != null) fill.style.width = k.pct + '%';
           const pc = p.querySelector('[data-rnpct]'); if (pc) pc.textContent = k.pct + '%';
-          const op = p.querySelector('[data-rnopis]'); if (op) op.innerHTML = k.opis;
+          if (opisEl.innerHTML !== k.opis) opisEl.innerHTML = k.opis;
           return;
         }
         p.dataset.rnsig = sig;
@@ -223,13 +262,15 @@
         .filter(x => x.dataset.rn && RD.o[x.dataset.rn] && RD.o[x.dataset.rn].w === 'k').length : 0;
       const at = RD ? Date.parse(RD.t || '') || 0 : 0;
       let h = `<span style="color:${C.hi};display:flex">${ic('check', 16, 2.4)}</span>` +
-        (RD ? `<span>Radar na tej stronie: <b style="color:${C.hi}">${ile} z ${karty}</b> w bazie · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`
+        (RD ? `<span>Radar na tej stronie: <b style="color:${C.hi}">${ile} z ${karty}</b> w bazie` + (rnIleCzeka() ? ` (<b>${rnIleCzeka()}</b> czeka na ocenę)` : '') +
+              ` · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`
             : `<span>Radar: wczytuję oceny…</span>`);
       if (mozna && !(st && !st.koniec)) h += `<button type="button" data-rnsync="start" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
         `background:${C.hi};color:${C.text};font:700 12.5px ${FONT}">Synchronizuj tę kategorię (do 25 stron)</button>`;
       p.innerHTML = skin(h);
     }
     function rnPrzebuduj() {                              // nowe oceny: karty od nowa
+      RN_CZ = null; rnCzekajace();                      // ocenione przez chmurę -> już nie „czeka”
       document.querySelectorAll('#radar-moduly,[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
       document.querySelectorAll('[data-rn]').forEach(e => { delete e.dataset.rn; e.style.boxShadow = ''; });
     }

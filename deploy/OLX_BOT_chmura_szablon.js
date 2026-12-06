@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.11
+// @version      3.12
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.11';
+const WERSJA = '3.12';
 
 const PROFILE = {
   dyski: [
@@ -749,13 +749,13 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
           if (d) (grupy[d] = grupy[d] || []).push(ad);
         }
         const znane = id => typeof RD !== 'undefined' && RD && RD.o && RD.o[String(id)];
-        let wyslane = 0, nowe = 0, bledy = [];
+        let wyslane = 0, nowe = 0, bledy = [], oferty = [];
         for (const [d, ads] of Object.entries(grupy)) {
           const r = await send({ ...out, profil: d, mode: 'quick', since: null, ads, nAds: ads.length, zrodlo_strony: job.name, jobs: out.jobs });
-          if (r && r.error) bledy.push(`${NAMES[d]}: ${r.error}`); else { wyslane += ads.length; nowe += ads.filter(a => !znane(a.id)).length; }
+          if (r && r.error) bledy.push(`${NAMES[d]}: ${r.error}`); else { wyslane += ads.length; nowe += ads.filter(a => !znane(a.id)).length; ads.forEach(a => oferty.push([String(a.id), a.url || ''])); }
         }
         const pominiete = out.ads.length - Object.values(grupy).reduce((a, x) => a + x.length, 0);
-        Object.assign(syncStan, { wyslane, nowe, przerwano: !!syncStan.stop, blad: out.error && !out.ads.length ? out.error : bledy.join('; ') });
+        Object.assign(syncStan, { wyslane, nowe, oferty, przerwano: !!syncStan.stop, blad: out.error && !out.ads.length ? out.error : bledy.join('; ') });
         syncStan.wynik = out.error && !out.ads.length ? `błąd: ${out.error}` :
           `wysłano ${wyslane} ofert (${nowe} spoza Radaru)` + (pominiete ? ` · ${pominiete} z działów, których nie śledzimy` : '') + (bledy.length ? ` · ${bledy.join('; ')}` : '');
         note(`Synchronizacja ${job.name}: ${syncStan.wynik}${out.error ? ` · przerwano: ${out.error}` : ''}`, bledy.length || out.error ? 'warn' : 'good');
