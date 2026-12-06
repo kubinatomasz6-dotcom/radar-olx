@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🧩 Bot OLX v3.15: werdykt w ramce ogłoszenia, „Ukryj nieśledzone” zawsze pod ręką, szybsze oceny – podmień skrypt
+Werdykt, zysk i „sprzedamy za” są teraz w środku karty ogłoszenia, nad „miasto · data”. Wcześniej wychodziły pod kartę i nachodziły na następną ofertę. Przycisk „Ukryj nieśledzone” jest zawsze na pasku Radaru na liście kategorii. Jeśli wtyczka jeszcze nie zna działów ofert z tej listy, kliknięcie samo uruchamia synchronizację, a zasilacze, wentylatory itp. chowają się, gdy tylko ich dział jest znany. Chmura liczy teraz oceny dużo szybciej: klasyfikacja i wycena robią się raz na całą paczkę, a nie osobno dla każdego działu (wcześniej ok. 3 min, teraz ok. 1 min). Podmień skrypt: Update danych → OLX v3.15.
+
 ## 06.12 – 🙈 Bot OLX v3.14: „Ukryj nieśledzone” jednym kliknięciem – podmień skrypt
 Na pasku Radaru na liście OLX jest przycisk „Ukryj nieśledzone (N)”. Jedno kliknięcie chowa z listy oferty z działów, których nie śledzimy (zasilacze, wentylatory, obudowy, napędy itd.), i zostają tylko te, które nas interesują. Drugie kliknięcie, „Pokaż nieśledzone”, przywraca je. Wybór działa też na kolejnych stronach i po odświeżeniu. Wtyczka rozpoznaje takie oferty po „Synchronizuj tę kategorię”, więc na nowej liście najpierw kliknij synchronizację. Podmień skrypt: Update danych → OLX v3.14.
 

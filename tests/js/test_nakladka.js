@@ -45,6 +45,7 @@ function karta(id, href, tytul) {
   const tresc = k.appendChild(El('div'));
   tresc.appendChild(El('h4', { 'data-cy': 'ad-card-title' }));
   tresc.appendChild(El('a', { href }));
+  tresc.appendChild(El('p', { 'data-testid': 'location-date' }));
   k.appendChild(El('a', { href }));
   return k;
 }
@@ -105,10 +106,13 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/Zsynchronizowane/.test(kPc.html), 'plakietka');
   assert.strictEqual(kObca.dataset.rn, '-', 'oferta spoza bazy: bez plakietki');
   assert.ok(!/Zsynchronizowane/.test(kObca.html));
-  const rzad = kPc.children.find(x => x.dataset.rn === 'rzad');
+  const rzad = kPc.children[0].children.find(x => x.dataset.rn === 'rzad');
+  const tr = kPc.children[0].children;
+  assert.ok(tr.indexOf(rzad) === tr.findIndex(x => x.attrs['data-testid'] === 'location-date') - 1, 'wiersz w ramce karty, tuż przed „miasto · data”');
+  assert.ok(!kPc.children.some(x => x.dataset.rn === 'rzad'), 'nie pod kartą');
   assert.ok(rzad && /kupuj/.test(rzad.html) && /\+170 zł/.test(rzad.html) && /sprzedamy za/.test(rzad.html), 'werdykt i zysk pod tytułem');
   assert.ok(/#23E5DB/i.test(kPc.style.boxShadow), 'ramka „kupuj” w turkusie OLX');
-  const rzadRam = kRam.children.find(x => x.dataset.rn === 'rzad');
+  const rzadRam = kRam.children[0].children.find(x => x.dataset.rn === 'rzad');
   assert.ok(/pomiń · cena rynkowa/.test(rzadRam.html) && /−3 zł/.test(rzadRam.html));
   assert.ok(!/border-radius:(1[0-9]|[5-9])px/.test(rzad.html), 'paleta OLX: kanciaste rogi');
   const pasek = ctx.document.getElementById('radar-pasek');
@@ -116,6 +120,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
 
   // jeden przycisk: synchronizacja kategorii (do 25 stron), postęp, zatrzymanie
   assert.ok(/Synchronizuj tę kategorię/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'przycisk synchronizacji');
+  assert.ok(/Ukryj nieśledzone</.test(pasek.html), 'przycisk ukrywania zawsze na liście kategorii');
   const klik = co => pasek.on.click({ target: { closest: () => ({ dataset: { rnsync: co } }) } });
   klik('start'); assert.strictEqual(startow, 1);
   ctx.T.rnPasek(2);
@@ -130,7 +135,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/chmura liczy zysk/.test(pasek.html) && /wysłano <b>120<\/b> ofert · <b>40<\/b> nowych/.test(pasek.html) && /zatrzymano/.test(pasek.html), 'krok 3: ' + pasek.html);
   // od razu, bez czekania na chmurę: wysłana oferta „Zsynchronizowane · ocena za chwilę”, też po F5 (GM rn_czeka)
   assert.ok(/Zsynchronizowane/.test(kObca.html) && kObca.dataset.rn === 'c' + OBCA, 'oferta wysłana od razu oznaczona: ' + kObca.dataset.rn);
-  const rzadObca = kObca.children.find(x => x.dataset.rn === 'rzad');
+  const rzadObca = kObca.children[0].children.find(x => x.dataset.rn === 'rzad');
   assert.ok(rzadObca && /ocena za chwilę/.test(rzadObca.html));
   assert.ok(gm.get('rn_czeka')[OBCA], 'zapamiętane na F5');
   assert.ok(gm.get('rn_poza')['555'] && gm.get('rn_poza')['555'][1] === 'wen1', 'działy poza Radarem zapamiętane (szary dopisek na karcie)');
@@ -142,13 +147,13 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && /3 z 3<\/b> w Radarze/.test(pasek.html) && /\(\+1\)/.test(pasek.html) && /było 2/.test(pasek.html), 'koniec: ' + pasek.html);
   assert.ok(/Synchronizuj ponownie/.test(pasek.html));
   assert.ok(/Zsynchronizowane/.test(kObca.html), 'karta przebudowana z nowymi ocenami');
-  assert.ok(!gm.get('rn_czeka')[OBCA] && /kupuj/.test(kObca.children.find(x => x.dataset.rn === 'rzad').html), 'po ocenie: zwykły werdykt zamiast „czeka”');
+  assert.ok(!gm.get('rn_czeka')[OBCA] && /kupuj/.test(kObca.children[0].children.find(x => x.dataset.rn === 'rzad').html), 'po ocenie: zwykły werdykt zamiast „czeka”');
   klik('zamknij'); ctx.T.rnPasek(3);
   assert.ok(/3 z 3<\/b> w bazie/.test(pasek.html) && /Synchronizuj tę kategorię/.test(pasek.html), 'zwykły pasek ze świeżym stanem');
   przesuniecie = 0;
   const kWen = lista.appendChild(karta('555', 'https://www.olx.pl/d/oferta/wentylator-CID99-IDwen1.html'));
   ctx.T.rnKarty();
-  const rWen = kWen.children.find(x => x.dataset.rn === 'rzad');
+  const rWen = kWen.children[0].children.find(x => x.dataset.rn === 'rzad');
   assert.ok(kWen.dataset.rn === '-' && rWen && /dział, którego nie śledzimy/.test(rWen.html) && !/Zsynchronizowane/.test(kWen.html), 'oferta spoza działów Radaru');
   // jedno kliknięcie: ukryj / pokaż nieśledzone (zapamiętane)
   assert.ok(/Ukryj nieśledzone \(1\)/.test(pasek.html), 'przycisk ukrywania: ' + pasek.html);

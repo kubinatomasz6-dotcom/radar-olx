@@ -78,6 +78,12 @@
     const czemu = o => o.pc && o.pc.wartosc_czesci ? 'suma części' : o.n ? `${nf(o.n)} sprzedanych` : o.pw ? `pewność ${o.pw === 'srednia' ? 'średnia' : o.pw}` : '';
 
     // ---------- lista ofert ----------
+    // v3.15: wiersz Radaru W ŚRODKU karty – przed „miasto · data” (puste miejsce pod „Używane”); nie pod kartą (nachodził na następną)
+    function rnWstawRzad(karta, rzad) {
+      const loc = karta.querySelector('[data-testid="location-date"]');
+      if (loc && loc.parentElement) { loc.parentElement.insertBefore(rzad, loc); return; }
+      karta.appendChild(rzad);
+    }
     function rnKarty() {
       if (!RD) { rnPasek(0); return; }
       for (const a of document.querySelectorAll('a[href*="/d/oferta/"]')) {
@@ -98,10 +104,10 @@
         karta.insertAdjacentHTML('beforeend', rnZnaczek());
         const rzad = document.createElement('div');
         rzad.dataset.rn = 'rzad';
-        rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid ${C.line};background:${C.bg};font:12.5px/1.4 ${FONT};color:${C.muted}`;
+        rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
         rzad.innerHTML = skin(rnWerdykt(o) + rnZysk(o) +
           `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>`);
-        karta.appendChild(rzad);                         // v3.13: na dole karty – w kontenerze tytułu OLX go ucinał
+        rnWstawRzad(karta, rzad);
       }
       rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
       rnPasek(rnIle);
@@ -141,9 +147,9 @@
       if (rnUkryj()) karta.style.display = 'none';
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';
-      rzad.style.cssText = `padding:6px 12px;border-top:1px solid ${C.line};font:12px/1.4 ${FONT};color:${C.muted}`;
+      rzad.style.cssText = `margin:6px 0;font:12px/1.35 ${FONT};color:${C.muted}`;
       rzad.innerHTML = 'Radar: dział, którego nie śledzimy (np. chłodzenie, obudowy, napędy) – bez oceny';
-      karta.appendChild(rzad);
+      rnWstawRzad(karta, rzad);
     }
     function rnDodajPoza(oferty) {
       const m = get('rn_poza', {}) || {}, T = now();
@@ -162,10 +168,10 @@
       karta.insertAdjacentHTML('beforeend', rnZnaczek());
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';
-      rzad.style.cssText = `display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid ${C.line};background:${C.bg};font:12.5px/1.4 ${FONT};color:${C.muted}`;
+      rzad.style.cssText = `display:flex;align-items:center;gap:8px;margin:6px 0;font:12px/1.35 ${FONT};color:${C.muted}`;
       rzad.innerHTML = skin(`<span style="width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid ${C.line};border-top-color:${C.text};animation:rnKrec .9s linear infinite"></span>` +
         `<span>w Radarze · <b style="color:${C.text}">ocena za chwilę</b> (chmura liczy zysk)</span>`);
-      karta.appendChild(rzad);
+      rnWstawRzad(karta, rzad);
       rnCss();
     }
 
@@ -268,7 +274,13 @@
           if (co === 'start') { RN_PO = { przed: rnIle, karty: document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length }; RN_OPC.sync.start(); }
           else if (co === 'stop') RN_OPC.sync.stop();
           else if (co === 'zamknij') RN_PO = null;
-          else if (co === 'ukryj') rnUkryjPoza(!rnUkryj());
+          else if (co === 'ukryj') {
+            const ukryj = !rnUkryj(); rnUkryjPoza(ukryj);
+            const st2 = RN_OPC.sync.stan();                // nic jeszcze nie wiadomo o działach – jedno kliknięcie robi synchronizację
+            if (ukryj && !rnKartyPoza().length && RN_OPC.sync.mozna() && !(st2 && !st2.koniec)) {
+              RN_PO = { przed: rnIle, karty: document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length }; RN_OPC.sync.start();
+            }
+          }
           setTimeout(() => rnPasek(rnIle), 300);
         });
         document.body.appendChild(p);
@@ -298,8 +310,8 @@
               ` · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`
             : `<span>Radar: wczytuję oceny…</span>`);
       const nPoza = rnKartyPoza().length;
-      if (nPoza) h += `<button type="button" data-rnsync="ukryj" style="height:30px;padding:0 12px;border-radius:4px;cursor:pointer;background:transparent;color:${C.ink};` +
-        `font:700 12.5px ${FONT};border:1px solid ${C.ink}66">${rnUkryj() ? `Pokaż nieśledzone (${nPoza})` : `Ukryj nieśledzone (${nPoza})`}</button>`;
+      if (nPoza || mozna) h += `<button type="button" data-rnsync="ukryj" style="height:30px;padding:0 12px;border-radius:4px;cursor:pointer;background:transparent;color:${C.ink};` +
+        `font:700 12.5px ${FONT};border:1px solid ${C.ink}66">${rnUkryj() ? `Pokaż nieśledzone${nPoza ? ` (${nPoza})` : ''}` : `Ukryj nieśledzone${nPoza ? ` (${nPoza})` : ''}`}</button>`;
       if (mozna && !(st && !st.koniec)) h += `<button type="button" data-rnsync="start" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
         `background:${C.hi};color:${C.text};font:700 12.5px ${FONT}">Synchronizuj tę kategorię (do 25 stron)</button>`;
       p.innerHTML = skin(h);

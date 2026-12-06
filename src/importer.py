@@ -181,17 +181,21 @@ def run_pipeline(conn, dumps: list[tuple[dict, str]], quiet: bool = False) -> li
     say = (lambda *a: None) if quiet else print
     runs = []
     for dump, source in sorted(dumps, key=lambda d: d[0].get("finishedAt", "")):   # chronologicznie
-        r = import_dump(conn, dump, source)
-        # klasyfikacja i cechy po KAŻDYM pliku, żeby statystyki opisywały stan po tej aktualizacji
+        runs.append(import_dump(conn, dump, source))
+        conn.commit()
+    if runs:
+        # klasyfikacja i cechy RAZ po wszystkich paczkach (06.12: wcześniej po każdej – ~45 s × liczba paczek,
+        # a wtyczka na OLX czekała na oceny); import nie korzysta z klasyfikacji, statystyki liczone po niej
         classify_all(conn)
         extract_all(conn)
+    for r in runs:
         r["stats"] = zmiany.record_stats(conn, r["run_ts"], r["profile"], r["complete"], r["events"], r["zrodlo"])
         conn.commit()
+        source = r.get("source", "")
         ev = r["events"]
         say(f"  {source}: {r['n_ads']} ogłoszeń, profil {r['profile']} ({'pełne' if r['complete'] else 'częściowe'}) – "
             f"nowe {ev.get('nowa', 0)}, zniknęło {ev.get('zniknela', 0)}, wróciło {ev.get('wrocila', 0)}, "
             f"taniej {ev.get('obnizka', 0)}, drożej {ev.get('podwyzka', 0)} · aktywnych {r['stats']['n_active']}")
-        runs.append(r)
     if runs:
         from .powiadomienia import notify_runs
         # Vinted na Discord dopiero po Etapie 3 (oznaczenie źródła na stronie)
