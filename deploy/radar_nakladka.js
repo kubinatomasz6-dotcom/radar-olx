@@ -292,6 +292,7 @@
           if (co === 'start') rnStart();
           else if (co === 'stop') RN_OPC.sync.stop();
           else if (co === 'zamknij') RN_PO = null;
+          else if (co === 'zwin' || co === 'rozwin') { set('rn_pasek_zwiniety', co === 'zwin'); p._rnHtml = ''; p.dataset.rnsig = ''; rnPasek(rnIle); return; }
           else if (co === 'ukryj') {
             const ukryj = !rnUkryj(); rnUkryjPoza(ukryj);
             const n = rnKartyPoza().length, st2 = RN_OPC.sync.stan();
@@ -304,6 +305,20 @@
         });
         document.body.appendChild(p);
       }
+      if (get('rn_pasek_zwiniety', false)) {              // v3.18: zwinięty do małej zakładki (strzałka w lewym dolnym rogu paska)
+        p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;border-radius:4px;box-shadow:0 4px 16px ${C.shadow}`;
+        p.dataset.rnsig = '';
+        const kup = RD ? [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')]
+          .filter(x => x.dataset.rn && RD.o[x.dataset.rn] && RD.o[x.dataset.rn].w === 'k').length : 0;
+        const co = k && k.pct != null && k.krok < 3 ? ` · ${k.pct}%` : k && k.krok < 3 ? ' · synchronizuję…' : ` · ${ile}/${karty}` + (kup ? ` · <b style="color:#4ADE80">${kup} kupuj</b>` : '');
+        const h = `<button type="button" data-rnsync="rozwin" title="Pokaż pasek Radaru" style="display:flex;align-items:center;gap:6px;height:32px;padding:0 12px 0 8px;border:0;border-radius:4px;cursor:pointer;` +
+          `background:${C.acc};color:${C.ink};font:700 12.5px ${FONT}"><span style="font-size:15px;line-height:1">‹</span><span style="color:${C.hi};display:flex">${ic('check', 14, 2.6)}</span>Radar${co}</button>`;
+        if (p._rnHtml !== h) { p._rnHtml = h; p.innerHTML = skin(h); }
+        return;
+      }
+      const RN_ZWIN = `<button type="button" data-rnsync="zwin" title="Schowaj pasek" style="position:absolute;left:-11px;bottom:-11px;width:24px;height:24px;padding:0;` +
+        `border-radius:50%;border:2px solid ${C.ink};background:${C.acc};color:${C.ink};cursor:pointer;display:flex;align-items:center;justify-content:center;` +
+        `font:700 15px/1 ${FONT};box-shadow:0 2px 6px ${C.shadow}">›</button>`;
       p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;display:flex;align-items:center;flex-wrap:wrap;gap:10px;` +
         `max-width:calc(100vw - 120px);${k ? 'width:440px;box-sizing:border-box;padding:14px 16px;' : 'padding:8px 10px 8px 14px;'}` +
         `background:${C.acc};color:${C.ink};border-radius:4px;font:12.5px ${FONT};box-shadow:0 4px 16px ${C.shadow}`;
@@ -317,7 +332,7 @@
           return;
         }
         p.dataset.rnsig = sig; p._rnHtml = '';
-        p.innerHTML = skin(rnKarta(k));
+        p.innerHTML = skin(rnKarta(k)) + RN_ZWIN;
         return;
       }
       p.dataset.rnsig = '';
@@ -336,7 +351,7 @@
         `background:${C.hi};color:${C.text};font:700 12.5px ${FONT}">Synchronizuj tę kategorię (do 25 stron)</button>`;
       if (RN_MSG) h += `<span style="flex-basis:100%;display:flex;align-items:center;gap:6px;padding-top:6px;border-top:1px solid ${C.ink}33;color:${C.hi};font-weight:700">` +
         `${ic('check', 14, 2.6)}${esc(RN_MSG.t)}</span>`;
-      h = skin(h);
+      h = skin(h) + RN_ZWIN;
       if (p._rnHtml !== h) { p._rnHtml = h; p.innerHTML = h; }
     }
     function rnPrzebuduj() {                              // nowe oceny: karty od nowa

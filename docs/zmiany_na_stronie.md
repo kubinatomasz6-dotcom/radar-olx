@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – ↘️ Bot OLX v3.18: pasek Radaru można schować – podmień skrypt
+W lewym dolnym rogu paska Radaru na liście OLX jest mała strzałka. Kliknięcie zwija pasek do małej zakładki „Radar · 30/40 · 2 kupuj” (w trakcie synchronizacji z procentem), która nie zasłania ofert. Kliknięcie zakładki rozwija pasek z powrotem. Wybór działa na kolejnych stronach i po odświeżeniu. Podmień skrypt: Update danych → OLX v3.18.
+
 ## 06.12 – 💚 Bot OLX v3.17: opłacalne oferty świecą na zielono – podmień skrypt
 Na liście OLX oferty „kupuj” (opłacalne wg Radaru) mają grubą zieloną ramkę z zieloną poświatą, a werdykt i zysk są na zielono. Widać je od razu przy przewijaniu. Ramka wszystkich ofert z Radaru jest grubsza i wyraźniejsza: żółta przy „negocjuj”, czerwona przy „AI odradza”, szara przy „pomiń”, turkusowa przy „ocena za chwilę”. Podmień skrypt: Update danych → OLX v3.17.
 

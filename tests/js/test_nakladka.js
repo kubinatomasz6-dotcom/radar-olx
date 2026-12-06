@@ -123,6 +123,12 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/Synchronizuj tę kategorię/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'przycisk synchronizacji');
   assert.ok(/Ukryj nieśledzone</.test(pasek.html), 'przycisk ukrywania zawsze na liście kategorii');
   const klik = co => pasek.on.click({ target: { closest: () => ({ dataset: { rnsync: co } }) } });
+  // strzałka w lewym dolnym rogu: zwija pasek do zakładki „Radar”, kliknięcie zakładki rozwija (zapamiętane)
+  assert.ok(/data-rnsync="zwin"/.test(pasek.html) && /left:-11px;bottom:-11px/.test(pasek.html), 'strzałka zwijania');
+  klik('zwin');
+  assert.ok(gm.get('rn_pasek_zwiniety') === true && /data-rnsync="rozwin"/.test(pasek.html) && /Radar · 2\/3/.test(pasek.html) && !/Synchronizuj/.test(pasek.html), 'zwinięty: ' + pasek.html);
+  klik('rozwin');
+  assert.ok(gm.get('rn_pasek_zwiniety') === false && /Synchronizuj tę kategorię/.test(pasek.html), 'rozwinięty');
   klik('start'); assert.strictEqual(startow, 1);
   ctx.T.rnPasek(2);
   const h1 = pasek.html;
