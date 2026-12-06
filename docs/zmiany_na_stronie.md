@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🏷️ Bot OLX v3.13: werdykt i zysk zawsze widoczne na karcie OLX – podmień skrypt
+Wiersz Radaru z werdyktem, zyskiem i „sprzedamy za” jest teraz na dole karty ogłoszenia, na całą szerokość. Wcześniej OLX potrafił go schować pod tytułem i widać było samo „Zsynchronizowane”. Po „Synchronizuj tę kategorię” oferty z działów, których Radar nie śledzi (np. wentylatory, obudowy, napędy na liście „Podzespoły i części”), dostają szary dopisek „dział, którego nie śledzimy – bez oceny”. Dzięki temu wiadomo, że to nie brak danych. Śledzimy dyski, karty graficzne, procesory, RAM, komputery i laptopy. Podmień skrypt: Update danych → OLX v3.13.
+
 ## 06.12 – ⚡ Bot OLX v3.12: zsynchronizowane oferty widać od razu, oceny szybciej – podmień skrypt
 Po „Synchronizuj tę kategorię” wysłane oferty od razu dostają na liście OLX „Zsynchronizowane · ocena za chwilę”, także po odświeżeniu strony. Gdy chmura policzy zysk, zamiast tego pojawia się zwykły werdykt i zarobek. Na karcie postępu od razu widać nowy stan strony, np. „teraz 37 z 39 w Radarze (+7)”. Chmura robi teraz plik ocen dla wtyczki zaraz po dodaniu ofert, a nie na końcu (po wysłaniu całej bazy), a wtyczka sprawdza nowe oceny co 30 s po synchronizacji i co 3 min normalnie (wcześniej co 10). Pasek postępu przesuwa się płynnie, bez zacinania. Podmień skrypt: Update danych → OLX v3.12.
 

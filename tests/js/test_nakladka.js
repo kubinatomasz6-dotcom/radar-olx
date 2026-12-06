@@ -93,7 +93,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
                         stan: () => sync, mozna: () => true,
-                        stop: () => { stopow++; Object.assign(sync, { koniec: true, koniecAt: Date.now(), wyslane: 120, nowe: 40, przerwano: true, wynik: 'x', oferty: [[String(OBCA), 'https://www.olx.pl/d/oferta/obca-CID99-IDzzz.html']] }); } } };
+                        stop: () => { stopow++; Object.assign(sync, { koniec: true, koniecAt: Date.now(), wyslane: 120, nowe: 40, przerwano: true, wynik: 'x', oferty: [[String(OBCA), 'https://www.olx.pl/d/oferta/obca-CID99-IDzzz.html']], poza: [['555', 'https://www.olx.pl/d/oferta/wentylator-CID99-IDwen1.html']] }); } } };
   await ctx.T.radarNakladka(opc);
   const rnIleTeraz = () => ctx.T.rnIleTeraz();
   await new Promise(r => setTimeout(r, 50));
@@ -105,10 +105,10 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/Zsynchronizowane/.test(kPc.html), 'plakietka');
   assert.strictEqual(kObca.dataset.rn, '-', 'oferta spoza bazy: bez plakietki');
   assert.ok(!/Zsynchronizowane/.test(kObca.html));
-  const rzad = kPc.children[0].children.find(x => x.dataset.rn === 'rzad');
+  const rzad = kPc.children.find(x => x.dataset.rn === 'rzad');
   assert.ok(rzad && /kupuj/.test(rzad.html) && /\+170 zł/.test(rzad.html) && /sprzedamy za/.test(rzad.html), 'werdykt i zysk pod tytułem');
   assert.ok(/#23E5DB/i.test(kPc.style.boxShadow), 'ramka „kupuj” w turkusie OLX');
-  const rzadRam = kRam.children[0].children.find(x => x.dataset.rn === 'rzad');
+  const rzadRam = kRam.children.find(x => x.dataset.rn === 'rzad');
   assert.ok(/pomiń · cena rynkowa/.test(rzadRam.html) && /−3 zł/.test(rzadRam.html));
   assert.ok(!/border-radius:(1[0-9]|[5-9])px/.test(rzad.html), 'paleta OLX: kanciaste rogi');
   const pasek = ctx.document.getElementById('radar-pasek');
@@ -130,9 +130,10 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/chmura liczy zysk/.test(pasek.html) && /wysłano <b>120<\/b> ofert · <b>40<\/b> nowych/.test(pasek.html) && /zatrzymano/.test(pasek.html), 'krok 3: ' + pasek.html);
   // od razu, bez czekania na chmurę: wysłana oferta „Zsynchronizowane · ocena za chwilę”, też po F5 (GM rn_czeka)
   assert.ok(/Zsynchronizowane/.test(kObca.html) && kObca.dataset.rn === 'c' + OBCA, 'oferta wysłana od razu oznaczona: ' + kObca.dataset.rn);
-  const rzadObca = kObca.children[0].children.find(x => x.dataset.rn === 'rzad');
+  const rzadObca = kObca.children.find(x => x.dataset.rn === 'rzad');
   assert.ok(rzadObca && /ocena za chwilę/.test(rzadObca.html));
   assert.ok(gm.get('rn_czeka')[OBCA], 'zapamiętane na F5');
+  assert.ok(gm.get('rn_poza')['555'] && gm.get('rn_poza')['555'][1] === 'wen1', 'działy poza Radarem zapamiętane (szary dopisek na karcie)');
   assert.ok(/3 z 3<\/b> w Radarze/.test(pasek.html) && /\(\+1\)/.test(pasek.html), 'stan strony od razu: ' + pasek.html);
   // chmura przeliczyła: nowy plik ocen (oferta „obca” już w bazie) -> stan strony przed/po
   plik = { ...dane, t: new Date().toISOString(), o: { ...dane.o, [OBCA]: { s: 'o', p: 'ram', w: 'k', z: 60, v: 200, k: 'ram|x', t: 'X', cena: 100, m: 'Ł', u: '/d/oferta/obca-CID99-IDzzz.html' } } };
@@ -141,10 +142,14 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && /3 z 3<\/b> w Radarze/.test(pasek.html) && /\(\+1\)/.test(pasek.html) && /było 2/.test(pasek.html), 'koniec: ' + pasek.html);
   assert.ok(/Synchronizuj ponownie/.test(pasek.html));
   assert.ok(/Zsynchronizowane/.test(kObca.html), 'karta przebudowana z nowymi ocenami');
-  assert.ok(!gm.get('rn_czeka')[OBCA] && /kupuj/.test(kObca.children[0].children.find(x => x.dataset.rn === 'rzad').html), 'po ocenie: zwykły werdykt zamiast „czeka”');
+  assert.ok(!gm.get('rn_czeka')[OBCA] && /kupuj/.test(kObca.children.find(x => x.dataset.rn === 'rzad').html), 'po ocenie: zwykły werdykt zamiast „czeka”');
   klik('zamknij'); ctx.T.rnPasek(3);
   assert.ok(/3 z 3<\/b> w bazie/.test(pasek.html) && /Synchronizuj tę kategorię/.test(pasek.html), 'zwykły pasek ze świeżym stanem');
   przesuniecie = 0;
+  const kWen = lista.appendChild(karta('555', 'https://www.olx.pl/d/oferta/wentylator-CID99-IDwen1.html'));
+  ctx.T.rnKarty();
+  const rWen = kWen.children.find(x => x.dataset.rn === 'rzad');
+  assert.ok(kWen.dataset.rn === '-' && rWen && /dział, którego nie śledzimy/.test(rWen.html) && !/Zsynchronizowane/.test(kWen.html), 'oferta spoza działów Radaru');
 
   // strona ogłoszenia komputera: moduły przed opisem
   const tresc = body.appendChild(El('div'));

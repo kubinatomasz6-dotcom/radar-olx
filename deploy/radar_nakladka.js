@@ -85,7 +85,9 @@
         if (!karta || karta.dataset.rn) continue;
         const f = ocena(karta.id && RD.o[karta.id] ? karta : a);
         const cz = !f && rnCzekaId(karta, a);
+        const pz = !f && !cz && rnPozaId(karta, a);
         karta.dataset.rn = f ? f[0] : cz ? 'c' + cz : '-';
+        if (pz) { rnKartaPoza(karta); continue; }
         if (cz) { rnKartaCzeka(karta, a); continue; }
         if (!f) continue;
         const o = f[1], w = RN_W[o.w] || RN_W.p;
@@ -95,12 +97,10 @@
         karta.insertAdjacentHTML('beforeend', rnZnaczek());
         const rzad = document.createElement('div');
         rzad.dataset.rn = 'rzad';
-        rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 10px 10px;font:12.5px/1.4 ${FONT};color:${C.muted}`;
+        rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid ${C.line};background:${C.bg};font:12.5px/1.4 ${FONT};color:${C.muted}`;
         rzad.innerHTML = skin(rnWerdykt(o) + rnZysk(o) +
           `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>`);
-        const tytul = karta.querySelector('[data-cy="ad-card-title"]');
-        if (tytul && tytul.parentElement && tytul.parentElement !== karta) tytul.parentElement.appendChild(rzad);
-        else karta.appendChild(rzad);
+        karta.appendChild(rzad);                         // v3.13: na dole karty – w kontenerze tytułu OLX go ucinał
       }
       rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
       rnPasek(rnIle);
@@ -120,6 +120,28 @@
       if (karta.id && RN_CZ[karta.id]) return karta.id;
       return RN_CZ_TOK[tokenZ(a && a.href)] || null;
     }
+    let RN_PZ = null, RN_PZ_TOK = null;                 // { id: [czas, token] } – z synchronizacji, działy poza Radarem (7 dni)
+    function rnPozaId(karta, a) {
+      if (!RN_PZ) {
+        RN_PZ = get('rn_poza', {}) || {}; RN_PZ_TOK = {}; const T = now();
+        for (const [id, [t, tok]] of Object.entries(RN_PZ)) { if (T - t > 7 * 864e5) delete RN_PZ[id]; else if (tok) RN_PZ_TOK[tok] = id; }
+      }
+      if (karta.id && RN_PZ[karta.id]) return karta.id;
+      return RN_PZ_TOK[tokenZ(a && a.href)] || null;
+    }
+    function rnKartaPoza(karta) {
+      const rzad = document.createElement('div');
+      rzad.dataset.rn = 'rzad';
+      rzad.style.cssText = `padding:6px 12px;border-top:1px solid ${C.line};font:12px/1.4 ${FONT};color:${C.muted}`;
+      rzad.innerHTML = 'Radar: dział, którego nie śledzimy (np. chłodzenie, obudowy, napędy) – bez oceny';
+      karta.appendChild(rzad);
+    }
+    function rnDodajPoza(oferty) {
+      const m = get('rn_poza', {}) || {}, T = now();
+      for (const [id, url] of oferty || []) m[id] = [T, tokenZ(url) || ''];
+      const ids = Object.keys(m); if (ids.length > 5000) ids.sort((x, y) => m[x][0] - m[y][0]).slice(0, ids.length - 5000).forEach(k => delete m[k]);
+      set('rn_poza', m); RN_PZ = null;
+    }
     function rnDodajCzekajace(oferty) {
       const m = rnCzekajace(), T = now();
       for (const [id, url] of oferty || []) if (!(RD && RD.o[id])) m[id] = [T, tokenZ(url) || ''];
@@ -131,11 +153,10 @@
       karta.insertAdjacentHTML('beforeend', rnZnaczek());
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';
-      rzad.style.cssText = `display:flex;align-items:center;gap:8px;padding:8px 10px 10px;font:12.5px/1.4 ${FONT};color:${C.muted}`;
+      rzad.style.cssText = `display:flex;align-items:center;gap:8px;padding:8px 12px;border-top:1px solid ${C.line};background:${C.bg};font:12.5px/1.4 ${FONT};color:${C.muted}`;
       rzad.innerHTML = skin(`<span style="width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid ${C.line};border-top-color:${C.text};animation:rnKrec .9s linear infinite"></span>` +
         `<span>w Radarze · <b style="color:${C.text}">ocena za chwilę</b> (chmura liczy zysk)</span>`);
-      const tytul = karta.querySelector('[data-cy="ad-card-title"]');
-      if (tytul && tytul.parentElement && tytul.parentElement !== karta) tytul.parentElement.appendChild(rzad); else karta.appendChild(rzad);
+      karta.appendChild(rzad);
       rnCss();
     }
 
@@ -182,8 +203,9 @@
     }
     async function rnPoSync() {                           // po wysłaniu: od razu „czeka na ocenę”, co 30 s nowe oceny, potem stan przed/po
       const st = RN_OPC.sync && RN_OPC.sync.stan();
-      if (!st || !st.koniec || !st.wyslane || !RN_PO) return;
-      if (!RN_PO.zapisane) { RN_PO.zapisane = true; rnDodajCzekajace(st.oferty); rnPrzebuduj(); rnKarty(); }
+      if (!st || !st.koniec || !RN_PO) return;
+      if (!st.wyslane) { if (!RN_PO.zapisane) { RN_PO.zapisane = true; rnDodajPoza(st.poza); rnPrzebuduj(); rnKarty(); } return; }
+      if (!RN_PO.zapisane) { RN_PO.zapisane = true; rnDodajCzekajace(st.oferty); rnDodajPoza(st.poza); rnPrzebuduj(); rnKarty(); }
       if (RN_PO.gotowe || RN_PO.timeout || RN_PO.trwa) return;
       const T = now(), od = st.koniecAt || T;
       if (T - od > 30 * 60e3) { RN_PO.timeout = true; return; }
@@ -270,7 +292,7 @@
       p.innerHTML = skin(h);
     }
     function rnPrzebuduj() {                              // nowe oceny: karty od nowa
-      RN_CZ = null; rnCzekajace();                      // ocenione przez chmurę -> już nie „czeka”
+      RN_CZ = null; RN_PZ = null; rnCzekajace();                      // ocenione przez chmurę -> już nie „czeka”
       document.querySelectorAll('#radar-moduly,[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
       document.querySelectorAll('[data-rn]').forEach(e => { delete e.dataset.rn; e.style.boxShadow = ''; });
     }

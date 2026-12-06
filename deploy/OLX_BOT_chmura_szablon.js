@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.12
+// @version      3.13
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.12';
+const WERSJA = '3.13';
 
 const PROFILE = {
   dyski: [
@@ -754,7 +754,10 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
           const r = await send({ ...out, profil: d, mode: 'quick', since: null, ads, nAds: ads.length, zrodlo_strony: job.name, jobs: out.jobs });
           if (r && r.error) bledy.push(`${NAMES[d]}: ${r.error}`); else { wyslane += ads.length; nowe += ads.filter(a => !znane(a.id)).length; ads.forEach(a => oferty.push([String(a.id), a.url || ''])); }
         }
-        const pominiete = out.ads.length - Object.values(grupy).reduce((a, x) => a + x.length, 0);
+        const wGrupach = new Set(Object.values(grupy).flat().map(a => a.id));
+        const poza = out.ads.filter(a => !wGrupach.has(a.id)).map(a => [String(a.id), a.url || '']);   // działy, których nie śledzimy
+        syncStan.poza = poza;
+        const pominiete = poza.length;
         Object.assign(syncStan, { wyslane, nowe, oferty, przerwano: !!syncStan.stop, blad: out.error && !out.ads.length ? out.error : bledy.join('; ') });
         syncStan.wynik = out.error && !out.ads.length ? `błąd: ${out.error}` :
           `wysłano ${wyslane} ofert (${nowe} spoza Radaru)` + (pominiete ? ` · ${pominiete} z działów, których nie śledzimy` : '') + (bledy.length ? ` · ${bledy.join('; ')}` : '');
