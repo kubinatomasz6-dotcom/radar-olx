@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🖼️ Bot OLX v3.24: właściwe tytuły na kartach opłacalnych, bez powtórek – podmień skrypt
+Karty dokładane przez wtyczkę („Pokaż tylko opłacalne” i dopełnianie „Śledzone”) miały tytuł skopiowany z innej oferty, np. „Nowa Pamięć RAM…” przy zdjęciu karty graficznej. Zdjęcie, cena i link były dobre, a mylił tytuł. Teraz każda karta ma swój tytuł. Lista opłacalnych pomija też tę samą ofertę wystawioną kilka razy (ten sam tytuł, cena i miasto) i zostawia najnowszą. Podmień skrypt: Update danych → OLX v3.24.
+
 ## 06.12 – 🔢 Bot OLX v3.23: spokojne, jasne liczby w karcie Radaru – podmień skrypt
 Kafelki w karcie Radaru liczą teraz tylko oferty, które widać na ekranie, bez schowanych kart. Pierwszy kafelek nazywa się „w Radarze (widoczne)” i pokazuje np. „38 z 40”: tyle widocznych ofert Radar zna. „Opłacalne” i „czeka na ocenę” też dotyczą tylko widocznych. W trakcie dopełniania strony liczby stoją w miejscu i zmieniają się raz, gdy strona jest gotowa, zamiast skakać przy każdej dokładanej ofercie. Podmień skrypt: Update danych → OLX v3.23.
 

@@ -500,17 +500,21 @@
       try { sessionStorage.setItem(ck, JSON.stringify(out)); } catch (e) { /* pełny sessionStorage */ }
       return out;
     }
-    const rnLiscie = (k, test) => [...k.querySelectorAll('span,p,div,a,small,strong')].filter(e => test(e.textContent || '') && ![...(e.children || [])].some(c => test(c.textContent || '')));
+    const rnTytulKarty = k => { const h = k.querySelector('h6,h4,h5,h3') || k.querySelector('[data-cy="ad-card-title"]'); return ((h && h.textContent) || '').trim(); };
+    const rnLiscie = (k, test, wiecej = '') => [...k.querySelectorAll(wiecej + 'span,p,div,a,small,strong')].filter(e => test(e.textContent || '') && ![...(e.children || [])].some(c => test(c.textContent || '')));
     // karta OLX z danymi oferty: kopia prawdziwej karty (wzor) – d = { id, tytul, url, cena, neg, miasto, kiedy, foto, stan }
     function rnKlonD(wzor, d, znacznik) {
+      const tytWz = rnTytulKarty(wzor);                  // tytuł karty-wzoru: podmieniamy go wszędzie, gdzie jest w kopii
       const k = wzor.cloneNode(true);
       k.querySelectorAll('[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
       delete k.dataset.rn; delete k.dataset.rnpoza; delete k.dataset.rnbylo; delete k.dataset.rnfill; delete k.dataset.rnopl;
       k.style.boxShadow = ''; k.style.display = '';
       k.id = String(d.id); k.dataset[znacznik] = '1';
       k.querySelectorAll('a[href]').forEach(a => a.setAttribute('href', d.url));
-      const tyt = k.querySelector('[data-cy="ad-card-title"]'), h = tyt && (tyt.querySelector('h6,h4,h5,h3') || tyt);
-      if (h) h.textContent = d.tytul || '';
+      const zTyt = tytWz ? rnLiscie(k, t => t.trim() === tytWz, 'h3,h4,h5,h6,') : [];
+      if (zTyt.length) zTyt.forEach(e => { e.textContent = d.tytul || ''; });
+      else { const h = k.querySelector('h6,h4,h5,h3') || k.querySelector('[data-cy="ad-card-title"]'); if (h) h.textContent = d.tytul || ''; }
+      k.querySelectorAll('a[href]').forEach(a => { if (a.getAttribute('title')) a.setAttribute('title', d.tytul || ''); });
       const prEl = k.querySelector('[data-testid="ad-price"]');
       if (prEl) prEl.textContent = (d.cena || '') + (d.neg ? ' · do negocjacji' : '');
       const dt = d.kiedy ? new Date(d.kiedy) : null, dzis = new Date(now());
@@ -518,7 +522,8 @@
         : dt.toLocaleDateString('pl-PL', { day: '2-digit', month: 'long', year: 'numeric' });
       const ld = k.querySelector('[data-testid="location-date"]'); if (ld) ld.textContent = [d.miasto, kiedy].filter(Boolean).join(' - ');
       const img = k.querySelector('img');
-      if (img) { img.removeAttribute('srcset'); if (d.foto) img.setAttribute('src', d.foto.replace('{width}', '400').replace('{height}', '300')); img.setAttribute('alt', d.tytul || ''); }
+      k.querySelectorAll('source').forEach(e => e.remove());   // <picture><source srcset> nadpisałby zdjęcie wzoru
+      if (img) { img.removeAttribute('srcset'); img.removeAttribute('data-src'); img.removeAttribute('sizes'); if (d.foto) img.setAttribute('src', d.foto.replace('{width}', '400').replace('{height}', '300')); img.setAttribute('alt', d.tytul || ''); }
       rnLiscie(k, t => /Pakietem Ochronnym|Wyróżnione|Dostawa gratis/.test(t)).forEach(e => e.remove());
       rnLiscie(k, t => /^\s*(Używane|Nowe|Uszkodzone)\s*$/.test(t)).forEach(e => { if (d.stan) e.textContent = d.stan; else e.remove(); });
       return k;
@@ -550,8 +555,10 @@
           && rnPasujeFiltrom(o, f))
         .sort(/price:asc/.test(f.sort) ? (a, b) => (a[1].cena ?? 0) - (b[1].cena ?? 0)
             : /price:desc/.test(f.sort) ? (a, b) => (b[1].cena ?? 0) - (a[1].cena ?? 0)
-            : (a, b) => String(b[1].ts || '').localeCompare(String(a[1].ts || '')));
+            : (a, b) => String(b[1].ts || '').localeCompare(String(a[1].ts || '')))
+        .filter(((byly) => x => { const kl = rnDupKlucz(x[1]); return !byly.has(kl) && byly.add(kl); })(new Set()));   // ta sama oferta wystawiona kilka razy
     }
+    const rnDupKlucz = o => [(o.t || '').toLowerCase().replace(/\s+/g, ' ').trim(), o.cena, o.m].join('|');
     function rnPasujeFiltrom(o, f) {                    // filtry OLX z adresu na rekordzie z pliku ocen
       if (f.lok && o.lm !== f.lok && o.lw !== f.lok) return false;
       if (f.stan.length && !f.stan.includes(o.st)) return false;

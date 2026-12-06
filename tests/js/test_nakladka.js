@@ -52,7 +52,8 @@ function karta(id, href, tytul) {
   const k = El('div', { 'data-cy': 'l-card', id: String(id) });
   const tresc = k.appendChild(El('div'));
   tresc.appendChild(El('img', { src: 'stare.jpg' }));
-  tresc.appendChild(El('h4', { 'data-cy': 'ad-card-title' })).html = tytul || '';
+  tresc.appendChild(El('div', { 'data-cy': 'ad-card-title' })).appendChild(El('a', { href })).appendChild(El('h4')).html = tytul || '';
+  tresc.appendChild(El('span')).html = tytul || '';                 // tytuł bywa na karcie OLX drugi raz (np. dla czytników ekranu)
   tresc.appendChild(El('p', { 'data-testid': 'ad-price' })).html = '10 zł';
   tresc.appendChild(El('a', { href }));
   tresc.appendChild(El('p', { 'data-testid': 'location-date' }));
@@ -271,6 +272,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     9101: { s: 'o', p: 'karty_graficzne', w: 'k', z: 300, v: 1200, t: 'RTX 3070 Ti', cena: 900, m: 'Poznań', u: '/d/oferta/rtx-CID99-IDk1.html', kat: 2184, ts: iso(5), f: 'https://img/k1;s={width}x{height}', st: 'Używane', b: 0, dl: 0, lm: 'poznan', lw: 'wielkopolskie' },
     9102: { s: 'o', p: 'karty_graficzne', w: 'k', z: 150, v: 500, t: 'RX 6600', cena: 350, m: 'Łódź', u: '/d/oferta/rx-CID99-IDk2.html', kat: 2184, ts: iso(1), f: 'https://img/k2;s={width}x{height}', st: 'Używane', b: 0, dl: 0, lm: 'lodz', lw: 'lodzkie' },
     9103: { s: 'o', p: 'ram', w: 'k', z: 80, v: 200, t: 'RAM 32GB', cena: 100, m: 'Gdańsk', u: '/d/oferta/ram-CID99-IDk3.html', kat: 2187, ts: iso(2) },
+    9106: { s: 'o', p: 'karty_graficzne', w: 'k', z: 150, v: 500, t: 'RX  6600', cena: 350, m: 'Łódź', u: '/d/oferta/rx-again-CID99-IDk6.html', kat: 2184, ts: iso(30), st: 'Używane' },
     9104: { s: 'v', p: 'karty_graficzne', w: 'k', z: 90, v: 400, t: 'GTX z Vinted', cena: 250, u: '/x', kat: 2184, ts: iso(3) } } };
   wersja = 'T3'; gm.set('rn_oceny_spr', 0); await ctx.T.wczytajOceny();
   opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null });
@@ -281,7 +283,8 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(!/page=/.test(ctx.location.href), 'przejście na 1. stronę listy: ' + ctx.location.href);
   strona(1, 0, 1, 2, 3); ctx.T.rnKarty(); ctx.T.rnPasek(rnIleTeraz());
   const opl = lista.children.filter(k => k.dataset.rnopl === '1');
-  assert.deepStrictEqual(opl.map(k => k.id), ['9102', '9101'], 'tylko „kupuj” z tej kategorii (bez Vinted), najnowsze najpierw');
+  assert.deepStrictEqual(opl.map(k => k.id), ['9102', '9101'], 'tylko „kupuj” z tej kategorii (bez Vinted, bez powtórzonej oferty), najnowsze najpierw');
+  assert.ok(opl.every(k => !k.textContent.includes(STRUMIEN[0].title)) && wszystkie(opl[1]).some(x => x.tag === 'h4' && x.textContent === 'RTX 3070 Ti'), 'tytuł oferty, nie karty-wzoru: ' + opl.map(k => k.textContent));
   assert.ok(widoczne().length === 2 && widoczne().every(k => k.dataset.rnopl === '1'), 'reszta schowana');
   assert.ok(opl[0].textContent.includes('RX 6600') && opl[0].textContent.includes('350 zł') && opl[0].textContent.includes('Łódź') &&
             wszystkie(opl[0]).some(x => x.tag === 'img' && x.attrs.src === 'https://img/k2;s=400x300'), 'karta z danymi z bazy: ' + opl[0].textContent);
