@@ -128,7 +128,11 @@ with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy ra
     st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.7.user.js",
                        mime="text/javascript")
 
-SKRYPT_VINTED = chmura.skrypt(plik="VINTED_BOT_chmura_szablon.js")
+try:
+    SKRYPT_VINTED = chmura.skrypt(plik="VINTED_BOT_chmura_szablon.js")
+except TypeError:                     # Streamlit Cloud po wypchnięciu bywa ze starą kopią src.chmura w pamięci
+    import importlib
+    SKRYPT_VINTED = importlib.reload(chmura).skrypt(plik="VINTED_BOT_chmura_szablon.js")
 with st.expander("🧪 **Vinted – wtyczka testowa** (tylko nowe oferty; na razie nie widać ich w tabelach)", expanded=False):
     st.markdown("""
 Osobny skrypt dla **www.vinted.pl** – instalacja jak wyżej (Tampermonkey → *Create a new script* → Ctrl+A, Ctrl+V,
