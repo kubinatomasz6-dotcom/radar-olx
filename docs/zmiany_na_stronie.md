@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🧭 Bot OLX v3.8 i Vinted v1.1: nowy panel z lewej, Vinted kompletny – podmień oba skrypty
+Obie wtyczki mają teraz ten sam panel: przy lewej krawędzi strony jest uchwyt z radarem (zielony = czeka, niebieski = pobiera, czerwony = problem), a po kliknięciu z lewej wysuwa się menu na całą wysokość. Zakładki i przyciski są takie same w OLX i Vinted. Wtyczka Vinted umie już wszystko, co bot OLX: „Tylko nowe” co godzinę, pełny skan co 12 h (zespół dzieli się działami, oferty, których już nie ma, znikają z bazy), Chmurę, Ustawienia i Dziennik. Podmień oba skrypty: Update danych → OLX v3.8 i „Vinted – wtyczka” v1.1.
+
 ## 06.12 – 🧪 Vinted: wtyczka testowa
 Nowa wtyczka do Tampermonkey dla vinted.pl (Update danych → „Vinted – wtyczka testowa”). Na otwartej karcie Vinted co godzinę zbiera nowe oferty z dysków, kart graficznych, procesorów i RAM i wchodzi w każdą po opis. Oferty z Vinted trafiają do bazy, ale w tabelach pojawią się dopiero z oznaczeniem OLX / Vinted (następny etap). Na razie testuje tylko Tomek.
 

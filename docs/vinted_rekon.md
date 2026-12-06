@@ -73,3 +73,16 @@ Miasta sprzedawcy brak.
    Do sprawdzenia na żywo (pomiar w paczce: strony / nowe na dział): czy 2 strony bez nowych to pewna granica.
 3. **Strona** – do Etapu 3 oferty Vinted są w bazie, ale tabela ofert pokazuje tylko OLX (Etap 3: odznaka + filtr źródła).
 4. Później (2.5): pełny skan Vinted (podział ceną – filtr do rozpoznania), sprawdzanie, czy oferta jeszcze jest.
+
+## v1.1 (06.12) – kompletna wtyczka, wspólny panel
+
+- Panel: `deploy/radar_menu.js` – jeden dla bota OLX i Vinted, wklejany przez `src/chmura.skrypt()` w miejsce
+  znacznika `/*__RADAR_MENU__*/` (projekt: Claude Design „Radar – wysuwany panel z lewej (OLX i Vinted)”).
+- Pełny skan działu: liczba ofert bez filtra; ≤ 900 → wprost; więcej → test filtra ceny (`price_from`, `price_to`,
+  `currency=PLN` – **nazwa do potwierdzenia na żywo**: przedział 100 000–10 000 000 zł musi być prawie pusty), potem
+  bisekcja ceny do przedziałów ≤ 900 ofert i strony każdego przedziału. Filtr nie działa → paczka `complete: false`
+  (nic nie zniknie przez pomyłkę) + wpis w dzienniku. Komplet → chmura wyłącza oferty Vinted działu, których nie było.
+- Oferta z pełnego skanu bez wejścia w ogłoszenie: `created_at` = NULL (nie „teraz”); wejścia tylko w nowe
+  (niewidziane) – najwyżej 250 na dział; pierwszy pełny skan bez wejść.
+- Chmura: `stan.json` ma `pelne_vinted` (ostatni pełny skan działu w zespole) i `baza_vinted` (liczby ofert).
+- Bez wznawiania przerwanego pełnego skanu (dział trwa kilkanaście minut – po przerwie zaczyna od nowa).

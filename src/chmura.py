@@ -178,6 +178,12 @@ def stan(baza: Path) -> dict:
         pelne = dict(c.execute("SELECT profile, MAX(started_at) FROM scrape_runs WHERE complete = 1 "
                                "AND profile NOT LIKE '%:%' GROUP BY profile"))
         ostatnia = ostatnia_pokrycie(c)
+        # wtyczka Vinted: pełne skany zespołu i liczby ofert Vinted (osobno od OLX)
+        pelne_vinted = {p.split(":", 1)[1]: t for p, t in c.execute(
+            "SELECT profile, MAX(started_at) FROM scrape_runs WHERE complete = 1 AND profile LIKE 'vinted:%' GROUP BY profile")}
+        bz_vinted = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
+            """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
+               FROM offers WHERE zrodlo = 'vinted' GROUP BY profile""")}
         bz = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
             """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
                FROM offers WHERE zrodlo = 'olx' GROUP BY profile""")}
@@ -200,7 +206,7 @@ def stan(baza: Path) -> dict:
     finally:
         c.close()
     return {"zaktualizowano": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pelne": pelne,
-            "ostatnia": ostatnia, "baza": bz, **extra}
+            "ostatnia": ostatnia, "baza": bz, "pelne_vinted": pelne_vinted, "baza_vinted": bz_vinted, **extra}
 
 
 def zapisz_stan(baza: Path) -> None:
@@ -244,7 +250,10 @@ def skrypt(token: str | None = None, plik: str = "OLX_BOT_chmura_szablon.js") ->
     token = (token or os.getenv("GITHUB_TOKEN_SKRYPT", "") or os.getenv("GITHUB_TOKEN", "")).strip()
     if not (repo and kod and token):
         return None
-    s = (Path(__file__).resolve().parent.parent / "deploy" / plik).read_text(encoding="utf-8")
+    deploy = Path(__file__).resolve().parent.parent / "deploy"
+    s = (deploy / plik).read_text(encoding="utf-8")
+    # wspólne menu obu wtyczek (bot OLX i Vinted wyglądają identycznie): deploy/radar_menu.js w miejsce znacznika
+    s = s.replace("/*__RADAR_MENU__*/", (deploy / "radar_menu.js").read_text(encoding="utf-8"))
     panel = os.getenv("RADAR_PANEL_URL", "").strip() or "https://radar-olx.streamlit.app"
     return (s.replace("__REPO_DANE__", repo).replace("__REPO_KOD__", kod).replace("__TOKEN__", token)
             .replace("__PANEL_URL__", panel))

@@ -95,8 +95,10 @@ def _kwota(x) -> float | None:
         return None
 
 
-def to_offer_vinted(item: dict, profile: str, run_ts: str) -> dict:
-    """Oferta Vinted (lista katalogu + szczegoly) -> wiersz tabeli offers (te same kolumny co OLX)."""
+def to_offer_vinted(item: dict, profile: str, run_ts: str, pelny: bool = False) -> dict:
+    """Oferta Vinted (lista katalogu + szczegoly) -> wiersz tabeli offers (te same kolumny co OLX).
+    pelny: oferta z pełnego skanu bez wejścia w ogłoszenie – data dodania nieznana (NIE „teraz”: to mogą być
+    tysiące starych ofert z pierwszego pełnego skanu)."""
     sz = item.get("szczegoly") or {}
     box = item.get("item_box") or {}
     user = item.get("user") or {}
@@ -104,7 +106,7 @@ def to_offer_vinted(item: dict, profile: str, run_ts: str) -> dict:
     if url.startswith("/"):
         url = "https://www.vinted.pl" + url
     stan = (box.get("second_line") or "").strip()
-    dodane = sz.get("dodane") or run_ts
+    dodane = sz.get("dodane") or (None if pelny else run_ts)
     return {
         "id": int(item["id"]),
         "profile": profile,
@@ -139,7 +141,7 @@ def import_dump(conn, dump: dict, source: str) -> dict:
     db.start_run(conn, run_ts, klucz, source)
     for ad in dump["ads"]:
         if zrodlo == "vinted":
-            o = to_offer_vinted(ad, profile, run_ts)
+            o = to_offer_vinted(ad, profile, run_ts, pelny=dump.get("mode") == "full")
             stary = conn.execute("SELECT description, created_at FROM offers WHERE id = ?", (o["id"],)).fetchone()
             if stary and not ad.get("szczegoly"):          # sama lista (bez wejścia w ogłoszenie) nie kasuje opisu
                 o.update(description=stary[0], created_at=stary[1], refreshed_at=stary[1])

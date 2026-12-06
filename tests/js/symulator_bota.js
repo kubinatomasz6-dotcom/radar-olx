@@ -254,7 +254,8 @@ async function symuluj(nazwa, { skrypt, model }) {
       swiaty[cat + '|' + fr] = new Wyszukiwarka({ catId: cat, n0: Math.round(n0 * (sc.mnoznik || 1)), nowePerH: nowe, odswPerH: odsw, znikaPerH: znika, seed: seed++, start: START, koniec });
   const chmura = new Chmura(Z, model);
   Z.setInterval(() => chmura.przetworz(), 30 * MIN);               // automat w chmurze co pół godziny
-  const kod = fs.readFileSync(skrypt, 'utf8');
+  const kod = fs.readFileSync(skrypt, 'utf8')            // wspólne menu wklejane jak w src/chmura.skrypt()
+    .replace('/*__RADAR_MENU__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_menu.js'), 'utf8'));
   const osoby = sc.osoby || [{ sen: sc.sen || [] }];
   const bots = [];
   // stan „po wczoraj”: pełne skany zrobione wczoraj wieczorem (żeby doba nie zaczynała się od 5 pełnych skanów)

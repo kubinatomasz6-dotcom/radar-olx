@@ -120,12 +120,12 @@ with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy ra
 3. Kliknij ikonę **Tampermonkey** na pasku przeglądarki → **Create a new script** (*Utwórz nowy skrypt*).
 4. W edytorze zaznacz wszystko (**Ctrl+A**), wklej skrypt (**Ctrl+V**) i zapisz (**Ctrl+S**).
 5. Starą wersję bota (2.x) wyłącz: Tampermonkey → **Dashboard** (*Panel sterowania*) → przełącznik przy starym
-   „OLX Bot” na szaro. Włączony ma zostać tylko **3.1**.
+   „OLX Bot” na szaro. Włączony ma zostać tylko **3.8**.
 """)
     st.code(SKRYPT, language="javascript", height=180)
     st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu. Nowa wersja skryptu? "
                "Zrób to samo jeszcze raz w istniejącym skrypcie (Ctrl+A → Ctrl+V → Ctrl+S).")
-    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.7.user.js",
+    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.8.user.js",
                        mime="text/javascript")
 
 try:
@@ -133,29 +133,30 @@ try:
 except TypeError:                     # Streamlit Cloud po wypchnięciu bywa ze starą kopią src.chmura w pamięci
     import importlib
     SKRYPT_VINTED = importlib.reload(chmura).skrypt(plik="VINTED_BOT_chmura_szablon.js")
-with st.expander("🧪 **Vinted – wtyczka testowa** (tylko nowe oferty; na razie nie widać ich w tabelach)", expanded=False):
+with st.expander("🟢 **Vinted – wtyczka** (to samo co bot OLX; oferty Vinted na razie nie widać w tabelach)", expanded=False):
     st.markdown("""
 Osobny skrypt dla **www.vinted.pl** – instalacja jak wyżej (Tampermonkey → *Create a new script* → Ctrl+A, Ctrl+V,
-Ctrl+S). Na otwartej karcie Vinted w lewym dolnym rogu pojawi się okienko „Radar · Vinted”: co godzinę pobiera nowe
-oferty z działów dyski, karty, procesory i RAM i wchodzi w każdą nową ofertę po opis (kilka minut).
+Ctrl+S). Panel jest **taki sam jak w bocie OLX** (uchwyt „Vinted” przy lewej krawędzi strony). Działy: dyski, karty,
+procesory, RAM. **„Tylko nowe”** co godzinę (wchodzi w każdą nową ofertę po opis), **pełny skan** co 12 h
+(zespół dzieli się działami; wykrywa oferty, których już nie ma).
 Oferty z Vinted trafiają do bazy, ale w tabelach strony pokażą się dopiero po Etapie 3 (oznaczenie OLX / Vinted).
 """)
     if SKRYPT_VINTED:
-        st.download_button("⬇️ pobierz wtyczkę Vinted", SKRYPT_VINTED.encode("utf-8"), file_name="VINTED_BOT_v1.0.user.js",
+        st.download_button("⬇️ pobierz wtyczkę Vinted", SKRYPT_VINTED.encode("utf-8"), file_name="VINTED_BOT_v1.1.user.js",
                            mime="text/javascript", key="dl_vinted")
         st.code(SKRYPT_VINTED, language="javascript", height=140)
 
 with st.expander("**Krok 2 – otwórz OLX i zaktualizuj oferty**", expanded=True):
     st.markdown("""
 1. Wejdź na **www.olx.pl** w tej samej przeglądarce.
-2. W rogu strony pojawi się pasek **🤖** z kropką: 🟢 = połączony z chmurą.
+2. Przy **lewej krawędzi** strony pojawi się uchwyt **„OLX”** z radarem: zielony = czeka, niebieski = pobiera, czerwony = problem.
 3. Przy pierwszej wysyłce Tampermonkey zapyta o połączenie z `github.com` – kliknij **„Always allow domain”**
    (*Zawsze zezwalaj na domenę*).
-4. Kliknij **zębatkę ⚙** na pasku → otworzy się menu bota.
-5. **„Aktualizuj”** = szybki update (nowe ogłoszenia ze wszystkich działów, kilka minut).
+4. Kliknij uchwyt → z lewej wysunie się panel bota (strzałka **‹** w nagłówku go chowa).
+5. **„Tylko nowe”** = szybki update (nowe ogłoszenia ze wszystkich działów, kilka minut).
    **„Pełny skan”** = całe działy, wykrywa sprzedane i obniżki – **trwa kilkadziesiąt minut, zostaw kartę otwartą**
    (możesz w tym czasie pracować w innych kartach).
-6. Postęp widać na pasku 🤖 i w zakładce **„Działy”** w menu. Po zakończeniu odśwież tę stronę za ~10–15 min –
+6. Postęp widać na uchwycie (procent) i w zakładce **„Działy”** w menu. Po zakończeniu odśwież tę stronę za ~10–15 min –
    tabela na górze zrobi się zielona.
 """)
 
@@ -172,7 +173,7 @@ with st.expander("**Coś nie działa?**"):
     st.markdown("""
 | Objaw | Co zrobić |
 |---|---|
-| Pasek 🤖 się nie pokazuje | Tampermonkey albo skrypt wyłączony (krok 1, pkt 1 i 5) – włącz, odśwież olx.pl |
+| Uchwyt „OLX” przy lewej krawędzi się nie pokazuje | Tampermonkey albo skrypt wyłączony (krok 1, pkt 1 i 5) – włącz, odśwież olx.pl |
 | Dwa paski / dziwne zachowanie | Włączone dwie wersje skryptu – zostaw tylko 3.1 |
 | „chmura: brak dostępu” / „odmowa dostępu” | Klucz w skrypcie wygasł – skopiuj skrypt z tej strony jeszcze raz (Ctrl+A → Ctrl+V → Ctrl+S) |
 | „nie udało się wysłać paczki” | Brak internetu – bot spróbuje ponownie sam |

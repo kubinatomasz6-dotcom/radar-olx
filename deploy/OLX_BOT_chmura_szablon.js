@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.7
+// @version      3.8
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -52,7 +52,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.7';
+const WERSJA = '3.8';
 
 const PROFILE = {
   dyski: [
@@ -366,7 +366,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     const NAMES = { dyski: 'Dyski', karty_graficzne: 'Karty graficzne', procesory: 'Procesory', ram: 'RAM', komputery: 'Komputery', laptopy: 'Laptopy' };
     const PANEL_URL = '__PANEL_URL__';
 
-    // ---------- ustawienia z menu (⚙ → Ustawienia), zapisane w Tampermonkey ----------
+    // ---------- ustawienia z menu (Ustaw.), zapisane w Tampermonkey ----------
     const DEFAULTS = { quickEveryMin: AUTO.quickEveryMin, fullEveryHours: AUTO.fullEveryHours,
                        delayMin: CFG.delayMs[0] / 1000, delayMax: CFG.delayMs[1] / 1000, profiles: [...AUTO.profiles] };
     function settings() { return { ...DEFAULTS, ...(get('olx_settings', {}) || {}) }; }
@@ -762,7 +762,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         pokolenie++; cur = null; busy = false; releaseLock();
       }
       if (busy) return;
-      if (get('olx_paused', false)) { show('wstrzymany – wznowisz w menu ⚙'); return; }
+      if (get('olx_paused', false)) { show('wstrzymany – wznowisz w menu'); return; }
       const przerwa = +get('olx_przerwa_do', 0) || 0;
       if (now() < przerwa) { show(`OLX odmówił – przerwa do ${new Date(przerwa).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`); return; }
       busy = true;                          // na czas pytania odbiornika o stan
@@ -785,96 +785,13 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     }
 
     // =========================================================================
-    //  MENU (v3.1, projekt Claude Design „Radar OLX – nowe menu”, 28.11):
-    //  pasek-pigułka w rogu + okno z zakładkami Stan · Działy · Chmura · Ustawienia · Dziennik
+    //  MENU (v3.8): wspólny panel wtyczek Radaru (deploy/radar_menu.js – ten sam w bocie OLX i we wtyczce Vinted),
+    //  wysuwany z lewej. Tu tylko treść zakładek i akcje bota OLX.
     // =========================================================================
-    const esc = s => String(s ?? '').replace(/[&<>"]/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[ch]));
-    const C = { bg: '#12161D', chip: '#1A1F28', line: '#262C37', line2: '#1F242D', text: '#EEF1F5', soft: '#C9D0DA',
-                muted: '#98A2B3', acc: '#6E9BFF', ink: '#0B0E13', good: '#34D399', bad: '#F87171', warn: '#FBBF24' };
-    C.amber = C.acc; C.blue = C.acc;
-    const FONT = "Inter,'Segoe UI',system-ui,-apple-system,sans-serif";
-    const HEAD = "'Space Grotesk',Inter,'Segoe UI',system-ui,sans-serif";
-    const MONO = "'JetBrains Mono',ui-monospace,Consolas,monospace";
-    const radar = (color, size = 20) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="${color}" stroke-width="1.9" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5" opacity="0.55"/><path d="M12 12 L18.5 5.5"/><circle cx="16" cy="9" r="1.4" fill="${color}" stroke="none"/></svg>`;
-    const ICON = {
-      close: '<path d="M6 6l12 12M18 6L6 18"/>', up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
-      refresh: '<path d="M20 12a8 8 0 1 1-2.3-5.6M20 4v5h-5"/>', pause: '<path d="M9 5v14M15 5v14"/>', play: '<path d="M7 5l12 7-12 7z"/>',
-      save: '<path d="M12 3v12M7 10l5 5 5-5M5 21h14"/>', clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-      ext: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>' };
-    const ic = (name, size = 16, sw = 2.2) => `<svg width="${size}" height="${size}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="${sw}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" style="flex:none">${ICON[name]}</svg>`;
+/*__RADAR_MENU__*/
 
-    const root = document.createElement('div');
-    root.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483647;font:13px/1.45 ${FONT};color:${C.text};` +
-      'display:flex;flex-direction:column;align-items:flex-end;gap:10px;-webkit-font-smoothing:antialiased';
-    const panel = document.createElement('div');
-    panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Menu bota Radar');
-    panel.style.cssText = `display:none;width:440px;max-width:calc(100vw - 24px);height:min(780px,calc(100vh - 96px));box-sizing:border-box;` +
-      `background:${C.bg};color:${C.text};border:1px solid ${C.line};border-radius:22px;box-shadow:0 24px 60px rgba(11,14,19,.45);` +
-      'flex-direction:column;overflow:hidden';
-
-    // pasek-pigułka: logo radaru (kolor = stan) · co się dzieje · postęp · przycisk menu
-    const bar = document.createElement('div');
-    bar.style.cssText = `display:flex;align-items:center;gap:12px;width:440px;max-width:calc(100vw - 24px);box-sizing:border-box;` +
-      `background:${C.bg};color:${C.text};border:1px solid ${C.line};border-radius:999px;padding:6px 6px 6px 8px;` +
-      'box-shadow:0 10px 30px rgba(11,14,19,.35)';
-    const logoEl = document.createElement('div');
-    logoEl.style.cssText = `width:36px;height:36px;border-radius:50%;background:${C.chip};display:flex;align-items:center;justify-content:center;flex:none`;
-    const mid = document.createElement('div');
-    mid.style.cssText = 'flex:1;min-width:0';
-    const titleEl = document.createElement('div');
-    titleEl.style.cssText = 'font-size:13px;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
-    const subEl = document.createElement('div');
-    subEl.style.cssText = `font-size:11.5px;color:${C.muted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:1px`;
-    const progEl = document.createElement('div');
-    progEl.style.cssText = `display:none;height:4px;border-radius:99px;background:${C.line};margin-top:6px;overflow:hidden`;
-    const progFill = document.createElement('div');
-    progFill.style.cssText = `height:4px;width:0;background:${C.acc};border-radius:99px;transition:width .4s`;
-    progEl.append(progFill);
-    mid.append(titleEl, subEl, progEl);
-    const pctEl = document.createElement('span');
-    pctEl.style.cssText = `font:12.5px ${MONO};color:${C.soft};flex:none`;
-    const gear = document.createElement('button');
-    gear.type = 'button';
-    gear.setAttribute('aria-label', 'Otwórz menu bota');
-    gear.title = 'Menu bota: stan, działy, chmura, ustawienia, dziennik';
-    gear.style.cssText = `width:40px;height:40px;border-radius:50%;border:1px solid ${C.line};background:${C.chip};color:${C.text};` +
-      'cursor:pointer;display:flex;align-items:center;justify-content:center;padding:0;flex:none';
-    gear.innerHTML = ic('up', 16, 2.4);
-    bar.append(logoEl, mid, pctEl, gear);
-    root.append(panel, bar);
-    document.body.appendChild(root);
-
-    let badgeText = '';
+    let badgeText = '', logFilter = 'all';
     const show = t => { badgeText = t; paintBar(); };
-
-    let open = false, tab = get('olx_menu_tab', 'stan'), timer = null, logFilter = 'all';
-    gear.onclick = () => {
-      open = !open;
-      panel.style.display = open ? 'flex' : 'none';
-      gear.innerHTML = ic(open ? 'down' : 'up', 16, 2.4);
-      gear.setAttribute('aria-label', open ? 'Zamknij menu bota' : 'Otwórz menu bota');
-      gear.style.background = open ? C.text : C.chip;
-      gear.style.color = open ? C.bg : C.text;
-      clearInterval(timer);
-      if (open) {
-        refreshReceiver().then(render); render();
-        let n = 0;
-        timer = setInterval(() => { if (++n % 8 === 0) refreshReceiver(); if (tab !== 'ust') render(); }, 2000);
-      }
-    };
-
-    const hhmm = ms => ms ? new Date(ms).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' }) : '–';
-    const dayTime = ms => {
-      if (!ms) return '–';
-      const d = new Date(ms), today = new Date();
-      return d.toDateString() === today.toDateString() ? hhmm(ms) : d.toLocaleString('pl-PL', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-    };
-    const inMin = ms => { const m = Math.round((ms - now()) / 60e3); return m <= 0 ? 'teraz' : m < 60 ? `za ${m} min` : `za ${Math.floor(m / 60)} h ${m % 60} min`; };
-    const dur = ms => { const m = Math.max(0, Math.round(ms / 60e3)); return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`; };
-    const ago = ms => { const s = Math.round((now() - ms) / 1000); return s < 60 ? `${s} s temu` : `${Math.round(s / 60)} min temu`; };
-    const age = ms => { const h = (now() - ms) / 3600e3; return h < 1 ? `${Math.round(h * 60)} min` : h < 48 ? `${Math.round(h)} h` : `${Math.round(h / 24)} dni`; };
-    const nf = n => (n == null ? '–' : Number(n).toLocaleString('pl-PL'));
 
     function statusLine() {
       const paused = get('olx_paused', false);
@@ -885,40 +802,11 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       if (receiver.ok === false) return { dot: C.bad, text: 'Brak połączenia z chmurą', sub: 'sprawdź internet – ponawiam' };
       return { dot: C.good, text: 'Czeka na następną aktualizację' };
     }
+
     function progress() {
       if (!cur || !cur.total) return null;
       return Math.min(100, Math.round(cur.ads / cur.total * 100));
     }
-    function paintBar() {
-      const st = statusLine(), pct = progress();
-      logoEl.innerHTML = radar(st.dot, 20);
-      titleEl.textContent = st.text + (pct != null ? ` ${pct}%` : '');
-      subEl.textContent = st.sub || badgeText;
-      subEl.title = badgeText;
-      progEl.style.display = pct != null ? 'block' : 'none';
-      subEl.style.display = pct != null ? 'none' : 'block';
-      progFill.style.width = (pct || 0) + '%';
-      pctEl.textContent = pct != null ? `${nf(cur.ads)}/${nf(cur.total)}` : '';
-      pctEl.style.display = pct != null ? 'inline' : 'none';
-    }
-
-    // drobne elementy
-    const sec = t => `<div style="font-size:11px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${C.muted};margin:6px 0 2px">${t}</div>`;
-    const card = (inner, extra = '') => `<div style="border:1px solid ${C.line};border-radius:16px;padding:12px 14px;${extra}">${inner}</div>`;
-    const stat = (label, value, color = C.text) => `<div style="background:${C.bg};border-radius:12px;padding:10px 12px;min-width:0">` +
-      `<div style="font-size:11.5px;color:${C.muted}">${label}</div><div style="font:600 15px ${MONO};color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">${value}</div></div>`;
-    const statOut = (label, value, color = C.text) => `<div style="background:${C.chip};border-radius:12px;padding:10px 12px;min-width:0">` +
-      `<div style="font-size:11.5px;color:${C.muted}">${label}</div><div style="font:600 15px ${MONO};color:${color};white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:2px">${value}</div></div>`;
-    const smallBtn = (act, label, data = '', kind = '') => `<button type="button" data-act="${act}" ${data} style="min-height:32px;padding:0 12px;border-radius:10px;font:600 12.5px ${FONT};cursor:pointer;` +
-      (kind === 'primary' ? `border:0;background:${C.acc};color:${C.ink}` : kind === 'warn' ? `border:0;background:${C.warn};color:#1A1204` :
-       kind === 'danger' ? `border:1px solid rgba(248,113,113,.4);background:none;color:${C.bad}` : `border:1px solid ${C.line};background:${C.chip};color:${C.text}`) + `">${label}</button>`;
-    const evDot = k => k === 'bad' ? C.bad : k === 'warn' ? C.warn : k === 'good' ? C.good : C.muted;
-    const spark = arr => {
-      if (!arr || arr.length < 2) return '';
-      const max = Math.max(1, ...arr.map(x => x.n));
-      return `<span title="nowe oferty w ostatnich aktualizacjach" aria-hidden="true" style="display:inline-flex;align-items:flex-end;gap:2px;height:22px">` +
-        arr.slice(-12).map(x => `<span style="width:4px;height:${Math.max(3, Math.round(x.n / max * 22))}px;background:#3A5A9E;border-radius:2px"></span>`).join('') + `</span>`;
-    };
 
     function tabStan() {
       const paused = get('olx_paused', false);
@@ -1061,52 +949,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       return b;
     }
 
-    function tabLog() {
-      const all = get('olx_journal', []);
-      const j = all.filter(e => logFilter === 'all' || (logFilter === 'bad' ? e.kind === 'bad' || e.kind === 'warn' : e.kind === 'good')).slice(-200).reverse();
-      const f = (id, label) => `<button type="button" data-logf="${id}" style="min-height:32px;padding:0 12px;border-radius:99px;font:600 12.5px ${FONT};cursor:pointer;` +
-        (logFilter === id ? `border:0;background:${C.text};color:${C.bg}` : `border:1px solid ${C.line};background:none;color:${C.muted}`) + `">${label}</button>`;
-      return `<div style="display:flex;gap:6px;flex-wrap:wrap">${f('all', 'Wszystko')}${f('bad', 'Problemy')}${f('good', 'Wyniki')}<span style="flex:1"></span>${smallBtn('dl', 'Pobierz .txt')}</div>` +
-        (j.length ? j.map(e => `<div style="display:flex;gap:10px;padding:6px 4px;border-bottom:1px solid ${C.line2};font-size:12px;line-height:1.45">` +
-          `<span style="font-family:${MONO};color:${C.muted};flex:none">${dayTime(e.t)}</span><span style="width:6px;height:6px;border-radius:50%;background:${evDot(e.kind)};flex:none;margin-top:6px"></span>` +
-          `<span style="color:${e.kind === 'bad' ? C.bad : C.text};word-break:break-word">${esc(e.msg)}</span></div>`).join('')
-          : `<div style="color:${C.muted}">Brak wpisów.</div>`);
-    }
-
     const timerWorkerOk = () => !!(OLX.timerWorker && OLX.timerWorker.ok());
-
-    function render() {
-      paintBar();
-      if (!open) return;
-      const st = statusLine();
-      const paused = get('olx_paused', false);
-      const TABS = [['stan', 'Stan'], ['dzialy', 'Działy'], ['baza', 'Chmura'], ['ust', 'Ustaw.'], ['log', 'Dziennik']];
-      const tabBtn = ([id, label]) => `<button type="button" data-tab="${id}" ${tab === id ? 'aria-current="page"' : ''} style="min-height:36px;border:0;border-radius:10px;` +
-        `background:${tab === id ? C.text : 'transparent'};color:${tab === id ? C.bg : C.muted};font:600 12.5px ${FONT};cursor:pointer">${label}</button>`;
-      const body = tab === 'dzialy' ? tabDzialy() : tab === 'baza' ? tabBaza() : tab === 'ust' ? tabUst() : tab === 'log' ? tabLog() : tabStan();
-      const btn = (act, label, kind, icon) => `<button type="button" data-act="${act}" style="min-height:46px;border-radius:14px;font:${kind === 'primary' ? 700 : 600} 14px ${FONT};cursor:pointer;` +
-        'display:flex;align-items:center;justify-content:center;gap:7px;' +
-        (kind === 'primary' ? `border:0;background:${C.acc};color:${C.ink}` : kind === 'ghost' ? `border:1px solid ${C.line};background:transparent;color:${C.text}` :
-         `border:1px solid ${C.line};background:${C.chip};color:${C.text}`) + `">${icon ? ic(icon, 16, 2.2) : ''}${label}</button>`;
-      const scroll = panel.querySelector('[data-scroll]');
-      const keepTop = scroll && tab === panel.dataset.tab ? scroll.scrollTop : 0;
-      panel.dataset.tab = tab;
-      const ver = typeof GM_info !== 'undefined' && GM_info.script ? GM_info.script.version : '';
-      panel.innerHTML =
-        `<div style="display:flex;align-items:center;gap:12px;padding:18px 16px 14px 18px">` +
-        `<div style="width:40px;height:40px;border-radius:12px;background:${C.chip};display:flex;align-items:center;justify-content:center;flex:none">${radar(C.acc, 24)}</div>` +
-        `<div style="flex:1;min-width:0"><div style="display:flex;align-items:center;gap:8px"><span style="font:700 17px ${HEAD};letter-spacing:-.01em">Radar · bot</span>` +
-        (ver ? `<span style="font:11px ${MONO};color:${C.muted};border:1px solid ${C.line};border-radius:99px;padding:1px 8px">v${esc(ver)}</span>` : '') + `</div>` +
-        `<div style="display:flex;align-items:center;gap:6px;margin-top:3px;font-size:12.5px;color:${C.muted};white-space:nowrap;overflow:hidden;text-overflow:ellipsis">` +
-        `<span style="width:8px;height:8px;border-radius:50%;background:${st.dot};box-shadow:0 0 0 3px ${st.dot}2e;flex:none"></span>${esc(st.text)}</div></div>` +
-        `<button type="button" data-act="close" aria-label="Zamknij menu" style="width:40px;height:40px;border:0;border-radius:12px;background:transparent;color:${C.muted};cursor:pointer;display:flex;align-items:center;justify-content:center">${ic('close', 18, 2)}</button></div>` +
-        `<div role="tablist" style="margin:0 16px;padding:4px;background:${C.chip};border-radius:14px;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:2px">${TABS.map(tabBtn).join('')}</div>` +
-        `<div data-scroll style="flex:1;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px">${body}</div>` +
-        `<div style="display:grid;grid-template-columns:1.3fr 1fr 1fr;gap:8px;padding:14px 16px 16px;border-top:1px solid ${C.line}">` +
-        btn('quick', 'Tylko nowe', 'primary', 'refresh') + btn('full', 'Pełny skan') + btn('pause', paused ? 'Wznów' : 'Wstrzymaj', 'ghost', paused ? 'play' : 'pause') + `</div>`;
-      const sc = panel.querySelector('[data-scroll]'); if (sc) sc.scrollTop = keepTop;
-    }
-    setTimeout(paintBar, 0);
 
     function startCycle(mode, profiles) {
       if (busy || cur) {
@@ -1125,7 +968,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
           if (!lockedByOther()) { clearInterval(czekaj); set('olx_paused', false); set('olx_przerwa_do', 0); cycle('quick'); return; }
           if (++n >= 24) {
             clearInterval(czekaj);
-            note('Inna karta nie oddała blokady. Zamknij albo odśwież (F5) pozostałe karty OLX – mogą mieć starą wersję skryptu. W ostateczności: ⚙ → Ustawienia → „Zwolnij blokadę kart”.', 'bad');
+            note('Inna karta nie oddała blokady. Zamknij albo odśwież (F5) pozostałe karty OLX – mogą mieć starą wersję skryptu. W ostateczności: menu → Ustaw. → „Zwolnij blokadę kart”.', 'bad');
           }
         }, 5000);
         return;
@@ -1136,16 +979,35 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       cycle(mode, profiles || AUTO.profiles);
     }
 
-    panel.addEventListener('click', e => {
-      const t = e.target.closest('button'); if (!t) return;
-      if (t.dataset.tab) { tab = t.dataset.tab; set('olx_menu_tab', tab); if (tab === 'baza' || tab === 'dzialy') refreshReceiver().then(render); return render(); }
-      if (t.dataset.logf) { logFilter = t.dataset.logf; return render(); }
-      const act = t.dataset.act, p = t.dataset.p;
-      if (act === 'close') return gear.onclick();
+    const M = radarMenu({
+      nazwa: 'Radar · OLX', krotka: 'OLX', prefix: 'olx',
+      tabs: [['stan', 'Stan'], ['dzialy', 'Działy'], ['baza', 'Chmura'], ['ust', 'Ustaw.'], ['log', 'Dziennik']],
+      body: t => t === 'dzialy' ? tabDzialy() : t === 'baza' ? tabBaza() : t === 'ust' ? tabUst()
+        : t === 'log' ? tabLogHtml(get('olx_journal', []), logFilter) : tabStan(),
+      footer: () => {
+        const paused = get('olx_paused', false);
+        return [['quick', 'Tylko nowe', 'primary', 'refresh'], ['full', 'Pełny skan'], ['pause', paused ? 'Wznów' : 'Wstrzymaj', 'ghost', paused ? 'play' : 'pause']];
+      },
+      status: statusLine, progress,
+      uchwyt: () => {
+        const pct = progress();
+        if (pct != null) return { txt: pct + '%', color: C.acc };
+        if (get('olx_paused', false)) return { txt: 'stop', color: C.muted };
+        if (now() < (+get('olx_przerwa_do', 0) || 0)) return { txt: 'przerwa', color: C.bad };
+        if (cur) return { txt: 'teraz', color: C.acc };
+        const lastQ = Date.parse(get('olx_last_quick', '') || 0) || 0;
+        return { txt: Math.max(0, Math.round((lastQ + AUTO.quickEveryMin * 60e3 - now()) / 60e3)) + ' min', color: C.muted };
+      },
+      onOpen: () => refreshReceiver().then(render),
+      onTab: t => { if (t === 'baza' || t === 'dzialy') refreshReceiver().then(render); },
+      zywy: t => t !== 'ust',
+      onAction: (t, act) => {
+      if (t.dataset.logf) { logFilter = t.dataset.logf; return; }
+      const p = t.dataset.p;
       if (act === 'pause') {
         const v = !get('olx_paused', false); set('olx_paused', v);
         note(v ? 'Wstrzymano bota (z menu) – skan zatrzyma się po bieżącym zapytaniu, postęp zostaje' : 'Wznowiono bota (z menu)', 'warn');
-        if (!v) setTimeout(tick, 500); else show('wstrzymany – wznowisz w menu ⚙');
+        if (!v) setTimeout(tick, 500); else show('wstrzymany – wznowisz w menu');
       } else if (act === 'quick') startCycle('quick');
       else if (act === 'full') startCycle('full');
       else if (act === 'scan1' && p) startCycle('full', [p]);
@@ -1155,23 +1017,19 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         if (act === 'resetset') set('olx_settings', {});
         else {
           const v = {};
-          panel.querySelectorAll('[data-set]').forEach(i => { v[i.dataset.set] = parseFloat(i.value); });
-          v.profiles = [...panel.querySelectorAll('[data-prof]')].filter(i => i.checked).map(i => i.dataset.prof);
+          t.closest('aside').querySelectorAll('[data-set]').forEach(i => { v[i.dataset.set] = parseFloat(i.value); });
+          v.profiles = [...t.closest('aside').querySelectorAll('[data-prof]')].filter(i => i.checked).map(i => i.dataset.prof);
           set('olx_settings', v);
         }
         applySettings();
         note(`Ustawienia: tylko nowe co ${AUTO.quickEveryMin} min, pełny co ${AUTO.fullEveryHours} h, przerwa ${CFG.delayMs[0] / 1000}–${CFG.delayMs[1] / 1000} s, działy: ${AUTO.profiles.map(x => NAMES[x]).join(', ')}`, 'good');
       } else if (act === 'clearlog') { if (confirm('Wyczyścić dziennik?')) set('olx_journal', []); }
       else if (act === 'unlock') { set('olx_lock', 0); note('Blokada kart zwolniona ręcznie', 'warn'); }
-      else if (act === 'dl') {
-        const txt = get('olx_journal', []).map(x => `${new Date(x.t).toISOString()} ${x.kind ? '[' + x.kind + '] ' : ''}${x.msg}`).join('\n');
-        const a = document.createElement('a');
-        a.href = URL.createObjectURL(new Blob([txt], { type: 'text/plain' }));
-        a.download = `olx_bot_dziennik_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.txt`;
-        document.body.appendChild(a); a.click(); a.remove();
-      }
-      render();
+      else if (act === 'dl') pobierzTxt(get('olx_journal', []), 'olx_bot_dziennik');
+      },
     });
+    function render() { M.render(); }
+    function paintBar() { M.paintBar(); }
 
     // ---------- wejście na ogłoszenie: od razu sprawdź, czy jeszcze jest (v2.3) ----------
     // Tylko oferty z bazy bota. JEDNO zapytanie o tę ofertę (to samo co przy sprawdzaniu aktualności) – zniknęła ->

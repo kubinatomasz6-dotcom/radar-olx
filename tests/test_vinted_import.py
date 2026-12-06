@@ -68,3 +68,45 @@ def test_przebiegi_vinted_nie_psuja_od_kiedy_olx(conn):
     c = sqlite3.connect(":memory:")
     conn.backup(c)
     assert set(chmura.ostatnia_pokrycie(c)) == {"dyski"}
+
+
+def vfull(items, ts, profil="ram", complete=True):
+    return {"zrodlo": "vinted", "profil": profil, "mode": "full", "complete": complete, "finishedAt": ts, "ads": items,
+            "wersja": "v1.1", "jobs": [], "pokrycie": {"od": None, "do": ts} if complete else None}
+
+
+def test_pelny_skan_vinted_wylacza_zniknietych_tylko_vinted(conn):
+    run(conn, vdump([vitem(5, 180), vitem(6, 190)], "2026-12-06T13:00:00.000Z"), "v1")
+    run(conn, dump([ad(1, 150, "Pamięć RAM DDR4 16GB", cat=2187)], "2026-12-06T13:30:00+00:00", profil="ram"), "olx")
+    run(conn, vfull([vitem(5, 175)], "2026-12-06T14:00:00.000Z"), "vf")
+    assert dict(conn.execute("SELECT id, active FROM offers")) == {5: 1, 6: 0, 1: 1}
+    pelne = dict(conn.execute("SELECT profile, complete FROM scrape_runs WHERE profile LIKE 'vinted:%' AND complete = 1"))
+    assert pelne == {"vinted:ram": 1}
+
+
+def test_pelny_skan_vinted_nie_robi_starych_ofert_nowymi(conn):
+    """Oferta z pełnego skanu bez wejścia w ogłoszenie: data dodania nieznana (NULL), nie „teraz”."""
+    goly = vitem(7, 200)
+    del goly["szczegoly"]
+    run(conn, vfull([goly], "2026-12-06T14:00:00.000Z"), "vf")
+    assert conn.execute("SELECT created_at FROM offers WHERE id = 7").fetchone()[0] is None
+
+
+def test_niekompletny_pelny_vinted_nic_nie_wylacza(conn):
+    run(conn, vdump([vitem(5, 180), vitem(6, 190)], "2026-12-06T13:00:00.000Z"), "v1")
+    run(conn, vfull([vitem(5, 175)], "2026-12-06T14:00:00.000Z", complete=False), "vf")
+    assert dict(conn.execute("SELECT id, active FROM offers")) == {5: 1, 6: 1}
+
+
+def test_stan_ma_pelne_i_baze_vinted(conn, tmp_path):
+    run(conn, vfull([vitem(5, 175)], "2026-12-06T14:00:00.000Z"), "vf")
+    run(conn, dump([ad(1, 150, "Pamięć RAM DDR4 16GB", cat=2187)], "2026-12-06T13:30:00+00:00", profil="ram"), "olx")
+    conn.commit()
+    plik = tmp_path / "b.db"
+    c = sqlite3.connect(plik)
+    conn.backup(c)
+    c.close()
+    s = chmura.stan(plik)
+    assert s["pelne_vinted"] == {"ram": "2026-12-06T14:00:00.000Z"}
+    assert s["baza_vinted"]["ram"]["aktywne"] == 1
+    assert "vinted:ram" not in s["pelne"] and s["baza"]["ram"]["aktywne"] == 1

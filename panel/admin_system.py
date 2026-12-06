@@ -96,7 +96,7 @@ def render_ustawienia(local: bool) -> None:
         return
     st.caption("Najważniejsze ustawienia bota z config.yaml. Zmieniasz, klikasz „Pokaż zmiany”, sprawdzasz różnice "
                "i zapisujesz – działa od razu (bez restartu). Przed zapisem robi się kopia pliku, a zmiana trafia do "
-               "historii. Częstotliwości pobierania ustawiasz w menu skryptu Tampermonkey (⚙ na stronie OLX).")
+               "historii. Częstotliwości pobierania ustawiasz w menu skryptu Tampermonkey (panel przy lewej krawędzi strony OLX → Ustaw.).")
     sekcje: dict[str, list] = {}
     for p in ustawienia.POLA:
         sekcje.setdefault(p["sekcja"], []).append(p)
