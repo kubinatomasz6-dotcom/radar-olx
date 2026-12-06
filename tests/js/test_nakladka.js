@@ -131,7 +131,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   // karta Radaru (v3.19, projekt „4 · Pasek Radaru”): nagłówek, 3 kafelki, „Pokaż”, strefa akcji – ten sam układ w każdym stanie
   const kafel = (t, v) => new RegExp(t + '</span><b[^>]*>' + v).test(pasek.html);
   const uklad = () => ['hd', 'ts', 'sg', 'ak'].every(n => pasek.html.includes(`data-rnsek="${n}"`)) && /width:400px/.test(pasek.style.cssText);
-  assert.ok(pasek && uklad() && kafel('w bazie', '2 / 3') && kafel('opłacalne', '1') && kafel('czeka na ocenę', '0'), 'karta: ' + (pasek && pasek.html));
+  assert.ok(pasek && uklad() && kafel('w Radarze .widoczne.', '2 z 3') && kafel('opłacalne', '1') && kafel('czeka na ocenę', '0'), 'karta: ' + (pasek && pasek.html));
   assert.ok(/Synchronizuj tę kategorię/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'przycisk synchronizacji');
   assert.ok(/data-rnsync="pokaz:wszystkie"/.test(pasek.html) && /data-rnsync="pokaz:sledzone"/.test(pasek.html) && !/pokaz:oplacalne/.test(pasek.html), 'Pokaż: Wszystkie · Śledzone (Opłacalne osobno)');
   const klik = co => pasek.on.click({ target: { closest: () => ({ dataset: { rnsync: co } }) } });
@@ -145,7 +145,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   klik('start'); assert.strictEqual(startow, 1);
   ctx.T.rnPasek(2);
   const h1 = pasek.html;
-  assert.ok(uklad() && kafel('w bazie', '2 / 3'), 'ten sam układ w trakcie synchronizacji');
+  assert.ok(uklad() && kafel('w Radarze .widoczne.', '2 z 3'), 'ten sam układ w trakcie synchronizacji');
   assert.ok(/Pobieranie z OLX/.test(h1) && /Synchronizuję: Komputery/.test(h1) && />12%</.test(h1) && /width:12%/.test(h1), 'karta postępu: ' + h1);
   assert.ok(/strona <b>3<\/b> z 25/.test(h1) && /zostało ~/.test(h1) && /data-rnsync="stop"/.test(h1) && !/data-rnsync="start"/.test(h1) && !/NaN/.test(h1));
   sync.faza = 'wysylam'; ctx.T.rnPasek(2);
@@ -160,17 +160,17 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(rzadObca && /ocena za chwilę/.test(rzadObca.html));
   assert.ok(gm.get('rn_czeka')[OBCA], 'zapamiętane na F5');
   assert.ok(gm.get('rn_poza')['555'] && gm.get('rn_poza')['555'][1] === 'wen1', 'działy poza Radarem zapamiętane (szary dopisek na karcie)');
-  assert.ok(kafel('w bazie', '3 / 3 <span[^>]*>\\+1') && kafel('czeka na ocenę', '1'), 'stan strony od razu: ' + pasek.html);
+  assert.ok(kafel('w Radarze .widoczne.', '3 z 3 <span[^>]*>\\+1') && kafel('czeka na ocenę', '1'), 'stan strony od razu: ' + pasek.html);
   // chmura przeliczyła: nowy plik ocen (oferta „obca” już w bazie) -> stan po
   plik = { ...dane, t: new Date().toISOString(), o: { ...dane.o, [OBCA]: { s: 'o', p: 'ram', w: 'k', z: 60, v: 200, k: 'ram|x', t: 'X', cena: 100, m: 'Ł', u: '/d/oferta/obca-CID99-IDzzz.html' } } };
   wersja = 'T2'; przesuniecie = 3 * 60e3;
   await ctx.T.rnPoSync(); ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && kafel('w bazie', '3 / 3 <span[^>]*>\\+1') && kafel('opłacalne', '2') && kafel('czeka na ocenę', '0'), 'koniec: ' + pasek.html);
+  assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && kafel('w Radarze .widoczne.', '3 z 3 <span[^>]*>\\+1') && kafel('opłacalne', '2') && kafel('czeka na ocenę', '0'), 'koniec: ' + pasek.html);
   assert.ok(/Synchronizuj ponownie/.test(pasek.html) && uklad());
   assert.ok(/Zsynchronizowane/.test(kObca.html), 'karta przebudowana z nowymi ocenami');
   assert.ok(!gm.get('rn_czeka')[OBCA] && /kupuj/.test(kObca.children[0].children.find(x => x.dataset.rn === 'rzad').html), 'po ocenie: zwykły werdykt zamiast „czeka”');
   klik('zamknij'); ctx.T.rnPasek(3);
-  assert.ok(kafel('w bazie', '3 / 3<') && /Synchronizuj tę kategorię/.test(pasek.html), 'spoczynek ze świeżym stanem: ' + pasek.html);
+  assert.ok(kafel('w Radarze .widoczne.', '3 z 3<') && /Synchronizuj tę kategorię/.test(pasek.html), 'spoczynek ze świeżym stanem: ' + pasek.html);
   przesuniecie = 0;
   const kWen = lista.appendChild(karta('555', 'https://www.olx.pl/d/oferta/wentylator-CID99-IDwen1.html'));
   ctx.T.rnKarty();

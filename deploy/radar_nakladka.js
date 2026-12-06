@@ -262,16 +262,20 @@
     }
     // ---------- karta Radaru (projekt: Claude Design, tablica „4 · Pasek Radaru”) ----------
     const RN_ZIEL = '#4ADE80';
+    let RN_TS_OST = '';
     function rnSekcje(ile, karty, k, mozna) {
-      const kupuj = [...document.querySelectorAll(RN_KARTY)].filter(rnKupuj).length;
-      const nPoza = rnKartyPoza().length, czeka = rnIleCzeka(), tryb = rnPokaz();
+      // kafelki liczą tylko to, co widać na ekranie (bez schowanych kart) – i stoją w miejscu, póki trwa dopełnianie strony
+      const widac = [...document.querySelectorAll(RN_KARTY)].filter(k => k.style.display !== 'none');
+      const wRadarze = widac.filter(k => k.dataset.rn && k.dataset.rn !== '-').length;
+      const kupuj = widac.filter(rnKupuj).length, czeka = widac.filter(k => /^c/.test(k.dataset.rn || '')).length, tryb = rnPokaz();
       const at = RD ? Date.parse(RD.t || '') || 0 : 0;
       const plus = RN_PO && ile - RN_PO.przed > 0 ? ` <span style="color:${C.hi};font-size:12px">+${ile - RN_PO.przed}</span>` : '';
       const hd = `<span style="width:20px;height:20px;border-radius:4px;background:${C.hi};color:${C.text};display:flex;align-items:center;justify-content:center;flex:none">${ic('check', 13, 3)}</span>` +
         `<b style="font-size:14px;flex:1">Radar na tej stronie</b><small style="color:${C.ink}99;font-size:11.5px">${RD ? `oceny sprzed ${at ? age(at) : '?'}` : 'wczytuję oceny…'}</small>`;
       const kaf = (t, v, kol) => `<div style="background:${C.ink}14;border-radius:4px;padding:7px 9px;min-width:0"><span style="display:block;font-size:11px;color:${C.ink}99">${t}</span>` +
         `<b style="font:700 15px ${FONT};font-variant-numeric:tabular-nums;color:${kol || C.ink}">${v}</b></div>`;
-      const ts = kaf('w bazie', RD ? `${ile} / ${karty}${plus}` : '…') + kaf('opłacalne', RD ? kupuj : '…', RN_ZIEL) + kaf('czeka na ocenę', czeka);
+      const ts = RN_UZ && RN_UZ.trwa && RN_TS_OST ? RN_TS_OST
+        : (RN_TS_OST = kaf('w Radarze (widoczne)', RD ? `${wRadarze} z ${widac.length}${plus}` : '…') + kaf('opłacalne', RD ? kupuj : '…', RN_ZIEL) + kaf('czeka na ocenę', czeka));
       const opl = rnOplAktywne(), nOpl = RD && rnLista() ? rnOplLista().length : null;
       const seg = (t, kod) => { const on = !opl && tryb === kod;
         return `<button type="button" data-rnsync="pokaz:${kod}" style="flex:1;min-width:0;height:28px;border:0;border-radius:3px;cursor:pointer;white-space:nowrap;` +
