@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 📊 Bot OLX v3.11: synchronizacja kategorii z paskiem postępu – podmień skrypt
+Po kliknięciu „Synchronizuj tę kategorię” w prawym dolnym rogu pojawia się karta postępu z trzema krokami: pobieranie z OLX, wysyłka do Radaru i przeliczenie ocen. Przy pobieraniu widać pasek z procentami, stronę („7 z 25”), liczbę ofert i szacowany czas do końca, a przycisk „Zatrzymaj” przerywa pobieranie. Po wysyłce karta pokazuje, ile ofert wysłano i ile z nich jest nowych w Radarze, a potem czeka, aż chmura przeliczy oceny (zwykle 3–5 min). Gdy oceny są gotowe, karty na OLX same się odświeżają, a na karcie widać nowy stan strony, np. „teraz 37 z 39 w bazie (+7), było 30”. Podmień skrypt: Update danych → OLX v3.11.
+
 ## 06.12 – 🔄 Bot OLX v3.10: „Synchronizuj tę kategorię” jednym kliknięciem – podmień skrypt
 Na liście OLX (np. Karty graficzne, Dyski, RAM, także z wpisaną frazą albo ceną od–do) w prawym dolnym rogu jest przycisk „Synchronizuj tę kategorię”. Jedno kliknięcie i bot przechodzi wszystkie strony tej listy (do 25, czyli tyle, ile pokazuje OLX) i wysyła oferty do Radaru, tak jak co godzinę przy „Tylko nowe”. Na pasku widać postęp („strona 7/25 · 280 ofert”), a przyciskiem „Zatrzymaj” można przerwać. Na koniec pasek pokazuje, ile ofert wysłano i ile z nich było spoza Radaru. Oceny nowych ofert pojawiają się na OLX po kilku minutach, gdy przeliczy je chmura. Oferty z działów, których nie śledzimy (np. zasilacze), są pomijane. Podmień skrypt: Update danych → OLX v3.10.
 

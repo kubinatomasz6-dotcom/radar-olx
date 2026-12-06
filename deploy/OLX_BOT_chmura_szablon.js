@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.10
+// @version      3.11
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.10';
+const WERSJA = '3.11';
 
 const PROFILE = {
   dyski: [
@@ -733,7 +733,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       busy = true;
       if (!(await claimLock())) { busy = false; note('Synchronizacja: inna karta OLX właśnie pobiera', 'warn'); return; }
       const beat = setInterval(puls, 30e3);
-      syncStan = { strona: 0, ofert: 0, z: 25, koniec: false, wynik: '' };
+      syncStan = { nazwa: job.name, start: now(), faza: 'pobieram', strona: 0, ofert: 0, z: 25, koniec: false, wynik: '', wyslane: 0, nowe: 0, blad: '' };
       cur = { profil: 'strona', mode: 'quick', ads: 0, requests: 0, total: null, startedAt: now(), lastAt: now(), queue: '' };
       note(`Synchronizacja kategorii z tej strony: ${job.name} (do 25 stron)`);
       try {
@@ -742,6 +742,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
             cur.total = Math.min(1000, (st.jobs[0] && st.jobs[0].total) || 1000);
             syncStan.ofert = st.ads.size; syncStan.strona = st.requests; syncStan.z = Math.max(1, Math.ceil(cur.total / CFG.pageSize));
             show(`synchronizacja: strona ${syncStan.strona}/${syncStan.z} · ${syncStan.ofert} ofert`); } });
+        syncStan.faza = 'wysylam';
         const grupy = {};
         for (const ad of out.ads) {
           const d = KAT_DZIAL[ad.category && ad.category.id] || (job.categoryId === 1845 && /\bssd\b/i.test(ad.title || '') ? 'dyski' : null);
@@ -754,17 +755,18 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
           if (r && r.error) bledy.push(`${NAMES[d]}: ${r.error}`); else { wyslane += ads.length; nowe += ads.filter(a => !znane(a.id)).length; }
         }
         const pominiete = out.ads.length - Object.values(grupy).reduce((a, x) => a + x.length, 0);
+        Object.assign(syncStan, { wyslane, nowe, przerwano: !!syncStan.stop, blad: out.error && !out.ads.length ? out.error : bledy.join('; ') });
         syncStan.wynik = out.error && !out.ads.length ? `błąd: ${out.error}` :
           `wysłano ${wyslane} ofert (${nowe} spoza Radaru)` + (pominiete ? ` · ${pominiete} z działów, których nie śledzimy` : '') + (bledy.length ? ` · ${bledy.join('; ')}` : '');
         note(`Synchronizacja ${job.name}: ${syncStan.wynik}${out.error ? ` · przerwano: ${out.error}` : ''}`, bledy.length || out.error ? 'warn' : 'good');
         if (/HTTP 403|HTTP 429/.test(out.error || '')) set('olx_przerwa_do', now() + AUTO.przerwaPoOdmowieMin * 60e3);
         if (wyslane) setTimeout(() => set('rn_oceny_spr', 0), 4 * 60e3);   // chmura przelicza ~3–5 min – potem nowe oceny
       } catch (e) {
-        syncStan.wynik = `błąd: ${e && e.message || e}`;
+        syncStan.blad = String(e && e.message || e); syncStan.wynik = `błąd: ${syncStan.blad}`;
         note(`Synchronizacja: ${syncStan.wynik}`, 'bad');
       } finally {
         clearInterval(beat);
-        cur = null; busy = false; syncStan.koniec = true;
+        cur = null; busy = false; syncStan.koniec = true; syncStan.koniecAt = now();
         releaseLock();
         show(`synchronizacja: ${syncStan.wynik}`);
       }

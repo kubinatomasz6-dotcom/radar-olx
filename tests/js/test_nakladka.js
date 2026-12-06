@@ -65,6 +65,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
 
 (async () => {
   const gm = new Map(), notatki = [];
+  let przesuniecie = 0, plik = dane, wersja = 'T1';
   const body = El('body'), lista = body.appendChild(El('main'));
   for (const [id, u] of [[PC, dane.o[PC].u], [RAM, dane.o[RAM].u], [OBCA, '/d/oferta/obca-CID99-IDzzz.html']])
     lista.appendChild(karta(id, 'https://www.olx.pl' + u));
@@ -77,21 +78,22 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
                 querySelectorAll: s => body.querySelectorAll(s), querySelector: s => body.querySelector(s) },
     MutationObserver: function () { this.observe = () => {}; },
     GM_getValue: (k, d) => (gm.has(k) ? gm.get(k) : d), GM_setValue: (k, v) => gm.set(k, v),
-    now: () => Date.now(), get: (k, d) => (gm.has(k) ? gm.get(k) : d), set: (k, v) => gm.set(k, v),
+    now: () => Date.now() + przesuniecie, get: (k, d) => (gm.has(k) ? gm.get(k) : d), set: (k, v) => gm.set(k, v),
     note: (m, k) => notatki.push([m, k]), PANEL_URL: 'https://radar.example',
     CHM: { repo: 'x/radar-dane', token: 't' }, GH_API: 'https://api.github.com',
-    gh: async (m, u) => (/releases\/tags\/oceny$/.test(u) ? { status: 200, text: JSON.stringify({ assets: [{ id: 7, name: 'oceny.json.gz', updated_at: 'T1' }] }) } : { status: 404, text: '' }),
+    gh: async (m, u) => (/releases\/tags\/oceny$/.test(u) ? { status: 200, text: JSON.stringify({ assets: [{ id: 7, name: 'oceny.json.gz', updated_at: wersja }] }) } : { status: 404, text: '' }),
     GM_xmlhttpRequest: req => { assert.ok(/releases\/assets\/7$/.test(req.url) && req.responseType === 'arraybuffer');
-      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(dane)));
+      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(plik)));
       setImmediate(() => req.onload({ status: 200, response: gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.length) })); },
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { radarNakladka, rnKarty, rnStrona, rnPasek, wczytajOceny };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
-  const opc = { sync: { start: () => { startow++; sync = { strona: 3, z: 25, ofert: 120, koniec: false }; },
-                        stan: () => sync, mozna: () => true, stop: () => { stopow++; sync.koniec = true; sync.wynik = '120 ofert, 40 nowych'; } } };
+  const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
+                        stan: () => sync, mozna: () => true,
+                        stop: () => { stopow++; Object.assign(sync, { koniec: true, koniecAt: Date.now(), wyslane: 120, nowe: 40, przerwano: true, wynik: 'x' }); } } };
   await ctx.T.radarNakladka(opc);
   await new Promise(r => setTimeout(r, 50));
   assert.ok(notatki.some(([m]) => /nowe oceny \(3 ofert\)/.test(m)), 'plik ocen pobrany i rozpakowany: ' + JSON.stringify(notatki));
@@ -116,10 +118,24 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   const klik = co => pasek.on.click({ target: { closest: () => ({ dataset: { rnsync: co } }) } });
   klik('start'); assert.strictEqual(startow, 1);
   ctx.T.rnPasek(2);
-  assert.ok(/strona <b>3\/25<\/b>/.test(pasek.html) && /data-rnsync="stop"/.test(pasek.html) && !/data-rnsync="start"/.test(pasek.html), 'postęp: ' + pasek.html);
+  const h1 = pasek.html;
+  assert.ok(/Pobieranie z OLX/.test(h1) && /Synchronizuję: Komputery/.test(h1) && />12%</.test(h1) && /width:12%/.test(h1), 'karta postępu: ' + h1);
+  assert.ok(/strona <b>3<\/b> z 25/.test(h1) && /zostało ~/.test(h1) && /data-rnsync="stop"/.test(h1) && !/data-rnsync="start"/.test(h1) && !/NaN/.test(h1));
+  sync.faza = 'wysylam'; ctx.T.rnPasek(2);
+  assert.ok(/Wysyłam 120 ofert do Radaru/.test(pasek.html) && /rnFala/.test(pasek.html), 'krok 2: wysyłka');
   klik('stop'); assert.strictEqual(stopow, 1);
   ctx.T.rnPasek(2);
-  assert.ok(/120 ofert, 40 nowych/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'wynik i ponowny przycisk');
+  assert.ok(/Chmura przelicza oceny/.test(pasek.html) && /wysłano <b>120<\/b> ofert · <b>40<\/b> nowych/.test(pasek.html) && /zatrzymano/.test(pasek.html), 'krok 3: ' + pasek.html);
+  // chmura przeliczyła: nowy plik ocen (oferta „obca” już w bazie) -> stan strony przed/po
+  plik = { ...dane, t: new Date().toISOString(), o: { ...dane.o, [OBCA]: { s: 'o', p: 'ram', w: 'k', z: 60, v: 200, k: 'ram|x', t: 'X', cena: 100, m: 'Ł', u: '/d/oferta/obca-CID99-IDzzz.html' } } };
+  wersja = 'T2'; przesuniecie = 3 * 60e3;
+  await ctx.T.rnPoSync(); ctx.T.rnPasek(2);
+  assert.ok(/Gotowe – oceny zaktualizowane/.test(pasek.html) && /3 z 3<\/b> w bazie/.test(pasek.html) && /\(\+1\)/.test(pasek.html) && /było 2/.test(pasek.html), 'koniec: ' + pasek.html);
+  assert.ok(/Synchronizuj ponownie/.test(pasek.html));
+  assert.ok(/Zsynchronizowane/.test(kObca.html), 'karta przebudowana z nowymi ocenami');
+  klik('zamknij'); ctx.T.rnPasek(3);
+  assert.ok(/3 z 3<\/b> w bazie/.test(pasek.html) && /Synchronizuj tę kategorię/.test(pasek.html), 'zwykły pasek ze świeżym stanem');
+  przesuniecie = 0;
 
   // strona ogłoszenia komputera: moduły przed opisem
   const tresc = body.appendChild(El('div'));

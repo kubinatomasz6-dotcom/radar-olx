@@ -104,36 +104,134 @@
       rnPasek(rnIle);
     }
     let RN_OPC = {};                                      // opcje z bota: sync {start, stan, mozna, stop}
+    // Pasek na liście: podsumowanie + „Synchronizuj tę kategorię”; po kliknięciu karta postępu w 3 krokach
+    // (pobieranie z OLX → wysyłka do Radaru → przeliczenie ocen w chmurze), na koniec stan strony przed/po.
+    let RN_PO = null;                                     // po kliknięciu: { przed, ostatnio, gotowe, timeout, teraz }
+    const RN_KROKI = ['Pobieranie z OLX', 'Wysyłka do Radaru', 'Przeliczenie ocen'];
+    const czas = ms => { const s = Math.max(0, Math.round(ms / 1000)); return s < 60 ? `${s} s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} min`; };
+    function rnCss() {
+      if (document.getElementById('radar-pasek-css')) return;
+      const st = document.createElement('style'); st.id = 'radar-pasek-css';
+      st.textContent = '@keyframes rnPasy{from{background-position:0 0}to{background-position:28px 0}}' +
+        '@keyframes rnFala{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}' +
+        '@keyframes rnPuls{0%,100%{box-shadow:0 0 0 0 rgba(35,229,219,.55)}50%{box-shadow:0 0 0 5px rgba(35,229,219,0)}}' +
+        '#radar-pasek [data-rnpb]{transition:width .6s ease}';
+      (document.head || document.body).appendChild(st);
+    }
+    function rnStanSync() {                               // -> {krok 0..3, pct|null, tytul, opis, ton} albo null
+      const sync = RN_OPC.sync, st = sync && sync.stan();
+      if (!st || !RN_PO) return null;
+      const T = now();
+      if (!st.koniec) {
+        if (st.faza === 'wysylam') return { krok: 1, pct: null, tytul: `Wysyłam ${nf(st.ofert)} ofert do Radaru…`, opis: st.nazwa || '' };
+        const pct = st.strona ? Math.min(100, Math.round(100 * st.strona / Math.max(1, st.z))) : null;
+        const zost = st.strona && st.start ? (T - st.start) / st.strona * Math.max(0, st.z - st.strona) : null;
+        return { krok: 0, pct, tytul: `Synchronizuję: ${st.nazwa || 'ta kategoria'}`, stop: true,
+                 opis: st.strona ? `strona <b>${st.strona}</b> z ${st.z} · <b>${nf(st.ofert)}</b> ofert` + (zost != null ? ` · zostało ~${czas(zost)}` : '') : 'łączę z OLX…' };
+      }
+      if (st.blad && !st.wyslane) return { krok: 0, pct: 0, ton: 'bad', tytul: 'Synchronizacja nie powiodła się', opis: esc(st.blad), znowu: true };
+      const wynik = `wysłano <b>${nf(st.wyslane)}</b> ofert · <b>${nf(st.nowe)}</b> nowych w Radarze` + (st.przerwano ? ' · zatrzymano' : '') +
+        (st.blad ? ` · <span style="color:${C.warn}">${esc(st.blad)}</span>` : '');
+      if (!st.wyslane) return { krok: 3, pct: 100, ton: 'warn', tytul: st.przerwano ? 'Zatrzymano – nic nie wysłano' : 'Brak ofert z naszych działów', opis: wynik, znowu: true };
+      if (RN_PO.gotowe) {
+        const plus = RN_PO.teraz - RN_PO.przed;
+        return { krok: 3, pct: 100, ton: 'good', tytul: 'Gotowe – oceny zaktualizowane', znowu: true,
+                 opis: `${wynik}<br>na tej stronie teraz <b style="color:${C.hi}">${RN_PO.teraz} z ${RN_PO.karty}</b> w bazie` +
+                       (plus > 0 ? ` <b style="color:${C.hi}">(+${plus})</b>` : '') + ` · było ${RN_PO.przed}` };
+      }
+      if (RN_PO.timeout) return { krok: 3, pct: 100, ton: 'warn', tytul: 'Wysłano – oceny jeszcze się liczą', znowu: true,
+                                  opis: `${wynik}<br>chmura nie skończyła w 15 min; oceny pojawią się same (sprawdzam co 10 min)` };
+      return { krok: 2, pct: null, tytul: 'Chmura przelicza oceny…', opis: `${wynik}<br>zwykle 3–5 min · minęło ${czas(T - (st.koniecAt || T))}` };
+    }
+    async function rnPoSync() {                           // po wysłaniu: co 40 s nowe oceny, potem stan strony przed/po
+      const st = RN_OPC.sync && RN_OPC.sync.stan();
+      if (!st || !st.koniec || !st.wyslane || !RN_PO || RN_PO.gotowe || RN_PO.timeout || RN_PO.trwa) return;
+      const T = now(), od = st.koniecAt || T;
+      if (T - od > 15 * 60e3) { RN_PO.timeout = true; return; }
+      if (T - od < 120e3 || T - (RN_PO.ostatnio || 0) < 40e3) return;
+      RN_PO.ostatnio = T; RN_PO.trwa = true;
+      try {
+        const przed = RD && RD.t;
+        set('rn_oceny_spr', 0);
+        await wczytajOceny();
+        if (RD && RD.t !== przed) {
+          rnPrzebuduj(); rnKarty();
+          RN_PO.teraz = rnIle; RN_PO.karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length; RN_PO.gotowe = true;
+        }
+      } finally { RN_PO.trwa = false; }
+    }
+    function rnKarta(k) {                                 // karta postępu (HTML)
+      const kol = k.ton === 'bad' ? C.bad : k.ton === 'warn' ? C.warn : C.hi;
+      const kroki = RN_KROKI.map((t, i) => {
+        const zrob = i < k.krok || (k.krok === 3 && k.ton === 'good'), teraz = i === k.krok;
+        const kropka = zrob ? `<span style="width:16px;height:16px;border-radius:50%;background:${C.hi};color:${C.text};display:inline-flex;align-items:center;justify-content:center">${ic('check', 10, 3)}</span>`
+          : `<span style="width:16px;height:16px;border-radius:50%;box-sizing:border-box;border:2px solid ${teraz ? kol : C.ink + '55'};${teraz ? 'animation:rnPuls 1.6s infinite' : ''}"></span>`;
+        return `<span style="display:inline-flex;align-items:center;gap:6px;opacity:${zrob || teraz ? 1 : .55};font-weight:${teraz ? 700 : 400}">${kropka}${t}</span>` +
+          (i < 2 ? `<span style="flex:1;height:1px;min-width:12px;background:${i < k.krok ? C.hi : C.ink + '40'}"></span>` : '');
+      }).join('');
+      const pasy = `background-image:linear-gradient(45deg,rgba(255,255,255,.22) 25%,transparent 25%,transparent 50%,rgba(255,255,255,.22) 50%,rgba(255,255,255,.22) 75%,transparent 75%);background-size:28px 28px;animation:rnPasy 1s linear infinite`;
+      const pasek = k.pct == null
+        ? `<div style="position:relative;height:8px;border-radius:4px;background:${C.ink}2e;overflow:hidden"><div style="position:absolute;inset:0 auto 0 0;width:40%;border-radius:4px;background:${kol};animation:rnFala 1.3s ease-in-out infinite"></div></div>`
+        : `<div style="height:8px;border-radius:4px;background:${C.ink}2e;overflow:hidden"><div data-rnpb style="height:100%;width:${k.pct}%;border-radius:4px;background-color:${kol};${k.krok < 3 ? pasy : ''}"></div></div>`;
+      const btn = (co, t, jasny) => `<button type="button" data-rnsync="${co}" style="height:28px;padding:0 12px;border-radius:4px;cursor:pointer;white-space:nowrap;` +
+        `background:${jasny ? C.hi : 'transparent'};color:${jasny ? C.text : C.ink};font:700 12px ${FONT};border:${jasny ? '0' : `1px solid ${C.ink}66`}">${t}</button>`;
+      return `<div style="display:flex;flex-direction:column;gap:10px;width:100%">` +
+        `<div style="display:flex;align-items:center;gap:8px;font-size:11.5px">${kroki}</div>` +
+        `<div style="display:flex;align-items:center;gap:10px"><b style="font-size:14px;flex:1">${esc(k.tytul)}</b>` +
+          (k.pct != null && k.krok < 3 ? `<b data-rnpct style="color:${kol};font:700 14px ${MONO}">${k.pct}%</b>` : '') + `</div>` +
+        pasek +
+        `<div style="display:flex;align-items:flex-end;gap:10px"><span data-rnopis style="flex:1;opacity:.9;line-height:1.45">${k.opis}</span>` +
+          (k.stop ? btn('stop', 'Zatrzymaj') : '') + (k.znowu ? btn('start', 'Synchronizuj ponownie', true) + btn('zamknij', '✕') : '') + `</div></div>`;
+    }
     function rnPasek(ile) {
       let p = document.getElementById('radar-pasek');
       const karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length;
       const sync = RN_OPC.sync, st = sync && sync.stan(), mozna = sync && sync.mozna();
-      if (!karty && !(st && !st.koniec)) { if (p) p.remove(); return; }
+      const k = rnStanSync();
+      if (!karty && !k) { if (p) p.remove(); return; }
       if (!p) {
+        rnCss();
         p = document.createElement('div'); p.id = 'radar-pasek';
-        p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;display:flex;align-items:center;flex-wrap:wrap;gap:10px;max-width:calc(100vw - 120px);` +
-          `background:${C.acc};color:${C.ink};border-radius:4px;padding:8px 10px 8px 14px;font:12.5px ${FONT};box-shadow:0 4px 16px ${C.shadow}`;
         p.addEventListener('click', e => {
           const b = e.target.closest && e.target.closest('button'); if (!b || !RN_OPC.sync) return;
-          if (b.dataset.rnsync === 'start') RN_OPC.sync.start(); else if (b.dataset.rnsync === 'stop') RN_OPC.sync.stop();
-          setTimeout(() => rnPasek(ile), 300);
+          const co = b.dataset.rnsync;
+          if (co === 'start') { RN_PO = { przed: rnIle, karty: document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length }; RN_OPC.sync.start(); }
+          else if (co === 'stop') RN_OPC.sync.stop();
+          else if (co === 'zamknij') RN_PO = null;
+          setTimeout(() => rnPasek(rnIle), 300);
         });
         document.body.appendChild(p);
       }
+      p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;display:flex;align-items:center;flex-wrap:wrap;gap:10px;` +
+        `max-width:calc(100vw - 120px);${k ? 'width:440px;box-sizing:border-box;padding:14px 16px;' : 'padding:8px 10px 8px 14px;'}` +
+        `background:${C.acc};color:${C.ink};border-radius:4px;font:12.5px ${FONT};box-shadow:0 4px 16px ${C.shadow}`;
+      if (k) {                                            // ten sam krok: tylko pasek i opis (płynne przesuwanie)
+        const sig = `${k.krok}|${k.ton || ''}|${k.pct == null}|${k.tytul}`;
+        const fill = p.dataset.rnsig === sig && p.querySelector('[data-rnpb]');
+        if (fill) {
+          fill.style.width = k.pct + '%';
+          const pc = p.querySelector('[data-rnpct]'); if (pc) pc.textContent = k.pct + '%';
+          const op = p.querySelector('[data-rnopis]'); if (op) op.innerHTML = k.opis;
+          return;
+        }
+        p.dataset.rnsig = sig;
+        p.innerHTML = skin(rnKarta(k));
+        return;
+      }
+      p.dataset.rnsig = '';
       const kupuj = RD ? [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')]
-        .filter(k => k.dataset.rn && RD.o[k.dataset.rn] && RD.o[k.dataset.rn].w === 'k').length : 0;
+        .filter(x => x.dataset.rn && RD.o[x.dataset.rn] && RD.o[x.dataset.rn].w === 'k').length : 0;
       const at = RD ? Date.parse(RD.t || '') || 0 : 0;
-      const przycisk = (co, t, jasny) => `<button type="button" data-rnsync="${co}" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
-        `background:${jasny ? C.hi : 'transparent'};color:${jasny ? C.text : C.ink};font:700 12.5px ${FONT};${jasny ? '' : `border:1px solid ${C.ink}55`}">${t}</button>`;
       let h = `<span style="color:${C.hi};display:flex">${ic('check', 16, 2.4)}</span>` +
         (RD ? `<span>Radar na tej stronie: <b style="color:${C.hi}">${ile} z ${karty}</b> w bazie · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`
             : `<span>Radar: wczytuję oceny…</span>`);
-      if (st && !st.koniec) h += `<span>· synchronizuję: strona <b>${st.strona}/${st.z}</b> · ${nf(st.ofert)} ofert</span>${przycisk('stop', 'Zatrzymaj')}`;
-      else {
-        if (st && st.koniec && st.wynik) h += `<span style="opacity:.85">· ostatnio: ${esc(st.wynik)}</span>`;
-        if (mozna) h += przycisk('start', 'Synchronizuj tę kategorię (do 25 stron)', true);
-      }
+      if (mozna && !(st && !st.koniec)) h += `<button type="button" data-rnsync="start" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
+        `background:${C.hi};color:${C.text};font:700 12.5px ${FONT}">Synchronizuj tę kategorię (do 25 stron)</button>`;
       p.innerHTML = skin(h);
+    }
+    function rnPrzebuduj() {                              // nowe oceny: karty od nowa
+      document.querySelectorAll('#radar-moduly,[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
+      document.querySelectorAll('[data-rn]').forEach(e => { delete e.dataset.rn; e.style.boxShadow = ''; });
     }
 
     // ---------- strona ogłoszenia ----------
@@ -223,10 +321,8 @@
       rnOdswiez();                                     // pasek z przyciskiem od razu, oceny dojdą
       await wczytajOceny();
       rnOdswiez();
-      setInterval(() => { const st = RN_OPC.sync && RN_OPC.sync.stan(); if (st && (!st.koniec || st.swiezy !== st.wynik)) { if (st.koniec) st.swiezy = st.wynik; rnPasek(rnIle); } }, 1500);
+      setInterval(() => { if (RN_PO) { rnPoSync(); rnPasek(rnIle); } }, 1000);   // karta postępu synchronizacji
       new MutationObserver(rnOdswiez).observe(document.body, { childList: true, subtree: true });
       setInterval(async () => { const przed = RD && RD.t; await wczytajOceny(); if (RD && RD.t !== przed) {
-        document.querySelectorAll('#radar-moduly,#radar-pasek,[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
-        document.querySelectorAll('[data-rn]').forEach(e => { delete e.dataset.rn; e.style.boxShadow = ''; });
-        rnOdswiez(); } }, 60e3);
+        rnPrzebuduj(); rnOdswiez(); } }, 60e3);
     }
