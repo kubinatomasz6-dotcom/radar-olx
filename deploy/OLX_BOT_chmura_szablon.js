@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.8
-// @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub).
+// @version      3.9
+// @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia).
 // @match        https://www.olx.pl/*
 // @noframes
 // @run-at       document-idle
@@ -12,6 +12,7 @@
 // @connect      api.github.com
 // @connect      uploads.github.com
 // @connect      objects.githubusercontent.com
+// @connect      githubusercontent.com
 // ==/UserScript==
 // =============================================================================
 //  OLX Bot: pobieranie ogłoszeń z OLX w Twojej przeglądarce. Jeden plik, dwa tryby:
@@ -52,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.8';
+const WERSJA = '3.9';
 
 const PROFILE = {
   dyski: [
@@ -785,10 +786,12 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     }
 
     // =========================================================================
-    //  MENU (v3.8): wspólny panel wtyczek Radaru (deploy/radar_menu.js – ten sam w bocie OLX i we wtyczce Vinted),
+    //  MENU (v3.8, paleta OLX od v3.9): wspólny panel wtyczek Radaru (deploy/radar_menu.js – ten sam w bocie OLX i we wtyczce Vinted),
     //  wysuwany z lewej. Tu tylko treść zakładek i akcje bota OLX.
     // =========================================================================
+    const RADAR_MOTYW = 'olx';                         // v3.9: cała wtyczka w palecie OLX
 /*__RADAR_MENU__*/
+/*__RADAR_NAKLADKA__*/
 
     let badgeText = '', logFilter = 'all';
     const show = t => { badgeText = t; paintBar(); };
@@ -821,7 +824,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         const kind = cur.mode === 'check' ? 'Sprawdzanie aktualności' : cur.mode === 'quick' ? 'Szybka aktualizacja' : 'Pełny skan';
         b += `<div style="background:${C.chip};border-radius:18px;padding:18px;display:flex;flex-direction:column;gap:14px">` +
           `<div style="display:flex;align-items:center;justify-content:space-between">${sec('Teraz')}` +
-          (cur.resumed ? `<span style="font-size:11.5px;font-weight:600;color:${C.good};border:1px solid rgba(52,211,153,.35);border-radius:99px;padding:2px 9px">wznowiony</span>` : '') + `</div>` +
+          (cur.resumed ? `<span style="font-size:11.5px;font-weight:600;color:${C.good};border:1px solid ${C.goodLine};border-radius:99px;padding:2px 9px">wznowiony</span>` : '') + `</div>` +
           `<div><div style="font-size:14px;color:${C.soft}">${esc(kind)}${cur.profil ? `: <b style="color:${C.text}">${esc(NAMES[cur.profil] || cur.profil)}</b>` : ''}</div>` +
           `<div style="display:flex;align-items:baseline;gap:8px;margin-top:4px"><span style="font:700 40px/1 ${HEAD};letter-spacing:-.02em">${nf(cur.ads)}</span>` +
           (cur.total ? `<span style="font:14px ${MONO};color:${C.muted}">/ ${nf(cur.total)} ofert</span>` : `<span style="font:14px ${MONO};color:${C.muted}">${cur.mode === 'check' ? 'sprawdzonych' : 'ofert'}</span>`) +
@@ -843,11 +846,11 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       }
       const resum = ALL_PROFILES.filter(p => checkpoint(p));
       if (resum.length && !(cur && resum.length === 1 && resum[0] === cur.profil)) {
-        b += card(`<div style="font-weight:600;color:${C.warn}">Niedokończone skany</div>` +
+        b += card(`<div style="font-weight:600;color:${C.warnTxt}">Niedokończone skany</div>` +
           resum.map(p => { const c = checkpoint(p); return `<div style="font-size:12px;color:${C.muted}">${NAMES[p]}: ${nf(c.sent)} ofert zapisanych · od ${dayTime(c.created)} – bot dokończy je sam</div>`; }).join(''));
       }
       if (!timerWorkerOk() && document.hidden && cur) {
-        b += card(`<div style="font-size:12px;color:${C.warn}">Karta jest w tle, a przeglądarka nie pozwoliła na liczniki w osobnym wątku – pobieranie może zwolnić. Zostaw tę kartę widoczną.</div>`);
+        b += card(`<div style="font-size:12px;color:${C.warnTxt}">Karta jest w tle, a przeglądarka nie pozwoliła na liczniki w osobnym wątku – pobieranie może zwolnić. Zostaw tę kartę widoczną.</div>`);
       }
       b += `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">` +
         card(`<div style="font-size:12px;color:${C.muted}">Tylko nowe</div><div style="font:700 18px ${HEAD};margin-top:4px">${paused ? 'wstrzymana' : inMin(lastQ + AUTO.quickEveryMin * 60e3)}</div>` +
@@ -869,8 +872,8 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
                                  .sort((a, c) => lfOf(a) - lfOf(c));
       if (stary.length) {
         const p = stary[0];
-        b += `<div style="display:flex;gap:10px;align-items:center;background:rgba(251,191,36,.10);border:1px solid rgba(251,191,36,.35);border-radius:16px;padding:12px 14px">` +
-          `<span style="color:${C.warn};display:flex">${ic('clock', 20, 2)}</span>` +
+        b += `<div style="display:flex;gap:10px;align-items:center;background:${C.warnBg};border:1px solid ${C.warnLine};border-radius:16px;padding:12px 14px">` +
+          `<span style="color:${C.warnTxt};display:flex">${ic('clock', 20, 2)}</span>` +
           `<div style="flex:1;font-size:13px;line-height:1.4"><b>${esc(NAMES[p])}</b> ma${stary.length > 1 ? ` (i ${stary.length - 1} inne)` : ''} dane sprzed ${age(lfOf(p))}.<br><span style="color:${C.soft}">Zrób pełny skan tego działu.</span></div>` +
           smallBtn('scan1', 'Skanuj teraz', `data-p="${p}"`, 'warn') + `</div>`;
       } else {
@@ -944,6 +947,10 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
           `<span style="flex:1">${NAMES[p]}</span>${p === 'laptopy' ? `<span style="font-size:11.5px;color:${C.muted}">~27 tys. ofert</span>` : ''}</label>`;
       }
       b += `<div style="display:flex;gap:8px;margin-top:12px">${smallBtn('saveset', 'Zapisz ustawienia', '', 'primary')}${smallBtn('resetset', 'Domyślne')}</div>`;
+      const rnOff = get('rn_wylaczona', false);          // v3.9: nakładka Radaru na stronach OLX
+      b += sec('Radar na stronach OLX') + `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">` +
+        smallBtn('rnprzelacz', rnOff ? 'Włącz oceny na stronach OLX' : 'Wyłącz oceny na stronach OLX', '', rnOff ? 'primary' : '') + `</div>` +
+        `<div style="font-size:12px;color:${C.muted}">„Zsynchronizowane”, zysk i werdykt na liście ofert oraz moduły na stronie ogłoszenia (z bazy zespołu). Zmiana działa po odświeżeniu strony (F5).</div>`;
       b += sec('Porządki') + `<div style="display:flex;gap:8px;flex-wrap:wrap">${smallBtn('clearlog', 'Wyczyść dziennik', '', 'danger')}${smallBtn('unlock', 'Zwolnij blokadę kart', '', 'danger')}</div>` +
         `<div style="font-size:12px;color:${C.muted}">„Zwolnij blokadę” – gdy menu pokazuje „pobiera inna karta”, a żadna inna karta OLX nie jest otwarta.</div>`;
       return b;
@@ -1025,6 +1032,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         note(`Ustawienia: tylko nowe co ${AUTO.quickEveryMin} min, pełny co ${AUTO.fullEveryHours} h, przerwa ${CFG.delayMs[0] / 1000}–${CFG.delayMs[1] / 1000} s, działy: ${AUTO.profiles.map(x => NAMES[x]).join(', ')}`, 'good');
       } else if (act === 'clearlog') { if (confirm('Wyczyścić dziennik?')) set('olx_journal', []); }
       else if (act === 'unlock') { set('olx_lock', 0); note('Blokada kart zwolniona ręcznie', 'warn'); }
+      else if (act === 'rnprzelacz') { const v = !get('rn_wylaczona', false); set('rn_wylaczona', v); note(v ? 'Oceny Radaru na stronach OLX wyłączone (od następnego odświeżenia)' : 'Oceny Radaru na stronach OLX włączone – odśwież stronę (F5)', 'warn'); }
       else if (act === 'dl') pobierzTxt(get('olx_journal', []), 'olx_bot_dziennik');
       },
     });
@@ -1050,5 +1058,6 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     setInterval(() => { if (location.pathname !== lastPath) { lastPath = location.pathname; visitCheck(); } }, 2000);
     tick();
     setInterval(tick, 60e3);
+    radarNakladka();                                       // v3.9: oceny Radaru na stronach OLX
   })();
 }

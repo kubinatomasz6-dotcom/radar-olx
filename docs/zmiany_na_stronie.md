@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🟢 Bot OLX v3.9: oceny Radaru prosto na OLX, w kolorach OLX – podmień skrypt
+Przeglądając OLX, od razu widać, co mamy w bazie: oferta z Radaru ma w rogu „Zsynchronizowane”, ramkę w kolorze werdyktu (turkus = kupuj, żółty = negocjuj, szary = cena rynkowa) i pod tytułem zysk oraz „sprzedamy za”. Zysk i werdykt są dokładnie te same co na stronie Radaru. Na stronie ogłoszenia, nad opisem, są trzy moduły: opłacalność, wycena części (przy komputerach) i te same części w innych ofertach z ostatnimi sprzedażami. Cała wtyczka, razem z panelem z lewej, ma teraz kolory OLX. Oceny można wyłączyć w menu → Ustaw. Podmień skrypt: Update danych → OLX v3.9.
+
 ## 06.12 – 🔐 Stary wspólny kod logowania wyłączony
 Stary wspólny kod do strony już nie działa. Logujcie się swoim osobistym PIN-em. Może się zdarzyć, że strona raz poprosi o PIN ponownie, nawet jeśli było „zapamiętane logowanie”.
 

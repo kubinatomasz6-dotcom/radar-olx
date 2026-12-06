@@ -255,7 +255,8 @@ async function symuluj(nazwa, { skrypt, model }) {
   const chmura = new Chmura(Z, model);
   Z.setInterval(() => chmura.przetworz(), 30 * MIN);               // automat w chmurze co pół godziny
   const kod = fs.readFileSync(skrypt, 'utf8')            // wspólne menu wklejane jak w src/chmura.skrypt()
-    .replace('/*__RADAR_MENU__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_menu.js'), 'utf8'));
+    .replace('/*__RADAR_MENU__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_menu.js'), 'utf8'))
+    .replace('/*__RADAR_NAKLADKA__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_nakladka.js'), 'utf8'));
   const osoby = sc.osoby || [{ sen: sc.sen || [] }];
   const bots = [];
   // stan „po wczoraj”: pełne skany zrobione wczoraj wieczorem (żeby doba nie zaczynała się od 5 pełnych skanów)

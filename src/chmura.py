@@ -266,6 +266,8 @@ def skrypt(token: str | None = None, plik: str = "OLX_BOT_chmura_szablon.js") ->
     s = (deploy / plik).read_text(encoding="utf-8")
     # wspólne menu obu wtyczek (bot OLX i Vinted wyglądają identycznie): deploy/radar_menu.js w miejsce znacznika
     s = s.replace("/*__RADAR_MENU__*/", (deploy / "radar_menu.js").read_text(encoding="utf-8"))
+    # nakładka Radaru na stronach OLX (v3.9): oceny ofert na liście i moduły na stronie ogłoszenia
+    s = s.replace("/*__RADAR_NAKLADKA__*/", (deploy / "radar_nakladka.js").read_text(encoding="utf-8"))
     panel = os.getenv("RADAR_PANEL_URL", "").strip() or "https://radar-olx.streamlit.app"
     return (s.replace("__REPO_DANE__", repo).replace("__REPO_KOD__", kod).replace("__TOKEN__", token)
             .replace("__PANEL_URL__", panel))

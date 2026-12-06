@@ -46,23 +46,8 @@ TYPE_LABELS = {
 SCORE_LABELS = {"swietna": "🟢 świetna", "dobra": "🟡 dobra", "droga": "⚪ droga"}
 VERDICT_LABELS = {"KUPUJ": "🟢 KUPUJ", "NEGOCJUJ": "🟡 NEGOCJUJ", "ODPUŚĆ": "🔴 ODPUŚĆ"}
 # status oferty w procesie agenta (flagi z src/wycena.apply_ai)
-AI_STATUS = {"ai_kupuj": "🟢 potwierdzona", "ai_negocjuj": "🟡 tylko po negocjacji", "ai_odpusc": "🔴 odrzucona",
-             "ai_wstepnie_tak": "✅ wstępnie OK", "ai_wstepnie_nie": "❌ odrzucona wstępnie"}
-FLAG_LABELS = {
-    "sa_tansze": "są tańsze (ten sam model)",
-    "uszkodzony": "uszkodzony", "uszkodzony_opis": "uszkodzony (wg opisu)", "podejrzana": "podejrzanie tanio",
-    "podrobka": "podróbka/zamiennik", "podrobka_wg_zdjec": "podróbka wg zdjęć (AI)", "zuzyty": "zużyty (<80%)",
-    "kilka_sztuk": "kilka sztuk", "cena_za_komplet": "cena za komplet", "typ_niepewny": "typ niepewny",
-    "zewnetrzny": "zewnętrzny", "z_dodatkami": "z dodatkami", "brak_pojemnosci": "brak pojemności",
-    "zdjecia_stockowe": "zdjęcia katalogowe (AI)", "dane_ze_zdjec": "dane ze zdjęć (AI)",
-    "niezgodnosc_pojemnosci": "⚠️ pojemność na zdjęciu ≠ w tytule", "niezgodnosc_typu": "⚠️ typ na zdjęciu ≠ w tytule",
-    "niezgodnosc_kondycji": "⚠️ kondycja na zdjęciu ≠ w opisie", "niezgodnosc_godzin": "⚠️ godziny na zdjęciu ≠ w opisie",
-    "slaba_karta": "karta słabsza niż GTX 1060", "stary_tani": "stary i bardzo tani", "karta_koparkowa": "karta koparkowa",
-    "karta_laptopowa": "moduł z laptopa (MXM)", "cyrylica_w_tytule": "cyrylica w tytule", "handlarz": "handlarz / gotowiec",
-    "niekompletny": "niekompletny", "maly_zysk": "mały zysk w zł", "za_drogi": "powyżej limitu ceny",
-    "podejrzana_recznie": "podejrzana (oznaczona ręcznie)",
-    **{k: v for k, v in AI_STATUS.items()},
-}
+# etykiety flag – wspólne ze wtyczką na OLX (src/werdykt.py)
+from src.werdykt import AI_STATUS, FLAG_LABELS  # noqa: E402,F401
 COND_SHORT = {"Nowe": "nowy", "Używane": "używany", "Uszkodzone": "uszkodzony"}
 ROW_H = 30                                   # wysokość wiersza w tabelach (gęsto, ale czytelnie)
 

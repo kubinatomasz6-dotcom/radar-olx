@@ -9,7 +9,7 @@ Format (klucze skrócone – plik idzie do przeglądarki):
   za (komputery: suma części), c = koszt z dostawą, vs = % względem rynku, pw = pewność, k = pozycja cennika (te same
   części), n = sprzedanych w oknie, d = dni do sprzedaży, t = tytuł, cena, m = miasto, u = link (bez https://www.olx.pl),
   fl = flagi ryzyka, pc = komputer: części {cpu, gpu, ram_gb, dyski, czesci, wartosc_czesci, brakuje, rentownosc}.
-  sp = ostatnie sprzedaże pozycji (do 3): [nazwa, cena, data, dni wystawienia].
+  sp = ostatnie sprzedaże pozycji (do 3): [nazwa, cena, data, dni wystawienia]; fl (główny) = etykiety flag jak na stronie.
 
     python -m src.oceny            -> data/online/oceny.json.gz (+ rozmiar, liczba ofert)
 """
@@ -79,7 +79,8 @@ def zbuduj(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
         if kl in klucze and len(sp.setdefault(kl, [])) < 3:
             sp[kl].append([nazwa, _liczba(cena), (kiedy or "")[:10], _liczba(dni)])
     now = now or datetime.now(timezone.utc)
-    return {"v": 1, "t": now.isoformat(timespec="seconds"), "o": oferty, "sp": sp}
+    etykiety = {f: werdykt.FLAG_LABELS.get(f, f) for f in FLAGI}
+    return {"v": 1, "t": now.isoformat(timespec="seconds"), "o": oferty, "sp": sp, "fl": etykiety}
 
 
 def zapisz(dest: Path, src: Path | None = None) -> dict:

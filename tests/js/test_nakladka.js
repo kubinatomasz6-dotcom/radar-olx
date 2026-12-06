@@ -1,0 +1,130 @@
+// Nakładka Radaru na OLX (deploy/radar_nakladka.js, bot v3.9) w Node na sztucznej stronie OLX (uruchamia
+// tests/test_nakladka_olx.py): plik ocen z „chmury” (gzip, jak src/oceny.py) -> lista ofert: „Zsynchronizowane”,
+// werdykt, zysk; oferta spoza bazy bez zmian; strona komputera: 3 moduły (opłacalność, części, te same części).
+'use strict';
+const assert = require('assert');
+const fs = require('fs');
+const path = require('path');
+const vm = require('vm');
+const zlib = require('zlib');
+
+const ROOT = path.join(__dirname, '..', '..');
+const kod = [fs.readFileSync(path.join(ROOT, 'deploy', 'radar_menu.js'), 'utf8'),
+             fs.readFileSync(path.join(ROOT, 'deploy', 'radar_nakladka.js'), 'utf8')].join('\n');
+
+// --- minimalny DOM: elementy z atrybutami, dziećmi, closest/querySelector po prostych selektorach ---
+function El(tag, attrs = {}) {
+  const e = { tag, attrs: { ...attrs }, children: [], parentElement: null, style: {}, dataset: {}, html: '', id: attrs.id || '' };
+  if (attrs['data-rn']) e.dataset.rn = attrs['data-rn'];
+  e.appendChild = c => { c.parentElement = e; e.children.push(c); return c; };
+  e.insertBefore = (c, ref) => { c.parentElement = e; e.children.splice(Math.max(0, e.children.indexOf(ref)), 0, c); return c; };
+  e.insertAdjacentHTML = (pos, h) => { e.html += h; };
+  e.remove = () => { if (e.parentElement) e.parentElement.children.splice(e.parentElement.children.indexOf(e), 1); };
+  e.matches = sel => sel.split(',').some(s => pasuje(e, s.trim()));
+  e.closest = sel => { for (let x = e; x; x = x.parentElement) if (x.matches(sel)) return x; return null; };
+  e.querySelectorAll = sel => wszystkie(e).filter(x => x !== e && x.matches(sel));
+  e.querySelector = sel => e.querySelectorAll(sel)[0] || null;
+  Object.defineProperty(e, 'innerHTML', { set(v) { e.html = v; }, get: () => e.html });
+  Object.defineProperty(e, 'href', { get: () => e.attrs.href });
+  return e;
+}
+const wszystkie = e => [e, ...e.children.flatMap(wszystkie)];
+function pasuje(e, s) {
+  let m;
+  if ((m = s.match(/^\[([\w-]+)="([^"]*)"\]$/))) return (m[1] === 'data-rn' ? e.dataset.rn : e.attrs[m[1]]) === m[2];
+  if ((m = s.match(/^a\[href\*="([^"]+)"\]$/))) return e.tag === 'a' && String(e.attrs.href || '').includes(m[1]);
+  if ((m = s.match(/^#([\w-]+)$/))) return e.id === m[1];
+  if (s.startsWith('[data-rn]:not')) return e.dataset.rn && e.dataset.rn !== '-' && e.dataset.rn !== 'rzad';
+  if (s === '[data-rn]') return 'rn' in e.dataset;
+  if (s === '[data-rnz]') return false;
+  return false;
+}
+function karta(id, href, tytul) {
+  const k = El('div', { 'data-cy': 'l-card', id: String(id) });
+  const tresc = k.appendChild(El('div'));
+  tresc.appendChild(El('h4', { 'data-cy': 'ad-card-title' }));
+  tresc.appendChild(El('a', { href }));
+  k.appendChild(El('a', { href }));
+  return k;
+}
+
+const PC = 1117000001, RAM = 1117000002, OBCA = 1117000003, CPU = 1117000004;
+const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_tansze: 'są tańsze (ten sam model)' },
+  o: {
+    [PC]: { s: 'o', p: 'komputery', w: 'k', z: 170, v: 750, c: 505, vs: -40, pw: 'niska', k: 'komputery|pelna|i5-8400|16',
+            t: 'Komputer DELL i5-8400 16 GB', cena: 490, m: 'Szamotuły', u: '/d/oferta/komputer-dell-CID99-IDQaXBQ.html',
+            pc: { cpu: 'i5-8400', cpu_key: 'Intel i5-8400', ram_gb: 16, ddr: 'DDR4', dyski: [{ gb: 256, typ: 'SSD' }],
+                  czesci: { procesor: 80, RAM: 350, dyski: 120, reszta: 200 }, wartosc_czesci: 750 } },
+    [RAM]: { s: 'o', p: 'ram', w: 'p', z: -3, v: 45, c: 55, k: 'ram|model|DDR4 8GB', n: 14, t: 'RAM DDR4 8GB', cena: 40, m: 'Radomsko',
+             u: '/d/oferta/ram-ddr4-CID99-IDabc123.html', fl: ['sa_tansze'] },
+    [CPU]: { s: 'o', p: 'procesory', w: 'n', z: 20, v: 120, k: 'procesory|model|Intel i5-8400', t: 'Procesor i5-8400', cena: 90,
+             m: 'Kraków', u: '/d/oferta/i5-8400-CID99-IDcpu1.html' },
+  },
+  sp: { 'ram|model|DDR4 8GB': [['DDR4 8GB', 42, '2026-12-01', 3]] } };
+
+(async () => {
+  const gm = new Map(), notatki = [];
+  const body = El('body'), lista = body.appendChild(El('main'));
+  for (const [id, u] of [[PC, dane.o[PC].u], [RAM, dane.o[RAM].u], [OBCA, '/d/oferta/obca-CID99-IDzzz.html']])
+    lista.appendChild(karta(id, 'https://www.olx.pl' + u));
+  const ctx = {
+    console, Date, Math, JSON, Promise, Blob, Response, DecompressionStream, Uint8Array, URL, atob, btoa, String, Object,
+    setTimeout: f => setImmediate(f), setInterval: () => 1, clearInterval() {},
+    getComputedStyle: () => ({ position: 'static' }),
+    location: { href: 'https://www.olx.pl/elektronika/komputery/' },
+    document: { body, createElement: t => El(t), getElementById: id => wszystkie(body).find(x => x.id === id) || null,
+                querySelectorAll: s => body.querySelectorAll(s), querySelector: s => body.querySelector(s) },
+    MutationObserver: function () { this.observe = () => {}; },
+    GM_getValue: (k, d) => (gm.has(k) ? gm.get(k) : d), GM_setValue: (k, v) => gm.set(k, v),
+    now: () => Date.now(), get: (k, d) => (gm.has(k) ? gm.get(k) : d), set: (k, v) => gm.set(k, v),
+    note: (m, k) => notatki.push([m, k]), PANEL_URL: 'https://radar.example',
+    CHM: { repo: 'x/radar-dane', token: 't' }, GH_API: 'https://api.github.com',
+    gh: async (m, u) => (/releases\/tags\/oceny$/.test(u) ? { status: 200, text: JSON.stringify({ assets: [{ id: 7, name: 'oceny.json.gz', updated_at: 'T1' }] }) } : { status: 404, text: '' }),
+    GM_xmlhttpRequest: req => { assert.ok(/releases\/assets\/7$/.test(req.url) && req.responseType === 'arraybuffer');
+      const gz = zlib.gzipSync(Buffer.from(JSON.stringify(dane)));
+      setImmediate(() => req.onload({ status: 200, response: gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.length) })); },
+  };
+  ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
+  vm.createContext(ctx);
+  vm.runInContext(kod + '\nthis.T = { radarNakladka, rnKarty, rnStrona, wczytajOceny };', ctx, { filename: 'nakladka.js' });
+
+  await ctx.T.radarNakladka();
+  await new Promise(r => setTimeout(r, 50));
+  assert.ok(notatki.some(([m]) => /nowe oceny \(3 ofert\)/.test(m)), 'plik ocen pobrany i rozpakowany: ' + JSON.stringify(notatki));
+  assert.ok(gm.get('rn_oceny_gz') && gm.get('rn_oceny_at') === 'T1', 'plik zapamiętany (bez pobierania przy każdej stronie)');
+
+  const [kPc, kRam, kObca] = lista.children;
+  assert.strictEqual(kPc.dataset.rn, String(PC));
+  assert.ok(/Zsynchronizowane/.test(kPc.html), 'plakietka');
+  assert.strictEqual(kObca.dataset.rn, '-', 'oferta spoza bazy: bez plakietki');
+  assert.ok(!/Zsynchronizowane/.test(kObca.html));
+  const rzad = kPc.children[0].children.find(x => x.dataset.rn === 'rzad');
+  assert.ok(rzad && /kupuj/.test(rzad.html) && /\+170 zł/.test(rzad.html) && /sprzedamy za/.test(rzad.html), 'werdykt i zysk pod tytułem');
+  assert.ok(/#23E5DB/i.test(kPc.style.boxShadow), 'ramka „kupuj” w turkusie OLX');
+  const rzadRam = kRam.children[0].children.find(x => x.dataset.rn === 'rzad');
+  assert.ok(/pomiń · cena rynkowa/.test(rzadRam.html) && /−3 zł/.test(rzadRam.html));
+  assert.ok(!/border-radius:(1[0-9]|[5-9])px/.test(rzad.html), 'paleta OLX: kanciaste rogi');
+  const pasek = ctx.document.getElementById('radar-pasek');
+  assert.ok(pasek && /2 z 3/.test(pasek.html) && /<b>1<\/b> do kupienia/.test(pasek.html), 'pasek podsumowania: ' + (pasek && pasek.html));
+
+  // strona ogłoszenia komputera: moduły przed opisem
+  const tresc = body.appendChild(El('div'));
+  const opis = tresc.appendChild(El('div', { 'data-cy': 'ad_description' }));
+  ctx.location.href = 'https://www.olx.pl' + dane.o[PC].u;
+  ctx.T.rnStrona();
+  const box = tresc.children[0];
+  assert.strictEqual(box.id, 'radar-moduly');
+  assert.strictEqual(tresc.children[1], opis, 'moduły tuż przed opisem');
+  for (const t of ['Opłacalność', 'Wycena części zestawu', 'Te same części na OLX', 'Zsynchronizowane', 'Suma części osobno', '750 zł', 'i5-8400', 'Procesor i5-8400'])
+    assert.ok(box.html.includes(t), 'moduły: brak „' + t + '”');
+  assert.ok(box.html.includes('https://radar.example/oferta?id=' + PC), 'link do Radaru');
+  ctx.T.rnStrona();
+  assert.strictEqual(tresc.children.filter(x => x.id === 'radar-moduly').length, 1, 'bez dublowania przy odświeżeniu');
+
+  // RAM: flagi z etykietą jak na stronie, ostatnie sprzedaże
+  ctx.location.href = 'https://www.olx.pl' + dane.o[RAM].u;
+  ctx.T.rnStrona();
+  const box2 = tresc.children.find(x => x.id === 'radar-moduly');
+  assert.ok(/są tańsze \(ten sam model\)/.test(box2.html) && /Ostatnio sprzedane/.test(box2.html) && !/Wycena części/.test(box2.html));
+  console.log('ok');
+})().catch(e => { console.error(e); process.exit(1); });
