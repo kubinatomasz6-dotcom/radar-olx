@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🎯 Bot OLX v3.26: skan i „opłacalne” dokładnie z listy, którą widzisz na OLX – podmień skrypt
+„Synchronizuj tę kategorię” skanuje teraz 25 stron dokładnie tej listy, którą pokazuje OLX: z Twoimi filtrami (przesyłka, stan, lokalizacja, prywatne/firmowe, cena) i sortowaniem. „Pokaż tylko opłacalne” bierze wyłącznie oferty z ostatniego skanu tej listy, w kolejności OLX. Starych ofert z bazy, których w skanie nie było (często już usuniętych), nie pokazuje. Gdy zmienisz filtr OLX bez nowego skanu, opłacalne biorą skan samej kategorii i nakładają na niego filtr; karta pisze wtedy „w skanie kategorii + filtry OLX”. Bez żadnego skanu karta prosi najpierw o synchronizację. Podmień skrypt: Update danych → OLX v3.26.
+
 ## 06.12 – 🚚 Bot OLX v3.25: „Tylko z przesyłką” zmienia listę opłacalnych – podmień skrypt
 OLX zapisuje „Tylko z przesyłką” w adresie inaczej niż pozostałe filtry, więc wtyczka go nie widziała. Po zaznaczeniu przesyłki „Pokaż tylko opłacalne” dalej pokazywało liczbę i oferty z całej listy. Teraz liczba w przycisku od razu pokazuje opłacalne z przesyłką OLX, a lista zawiera tylko je. Dopełnianie „Śledzone” też szuka tylko ofert z przesyłką. Podmień skrypt: Update danych → OLX v3.25.
 

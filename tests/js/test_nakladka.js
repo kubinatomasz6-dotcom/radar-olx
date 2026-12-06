@@ -275,20 +275,28 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     9106: { s: 'o', p: 'karty_graficzne', w: 'k', z: 150, v: 500, t: 'RX  6600', cena: 350, m: 'Łódź', u: '/d/oferta/rx-again-CID99-IDk6.html', kat: 2184, ts: iso(30), st: 'Używane' },
     9104: { s: 'v', p: 'karty_graficzne', w: 'k', z: 90, v: 400, t: 'GTX z Vinted', cena: 250, u: '/x', kat: 2184, ts: iso(3) } } };
   wersja = 'T3'; gm.set('rn_oceny_spr', 0); await ctx.T.wczytajOceny();
-  opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null });
+  opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null, key: 'K', keyBase: 'K' });
   klik('pokaz:wszystkie');
   strona(2, 40, 41, 42, 43); ctx.T.rnKarty(); ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(/data-rnsync="opl"/.test(pasek.html) && /Pokaż tylko opłacalne <span[^>]*>· 2 w całej liście/.test(pasek.html), 'przycisk z liczbą z całej listy: ' + pasek.html);
+  assert.ok(/najpierw zsynchronizuj tę listę/.test(pasek.html), 'bez skanu tej listy nie ma opłacalnych ze starej bazy: ' + pasek.html);
+  ctx.T.czyscMsg(); klik('opl');
+  assert.ok(/page=2/.test(ctx.location.href) && !lista.children.some(k => k.dataset.rnopl), 'bez skanu: tylko komunikat');
+  // skan 25 stron tej listy (kolejność OLX): tylko te oferty wchodzą do „opłacalnych”; 9107 jest w bazie, ale nie w skanie
+  plik.o[9107] = { s: 'o', p: 'karty_graficzne', w: 'k', z: 500, v: 900, t: 'Stara RTX', cena: 400, m: 'Kielce', u: '/d/oferta/stara-CID99-IDk7.html', kat: 2184, ts: iso(0.5) };
+  wersja = 'T3b'; gm.set('rn_oceny_spr', 0); await ctx.T.wczytajOceny();
+  gm.set('rn_skan', { K: { t: Date.now() - 60e3, ids: ['9102', '9101', '9103', '9104', '9106', '9105'] } });
+  ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/data-rnsync="opl"/.test(pasek.html) && /Pokaż tylko opłacalne <span[^>]*>· 2 w skanie tej listy/.test(pasek.html), 'przycisk z liczbą ze skanu: ' + pasek.html);
   klik('opl');
   assert.ok(!/page=/.test(ctx.location.href), 'przejście na 1. stronę listy: ' + ctx.location.href);
   strona(1, 0, 1, 2, 3); ctx.T.rnKarty(); ctx.T.rnPasek(rnIleTeraz());
   const opl = lista.children.filter(k => k.dataset.rnopl === '1');
-  assert.deepStrictEqual(opl.map(k => k.id), ['9102', '9101'], 'tylko „kupuj” z tej kategorii (bez Vinted, bez powtórzonej oferty), najnowsze najpierw');
+  assert.deepStrictEqual(opl.map(k => k.id), ['9102', '9101'], 'tylko „kupuj” ze skanu tej listy (bez Vinted, bez powtórzonej, bez spoza skanu), kolejność OLX');
   assert.ok(opl.every(k => !k.textContent.includes(STRUMIEN[0].title)) && wszystkie(opl[1]).some(x => x.tag === 'h4' && x.textContent === 'RTX 3070 Ti'), 'tytuł oferty, nie karty-wzoru: ' + opl.map(k => k.textContent));
   assert.ok(widoczne().length === 2 && widoczne().every(k => k.dataset.rnopl === '1'), 'reszta schowana');
   assert.ok(opl[0].textContent.includes('RX 6600') && opl[0].textContent.includes('350 zł') && opl[0].textContent.includes('Łódź') &&
             wszystkie(opl[0]).some(x => x.tag === 'img' && x.attrs.src === 'https://img/k2;s=400x300'), 'karta z danymi z bazy: ' + opl[0].textContent);
-  assert.ok(/Tylko opłacalne: 2 z całej listy/.test(pasek.html) && /data-rnsync="opl-wyjdz"/.test(pasek.html), 'stan w karcie: ' + pasek.html);
+  assert.ok(/Tylko opłacalne: 2 ze skanu tej listy/.test(pasek.html) && /data-rnsync="opl-wyjdz"/.test(pasek.html), 'stan w karcie: ' + pasek.html);
   assert.ok(/kupuj/.test(opl[0].children[0].children.find(x => x.dataset.rn === 'rzad').html), 'werdykt na karcie');
   klik('opl-wyjdz');
   assert.ok(!lista.children.some(k => k.dataset.rnopl) && widoczne().length === 4, 'Wróć do listy: zwykła strona OLX: ' + JSON.stringify(lista.children.map(k => [k.id, k.style.display, k.dataset.rnopl, k.dataset.rnfill, k.dataset.rnbylo])) + gm.get('rn_pokaz'));
@@ -298,9 +306,9 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     9105: { s: 'o', p: 'karty_graficzne', w: 'k', z: 200, v: 900, t: 'RTX 3060 nowa', cena: 500, m: 'Warszawa', u: '/d/oferta/rtx3060-CID99-IDk5.html', kat: 2184, ts: iso(8), st: 'Nowe', b: 1, dl: 1, lm: 'warszawa', lw: 'mazowieckie' } } };
   wersja = 'T4'; gm.set('rn_oceny_spr', 0); await ctx.T.wczytajOceny();
   const BAZA = 'https://www.olx.pl/elektronika/komputery/podzespoly-i-czesci/karty-graficzne/';
-  const oplDla = (lok, qs) => { opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null, lok });
+  const oplDla = (lok, qs) => { opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null, lok, key: lok || qs ? `K|${lok || ''}|${qs}` : 'K', keyBase: 'K' });
     ctx.location.href = BAZA + (lok ? lok + '/' : '') + (qs ? '?' + qs : ''); return ctx.T.rnOplLista().map(([id]) => id); };
-  assert.deepStrictEqual(oplDla(null, ''), ['9102', '9101', '9105'], 'bez filtrów OLX: wszystkie, najnowsze najpierw');
+  assert.deepStrictEqual(oplDla(null, ''), ['9102', '9101', '9105'], 'bez filtrów OLX: cały skan, kolejność OLX');
   assert.deepStrictEqual(oplDla('lodzkie', ''), ['9102'], 'województwo z adresu');
   assert.deepStrictEqual(oplDla('warszawa', ''), ['9105'], 'miasto z adresu');
   assert.deepStrictEqual(oplDla(null, 'search%5Bfilter_enum_state%5D%5B0%5D=new'), ['9105'], 'stan: nowe');
@@ -311,13 +319,23 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.deepStrictEqual(oplDla(null, 'search%5Bphotos%5D=1'), ['9102', '9101'], 'tylko ze zdjęciem');
   assert.deepStrictEqual(oplDla(null, 'courier=1&search%5Border%5D=created_at%3Adesc'), ['9105'], '„Tylko z przesyłką” z adresu OLX (courier=1)');
   klik('pokaz:wszystkie'); ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(/Pokaż tylko opłacalne <span[^>]*>· 1 w całej liście/.test(pasek.html), 'zmiana filtra OLX -> nowa liczba opłacalnych w karcie: ' + pasek.html);
+  assert.ok(/Pokaż tylko opłacalne <span[^>]*>· 1 w skanie kategorii \+ filtry OLX/.test(pasek.html), 'zmiana filtra OLX bez nowego skanu -> filtr nałożony na skan kategorii: ' + pasek.html);
+  // skan dokładnie tej listy (z przesyłką) ma pierwszeństwo: jego oferty, w jego kolejności
+  gm.set('rn_skan', { ...gm.get('rn_skan'), 'K||courier=1&search%5Border%5D=created_at%3Adesc': { t: Date.now(), ids: ['9101', '9105'] } });
+  assert.deepStrictEqual(ctx.T.rnOplLista().map(([id]) => id), ['9101', '9105'], 'skan tej listy: dokładnie to, co OLX pokazał z filtrami');
+  ctx.T.rnPasek(rnIleTeraz()); assert.ok(/· 2 w skanie tej listy/.test(pasek.html), 'opis: skan tej listy');
+  // synchronizacja dostaje filtry OLX tej listy (bot skanuje 25 stron dokładnie tej listy)
+  let filtrySync = null; const startPrzed = opc.sync.start; opc.sync.start = f => { filtrySync = f; return 'zajety'; };
+  ctx.T.czyscMsg(); klik('start'); await new Promise(r => setTimeout(r, 20));
+  assert.ok(filtrySync && filtrySync.api.some(([k, v]) => k === 'courier' && v === '1') && filtrySync.sort === 'created_at:desc' &&
+            !filtrySync.api.some(([k]) => k === 'category_id'), 'filtry do synchronizacji: ' + JSON.stringify(filtrySync));
+  opc.sync.start = startPrzed;
   assert.strictEqual(Object.fromEntries(ctx.T.rnLista().api).courier, '1', 'przesyłka też w zapytaniu dopełniania');
   assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Aasc'), ['9102', '9105', '9101'], 'sortowanie OLX: od najtańszych');
   assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Adesc'), ['9101', '9105', '9102'], 'sortowanie OLX: od najdroższych');
   oplDla('mazowieckie', 'search%5Bfilter_enum_state%5D%5B0%5D=new&search%5Bfilter_enum_brand%5D%5B0%5D=nvidia');
   klik('opl'); ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(/Tylko opłacalne: 1 z całej listy/.test(pasek.html) && /Filtry OLX: mazowieckie · Nowe · pominięte: filter_enum_brand/.test(pasek.html), 'opis filtrów OLX w karcie: ' + pasek.html);
+  assert.ok(/Tylko opłacalne: 1 ze skanu kategorii \(25 stron\)/.test(pasek.html) && /Filtry OLX: mazowieckie · Nowe · pominięte: filter_enum_brand/.test(pasek.html), 'opis filtrów OLX w karcie: ' + pasek.html);
   klik('opl-wyjdz');
   // dopełnianie „Śledzone”: filtry OLX idą do zapytania (lokalizacja -> id z danych strony, promień, prywatne/firmowe)
   const skrypt = body.appendChild(El('script')); skrypt.html = 'window.__PRERENDERED_STATE__="{\\"location\\":{\\"cityName\\":\\"Kraków\\",\\"cityId\\":8959,\\"cityNormalizedName\\":\\"krakow\\",\\"regionId\\":4}}"';

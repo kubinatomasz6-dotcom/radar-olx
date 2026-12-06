@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.25
+// @version      3.26
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.25';
+const WERSJA = '3.26';
 
 const PROFILE = {
   dyski: [
@@ -175,7 +175,8 @@ const OLX = (() => {
       u.searchParams.set('limit', CFG.pageSize);
       u.searchParams.set('category_id', job.categoryId);
       if (job.query) u.searchParams.set('query', job.query);
-      u.searchParams.set('sort_by', 'created_at:desc');
+      u.searchParams.set('sort_by', job.sort || 'created_at:desc');
+      for (const [k, v] of job.api || []) u.searchParams.append(k, v);   // filtry OLX z oglądanej listy (synchronizacja z wtyczki)
       if (from != null) u.searchParams.set('filter_float_price:from', from);
       if (to != null) u.searchParams.set('filter_float_price:to', to);
       if (from == null && job.from != null) u.searchParams.set('filter_float_price:from', job.from);   // filtr ceny ze strony
@@ -721,20 +722,24 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const nazwa = (Object.values(KATEGORIE).find(k => k.id === id) || {}).nazwa || slug;
       const query = q ? decodeURIComponent(q.slice(2)).replace(/-/g, ' ') : null;
       const from = num('search[filter_float_price:from]'), to = num('search[filter_float_price:to]');
+      // pozostałe filtry OLX (przesyłka, stan, sortowanie, lokalizacja…) – osobny klucz: każda lista ma swój skan 25 stron
+      const filtry = [...sp].filter(([k]) => k !== 'page' && !/filter_float_price/.test(k)).map(x => x.join('=')).sort().join('&');
+      const keyBase = `strona:${id}:${query || ''}:${from ?? ''}:${to ?? ''}`;
       return { name: nazwa + (query ? `, fraza "${query}"` : '') + (from != null || to != null ? `, ${from ?? 0}–${to ?? '∞'} zł` : ''),
-               key: `strona:${id}:${query || ''}:${from ?? ''}:${to ?? ''}`, categoryId: id, query, from, to, lok,
+               key: lok || filtry ? `${keyBase}|${lok || ''}|${filtry}` : keyBase, keyBase, categoryId: id, query, from, to, lok,
                allowedCats: [id, ...(PODKATEGORIE[id] || [])] };
     }
     let syncStan = null;                                   // { strona, ofert, z, koniec, wynik } – do paska na stronie
-    async function syncStrona() {
+    async function syncStrona(opc) {                     // opc (z wtyczki): { api: [[k, v]], sort } – te same filtry co lista OLX
       const job = kategoriaStrony();
+      if (job && opc && opc.api) { job.api = opc.api; job.sort = opc.sort || null; }
       if (!job) { note('Synchronizacja: ta strona nie jest listą kategorii, którą śledzi Radar', 'warn'); return 'to nie jest lista kategorii Radaru'; }
       if (busy || cur) { note('Synchronizacja: bot właśnie pobiera – spróbuj za chwilę', 'warn'); return 'zajety'; }
       if (now() < (+get('olx_przerwa_do', 0) || 0)) { note('Synchronizacja: przerwa po odmowie OLX – spróbuj później', 'warn'); return 'przerwa po odmowie OLX – spróbuj później'; }
       busy = true;
       if (!(await claimLock())) { busy = false; note('Synchronizacja: inna karta OLX właśnie pobiera', 'warn'); return 'zajety'; }
       const beat = setInterval(puls, 30e3);
-      syncStan = { nazwa: job.name, start: now(), faza: 'pobieram', strona: 0, ofert: 0, z: 25, koniec: false, wynik: '', wyslane: 0, nowe: 0, blad: '' };
+      syncStan = { nazwa: job.name, klucz: job.key, start: now(), faza: 'pobieram', strona: 0, ofert: 0, z: 25, koniec: false, wynik: '', wyslane: 0, nowe: 0, blad: '' };
       cur = { profil: 'strona', mode: 'quick', ads: 0, requests: 0, total: null, startedAt: now(), lastAt: now(), queue: '' };
       note(`Synchronizacja kategorii z tej strony: ${job.name} (do 25 stron)`);
       try {
@@ -759,6 +764,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         const poza = out.ads.filter(a => !wGrupach.has(a.id)).map(a => [String(a.id), a.url || '']);   // działy, których nie śledzimy
         syncStan.poza = poza;
         const pominiete = poza.length;
+        syncStan.skan = out.ads.map(a => String(a.id));   // cała lista w kolejności OLX (do „Pokaż tylko opłacalne”)
         Object.assign(syncStan, { wyslane, nowe, oferty, przerwano: !!syncStan.stop, blad: out.error && !out.ads.length ? out.error : bledy.join('; ') });
         syncStan.wynik = out.error && !out.ads.length ? `błąd: ${out.error}` :
           `wysłano ${wyslane} ofert (${nowe} spoza Radaru)` + (pominiete ? ` · ${pominiete} z działów, których nie śledzimy` : '') + (bledy.length ? ` · ${bledy.join('; ')}` : '');
