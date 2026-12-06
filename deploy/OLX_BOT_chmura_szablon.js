@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.21
+// @version      3.22
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.21';
+const WERSJA = '3.22';
 
 const PROFILE = {
   dyski: [
@@ -714,6 +714,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const slug = [...seg].reverse().find(x => SLUG_KAT[x]);
       if (!slug) return null;
       const q = seg.find(x => x.startsWith('q-'));
+      const lok = seg.slice(seg.lastIndexOf(slug) + 1).find(x => !x.startsWith('q-')) || null;   // np. /warszawa/ – filtr lokalizacji OLX
       const sp = new URLSearchParams(location.search);
       const num = k => { const v = parseFloat(sp.get(k)); return isFinite(v) ? v : null; };
       const id = SLUG_KAT[slug];
@@ -721,7 +722,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const query = q ? decodeURIComponent(q.slice(2)).replace(/-/g, ' ') : null;
       const from = num('search[filter_float_price:from]'), to = num('search[filter_float_price:to]');
       return { name: nazwa + (query ? `, fraza "${query}"` : '') + (from != null || to != null ? `, ${from ?? 0}–${to ?? '∞'} zł` : ''),
-               key: `strona:${id}:${query || ''}:${from ?? ''}:${to ?? ''}`, categoryId: id, query, from, to,
+               key: `strona:${id}:${query || ''}:${from ?? ''}:${to ?? ''}`, categoryId: id, query, from, to, lok,
                allowedCats: [id, ...(PODKATEGORIE[id] || [])] };
     }
     let syncStan = null;                                   // { strona, ofert, z, koniec, wynik } – do paska na stronie

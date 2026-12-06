@@ -8,7 +8,7 @@ Format (klucze skrócone – plik idzie do przeglądarki):
   s = źródło ("o" OLX / "v" Vinted), p = dział, w = werdykt (k/na/n/x/p/b, src/werdykt.KOD), z = zarobek, v = sprzedamy
   za (komputery: suma części), c = koszt z dostawą, vs = % względem rynku, pw = pewność, k = pozycja cennika (te same
   części), n = sprzedanych w oknie, d = dni do sprzedaży, t = tytuł, cena, m = miasto, u = link (bez https://www.olx.pl),
-  fl = flagi ryzyka, pc = komputer: części {cpu, gpu, ram_gb, dyski, czesci, wartosc_czesci, brakuje, rentownosc}.
+  fl = flagi ryzyka; tylko „kupuj”: kat = dział OLX, f = zdjęcie, ts = data wystawienia/odświeżenia, st = stan; pc = komputer: części {cpu, gpu, ram_gb, dyski, czesci, wartosc_czesci, brakuje, rentownosc}.
   sp = ostatnie sprzedaże pozycji (do 3): [nazwa, cena, data, dni wystawienia]; fl (główny) = etykiety flag jak na stronie.
 
     python -m src.oceny            -> data/online/oceny.json.gz (+ rozmiar, liczba ofert)
@@ -30,7 +30,12 @@ OLX = "https://www.olx.pl"
 FLAGI = sorted(jakosc.HOT_BAD | {"sa_tansze"})        # do opisu na stronie oferty; reszta flag zbędna w przeglądarce
 
 QUERY = """
-SELECT o.id, o.profile, o.title, o.url, o.price, o.city, COALESCE(o.zrodlo, 'olx') AS zrodlo,
+SELECT o.id, o.profile, o.title, o.url, o.price, o.city, COALESCE(o.zrodlo, 'olx') AS zrodlo, o.category_id,
+       COALESCE(o.refreshed_at, o.created_at) AS kiedy, o.condition,
+       json_extract(o.raw_json, '$.photos[0].link') AS foto,
+       o.is_business AS firma, o.olx_delivery AS dostawa,
+       json_extract(o.raw_json, '$.location.city.normalized_name') AS lok_m,
+       json_extract(o.raw_json, '$.location.region.normalized_name') AS lok_w,
        c.flags AS cflags, f.flags AS fflags, f.model_key, f.market_median, f.vs_market_pct, f.extra, f.total_cost,
        f.fair_conf, json_extract(f.wycena, '$.zysk_zl') AS wy_zysk, json_extract(f.wycena, '$.klucz') AS klucz,
        json_extract(f.wycena, '$.plynnosc.sprzedanych') AS n_sprz,
@@ -68,6 +73,10 @@ def zbuduj(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
              "pw": r.fair_conf or None, "k": r.klucz or (r.model_key or None), "n": _liczba(r.n_sprz),
              "d": _liczba(r.dni), "t": (r.title or "")[:90], "cena": _liczba(r.price, 2), "m": r.city or None,
              "u": (r.url or "").removeprefix(OLX), "fl": [x for x in r.fl if x in FLAGI] or None}
+        if r.w == "k":                                   # „Pokaż tylko opłacalne” we wtyczce: karta z dział, zdjęciem i datą
+            o.update({"kat": _liczba(r.category_id), "f": r.foto or None, "ts": (r.kiedy or None), "st": r.condition or None,
+                      # pod filtry OLX na liście (lokalizacja w adresie, prywatne/firmowe, przesyłka OLX)
+                      "b": _liczba(r.firma), "dl": _liczba(r.dostawa), "lm": r.lok_m or None, "lw": r.lok_w or None})
         if r.profile == "komputery":
             o["pc"] = {k: e.get(k) for k in PC_POLA if e.get(k) not in (None, [], {})}
         oferty[str(r.id)] = {k: v for k, v in o.items() if v is not None}

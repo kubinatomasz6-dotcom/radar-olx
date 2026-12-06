@@ -85,7 +85,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     setTimeout: f => setImmediate(f), setInterval: () => 1, clearInterval() {},
     getComputedStyle: () => ({ position: 'static' }),
     location: { href: 'https://www.olx.pl/elektronika/komputery/', origin: 'https://www.olx.pl' }, URLSearchParams,
-    sessionStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); } },
+    sessionStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
     document: { body, createElement: t => El(t), getElementById: id => wszystkie(body).find(x => x.id === id) || null,
                 querySelectorAll: s => body.querySelectorAll(s), querySelector: s => body.querySelector(s) },
     MutationObserver: function () { this.observe = () => {}; },
@@ -100,7 +100,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -133,7 +133,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   const uklad = () => ['hd', 'ts', 'sg', 'ak'].every(n => pasek.html.includes(`data-rnsek="${n}"`)) && /width:400px/.test(pasek.style.cssText);
   assert.ok(pasek && uklad() && kafel('w bazie', '2 / 3') && kafel('opłacalne', '1') && kafel('czeka na ocenę', '0'), 'karta: ' + (pasek && pasek.html));
   assert.ok(/Synchronizuj tę kategorię/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'przycisk synchronizacji');
-  assert.ok(/data-rnsync="pokaz:wszystkie"/.test(pasek.html) && /data-rnsync="pokaz:sledzone"/.test(pasek.html) && /data-rnsync="pokaz:oplacalne"/.test(pasek.html), 'Pokaż: Wszystkie · Śledzone · Opłacalne');
+  assert.ok(/data-rnsync="pokaz:wszystkie"/.test(pasek.html) && /data-rnsync="pokaz:sledzone"/.test(pasek.html) && !/pokaz:oplacalne/.test(pasek.html), 'Pokaż: Wszystkie · Śledzone (Opłacalne osobno)');
   const klik = co => pasek.on.click({ target: { closest: () => ({ dataset: { rnsync: co } }) } });
   // strzałka w lewym dolnym rogu: zwija kartę do zakładki „Radar”, kliknięcie zakładki rozwija (zapamiętane)
   assert.ok(/data-rnsync="zwin"/.test(pasek.html) && /left:-11px;bottom:-11px/.test(pasek.html), 'strzałka zwijania');
@@ -141,13 +141,6 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(gm.get('rn_pasek_zwiniety') === true && /data-rnsync="rozwin"/.test(pasek.html) && /Radar · 2\/3 · <span[^>]*>1 opłacalne/.test(pasek.html) && !/Synchronizuj/.test(pasek.html), 'zwinięta: ' + pasek.html);
   klik('rozwin');
   assert.ok(gm.get('rn_pasek_zwiniety') === false && uklad() && /Synchronizuj tę kategorię/.test(pasek.html), 'rozwinięta');
-  // Pokaż: Opłacalne – zostaje tylko zielone „kupuj”; Wszystkie – wraca
-  klik('pokaz:oplacalne');
-  assert.ok(kPc.style.display === '' && kRam.style.display === 'none' && kObca.style.display === 'none' && gm.get('rn_pokaz') === 'oplacalne', 'tylko opłacalne');
-  ctx.T.rnPasek(2);
-  assert.ok(/Widać tylko 1 opłacalne/.test(pasek.html) && /pokaz:oplacalne" style="[^"]*background:#22C55E/.test(pasek.html), 'aktywny zielony segment + komunikat: ' + pasek.html);
-  klik('pokaz:wszystkie');
-  assert.ok(kRam.style.display === '' && kObca.style.display === '', 'wszystkie z powrotem');
   ctx.T.czyscMsg();
   klik('start'); assert.strictEqual(startow, 1);
   ctx.T.rnPasek(2);
@@ -258,15 +251,82 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(lista.children.filter(k => !k.dataset.rnfill).every(k => k.style.display === 'none'), 'oferty ze strony 1 nie powtarzają się');
   assert.strictEqual(w2.length, 40, 'strona 2 też pełna');
   assert.ok(+w2[0].id - 9000 > ostatni && new Set([...w1, ...w2].map(k => k.id)).size === 80, 'strona 2 zaczyna po ostatniej ofercie strony 1');
-  // Opłacalne: tylko „kupuj” z bazy Radaru; koniec listy -> komunikat
-  ctx.T.czyscMsg(); klik('pokaz:oplacalne');
-  await new Promise(r => setTimeout(r, 80));
+  // limit: najwyżej 2 dalsze strony automatycznie, dalej „Szukaj dalej” (3 strony)
+  klik('pokaz:wszystkie');
+  opc.olx.sledzony = ad => ad.id % 10 === 0;                     // mało śledzonych – 2 strony nie wystarczą
+  ctx.sessionStorage._m = {}; zapytania.length = 0; gm.set('rn_uz_zap', []);
+  strona(1, 0, 1, 2, 3);
+  ctx.T.czyscMsg(); klik('pokaz:sledzone'); await new Promise(r => setTimeout(r, 80));
   ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(widoczne().length === 0 && /sprawdzono 2 dalsze strony OLX, żeby nie przeciążać/.test(pasek.html) && /data-rnsync="dalej"/.test(pasek.html), 'limit 2 stron + „Szukaj dalej”: ' + pasek.html);
-  const przed = zapytania.length; klik('dalej'); await new Promise(r => setTimeout(r, 80));
-  assert.ok(zapytania.length - przed <= 3, 'ręcznie: najwyżej 3 kolejne strony: ' + (zapytania.length - przed));
-  // ochrona OLX: wspólny limit 20 zapytań / 10 min i przerwa po każdym błędzie
+  assert.ok(zapytania.length === 3 && widoczne().length < 40 && /sprawdzono 2 dalsze strony OLX, żeby nie przeciążać/.test(pasek.html) && /data-rnsync="dalej"/.test(pasek.html), 'limit 2 stron + „Szukaj dalej”: ' + zapytania.length);
+  klik('dalej'); await new Promise(r => setTimeout(r, 80));
+  assert.ok(zapytania.length === 5, 'ręcznie: kolejne strony do końca listy (200 ofert): ' + zapytania.length);
+  ctx.T.rnPasek(rnIleTeraz()); assert.ok(/To wszystkie pasujące oferty z tej listy/.test(pasek.html), 'koniec listy: ' + pasek.html);
   assert.ok((gm.get('rn_uz_zap') || []).length <= 20, 'limit zapytań');
+  opc.olx.sledzony = ad => ad.category.id !== 9;
+
+  // „Pokaż tylko opłacalne”: z bazy Radaru (bez przeglądania podstron), cała lista naraz na 1. stronie
+  const iso = h => new Date(Date.now() - h * 3600e3).toISOString();
+  plik = { ...dane, t: new Date().toISOString(), o: { ...dane.o,
+    9101: { s: 'o', p: 'karty_graficzne', w: 'k', z: 300, v: 1200, t: 'RTX 3070 Ti', cena: 900, m: 'Poznań', u: '/d/oferta/rtx-CID99-IDk1.html', kat: 2184, ts: iso(5), f: 'https://img/k1;s={width}x{height}', st: 'Używane', b: 0, dl: 0, lm: 'poznan', lw: 'wielkopolskie' },
+    9102: { s: 'o', p: 'karty_graficzne', w: 'k', z: 150, v: 500, t: 'RX 6600', cena: 350, m: 'Łódź', u: '/d/oferta/rx-CID99-IDk2.html', kat: 2184, ts: iso(1), f: 'https://img/k2;s={width}x{height}', st: 'Używane', b: 0, dl: 0, lm: 'lodz', lw: 'lodzkie' },
+    9103: { s: 'o', p: 'ram', w: 'k', z: 80, v: 200, t: 'RAM 32GB', cena: 100, m: 'Gdańsk', u: '/d/oferta/ram-CID99-IDk3.html', kat: 2187, ts: iso(2) },
+    9104: { s: 'v', p: 'karty_graficzne', w: 'k', z: 90, v: 400, t: 'GTX z Vinted', cena: 250, u: '/x', kat: 2184, ts: iso(3) } } };
+  wersja = 'T3'; gm.set('rn_oceny_spr', 0); await ctx.T.wczytajOceny();
+  opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null });
+  klik('pokaz:wszystkie');
+  strona(2, 40, 41, 42, 43); ctx.T.rnKarty(); ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/data-rnsync="opl"/.test(pasek.html) && /Pokaż tylko opłacalne <span[^>]*>· 2 w całej liście/.test(pasek.html), 'przycisk z liczbą z całej listy: ' + pasek.html);
+  klik('opl');
+  assert.ok(!/page=/.test(ctx.location.href), 'przejście na 1. stronę listy: ' + ctx.location.href);
+  strona(1, 0, 1, 2, 3); ctx.T.rnKarty(); ctx.T.rnPasek(rnIleTeraz());
+  const opl = lista.children.filter(k => k.dataset.rnopl === '1');
+  assert.deepStrictEqual(opl.map(k => k.id), ['9102', '9101'], 'tylko „kupuj” z tej kategorii (bez Vinted), najnowsze najpierw');
+  assert.ok(widoczne().length === 2 && widoczne().every(k => k.dataset.rnopl === '1'), 'reszta schowana');
+  assert.ok(opl[0].textContent.includes('RX 6600') && opl[0].textContent.includes('350 zł') && opl[0].textContent.includes('Łódź') &&
+            wszystkie(opl[0]).some(x => x.tag === 'img' && x.attrs.src === 'https://img/k2;s=400x300'), 'karta z danymi z bazy: ' + opl[0].textContent);
+  assert.ok(/Tylko opłacalne: 2 z całej listy/.test(pasek.html) && /data-rnsync="opl-wyjdz"/.test(pasek.html), 'stan w karcie: ' + pasek.html);
+  assert.ok(/kupuj/.test(opl[0].children[0].children.find(x => x.dataset.rn === 'rzad').html), 'werdykt na karcie');
+  klik('opl-wyjdz');
+  assert.ok(!lista.children.some(k => k.dataset.rnopl) && widoczne().length === 4, 'Wróć do listy: zwykła strona OLX: ' + JSON.stringify(lista.children.map(k => [k.id, k.style.display, k.dataset.rnopl, k.dataset.rnfill, k.dataset.rnbylo])) + gm.get('rn_pokaz'));
+
+  // zgodność z filtrami OLX: lokalizacja z adresu, stan, prywatne/firmowe, przesyłka, zdjęcie, sortowanie – niezależnie od Radaru
+  plik = { ...plik, t: new Date().toISOString(), o: { ...plik.o,
+    9105: { s: 'o', p: 'karty_graficzne', w: 'k', z: 200, v: 900, t: 'RTX 3060 nowa', cena: 500, m: 'Warszawa', u: '/d/oferta/rtx3060-CID99-IDk5.html', kat: 2184, ts: iso(8), st: 'Nowe', b: 1, dl: 1, lm: 'warszawa', lw: 'mazowieckie' } } };
+  wersja = 'T4'; gm.set('rn_oceny_spr', 0); await ctx.T.wczytajOceny();
+  const BAZA = 'https://www.olx.pl/elektronika/komputery/podzespoly-i-czesci/karty-graficzne/';
+  const oplDla = (lok, qs) => { opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null, lok });
+    ctx.location.href = BAZA + (lok ? lok + '/' : '') + (qs ? '?' + qs : ''); return ctx.T.rnOplLista().map(([id]) => id); };
+  assert.deepStrictEqual(oplDla(null, ''), ['9102', '9101', '9105'], 'bez filtrów OLX: wszystkie, najnowsze najpierw');
+  assert.deepStrictEqual(oplDla('lodzkie', ''), ['9102'], 'województwo z adresu');
+  assert.deepStrictEqual(oplDla('warszawa', ''), ['9105'], 'miasto z adresu');
+  assert.deepStrictEqual(oplDla(null, 'search%5Bfilter_enum_state%5D%5B0%5D=new'), ['9105'], 'stan: nowe');
+  assert.deepStrictEqual(oplDla(null, 'search%5Bfilter_enum_state%5D%5B0%5D=used&search%5Bfilter_enum_state%5D%5B1%5D=new').length, 3, 'stan: używane lub nowe');
+  assert.deepStrictEqual(oplDla(null, 'search%5Bprivate_business%5D=private'), ['9102', '9101'], 'tylko prywatne');
+  assert.deepStrictEqual(oplDla(null, 'search%5Bprivate_business%5D=business'), ['9105'], 'tylko firmowe');
+  assert.deepStrictEqual(oplDla(null, 'search%5Bcourier%5D=1'), ['9105'], 'z przesyłką OLX');
+  assert.deepStrictEqual(oplDla(null, 'search%5Bphotos%5D=1'), ['9102', '9101'], 'tylko ze zdjęciem');
+  assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Aasc'), ['9102', '9105', '9101'], 'sortowanie OLX: od najtańszych');
+  assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Adesc'), ['9101', '9105', '9102'], 'sortowanie OLX: od najdroższych');
+  oplDla('mazowieckie', 'search%5Bfilter_enum_state%5D%5B0%5D=new&search%5Bfilter_enum_brand%5D%5B0%5D=nvidia');
+  klik('opl'); ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/Tylko opłacalne: 1 z całej listy/.test(pasek.html) && /Filtry OLX: mazowieckie · Nowe · pominięte: filter_enum_brand/.test(pasek.html), 'opis filtrów OLX w karcie: ' + pasek.html);
+  klik('opl-wyjdz');
+  // dopełnianie „Śledzone”: filtry OLX idą do zapytania (lokalizacja -> id z danych strony, promień, prywatne/firmowe)
+  const skrypt = body.appendChild(El('script')); skrypt.html = 'window.__PRERENDERED_STATE__="{\\"location\\":{\\"cityName\\":\\"Kraków\\",\\"cityId\\":8959,\\"cityNormalizedName\\":\\"krakow\\",\\"regionId\\":4}}"';
+  oplDla('krakow', 'search%5Bdist%5D=15&search%5Bprivate_business%5D=private&search%5Bfilter_enum_state%5D%5B0%5D=used');
+  const api = Object.fromEntries(ctx.T.rnLista().api);
+  assert.ok(api.city_id === '8959' && api.distance === '15' && api.owner_type === 'private' && api['filter_enum_state[0]'] === 'used' && api.category_id === '2184', 'filtry OLX w zapytaniu: ' + JSON.stringify(api));
+  // filtr, którego zapytanie nie odtwarza (karty OLX ≠ odpowiedź API) -> bez dopełniania cudzymi ofertami
+  klik('pokaz:wszystkie'); ctx.sessionStorage._m = {}; zapytania.length = 0; gm.set('rn_uz_zap', []);
+  lista.children.slice().forEach(x => x.remove());
+  for (let i = 0; i < 8; i++) lista.appendChild(karta(String(77000 + i), 'https://www.olx.pl/d/oferta/inne-CID99-IDin' + i + '.html', 'Inna ' + i));
+  ctx.T.czyscMsg(); klik('pokaz:sledzone'); await new Promise(r => setTimeout(r, 80));
+  ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(zapytania.length === 1 && !lista.children.some(k => k.dataset.rnfill) && /dopełnianie wyłączone/.test(pasek.html), 'niezgodna lista: tylko ta strona: ' + zapytania.length + pasek.html);
+  skrypt.remove(); klik('pokaz:wszystkie');
+
+  // ochrona OLX: przerwa po każdym błędzie
   const ileZap = zapytania.length;
   ctx.fetch = async () => { zapytania.push({}); return { ok: false, status: 503, json: async () => ({}) }; };
   let odmowy = 0; opc.olx.odmowa = () => { odmowy++; };
@@ -275,7 +335,5 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(odmowy === 1 && zapytania.length === ileZap + 1, 'błąd OLX (503): jedna próba i przerwa, bez dobijania się');
   ctx.T.rnPasek(rnIleTeraz());
   assert.ok(/HTTP 503\) – przerwa 30 min/.test(pasek.html), 'komunikat o przerwie: ' + pasek.html);
-  klik('pokaz:wszystkie');
-  assert.ok(!lista.children.some(k => k.dataset.rnfill) && widoczne().length === 4, 'Wszystkie: bez dopełnienia, karty OLX z powrotem');
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });
