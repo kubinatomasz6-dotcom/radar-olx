@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 📄 Bot OLX v3.20: „Śledzone” i „Opłacalne” zawsze dają pełną stronę – podmień skrypt
+Po wybraniu „Pokaż: Śledzone” albo „Opłacalne” wtyczka nie zostawia dziur na liście OLX. Schowane oferty uzupełnia pasującymi z dalszych stron tej samej listy (te same filtry i sortowanie), aż na stronie jest 40 ofert. Dobrane oferty wyglądają jak zwykłe karty OLX i mają w wierszu Radaru plakietkę „z dalszych stron”. Następna podstrona zaczyna się tam, gdzie skończyła poprzednia, bez powtórek, więc pasujących ofert starcza na mniej podstron. „Śledzone” zna teraz dział każdej oferty od razu, bez synchronizacji. Postęp widać w karcie Radaru („Uzupełniam stronę: 23/40”). Wtyczka robi przerwy 1,5–3 s między stronami i zatrzymuje się, gdy OLX odmówi. „Wszystkie” przywraca zwykłą stronę OLX. Podmień skrypt: Update danych → OLX v3.20.
+
 ## 06.12 – 🎛️ Bot OLX v3.19: nowa karta Radaru na OLX i „Pokaż: Opłacalne” – podmień skrypt
 Długi pasek na dole listy OLX zastąpiła karta Radaru w prawym dolnym rogu. Ma ten sam układ we wszystkich stanach: nagłówek z wiekiem ocen, trzy liczniki (w bazie, opłacalne, czeka na ocenę), przełącznik „Pokaż” i strefę akcji. Synchronizacja (kroki, pasek z procentem, „Zatrzymaj”), wynik i komunikaty pojawiają się w tej strefie, a karta nie zmienia kształtu. Nowy przełącznik „Pokaż: Wszystkie · Śledzone · Opłacalne”: „Opłacalne” zostawia na liście tylko zielone „kupuj”, a „Śledzone” chowa zasilacze, wentylatory i inne działy, których nie śledzimy (zastępuje „Ukryj nieśledzone”). Wybór działa na kolejnych stronach. Strzałka w lewym dolnym rogu dalej zwija kartę do zakładki. Podmień skrypt: Update danych → OLX v3.19.
 

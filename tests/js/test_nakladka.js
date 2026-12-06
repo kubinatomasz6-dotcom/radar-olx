@@ -20,6 +20,12 @@ function El(tag, attrs = {}) {
   e.insertBefore = (c, ref) => { c.parentElement = e; e.children.splice(Math.max(0, e.children.indexOf(ref)), 0, c); return c; };
   e.insertAdjacentHTML = (pos, h) => { e.html += h; };
   e.on = {}; e.addEventListener = (t, f) => { e.on[t] = f; };
+  e.setAttribute = (k, v) => { e.attrs[k] = String(v); if (k === 'id') e.id = String(v); };
+  e.getAttribute = k => (k in e.attrs ? e.attrs[k] : null);
+  e.removeAttribute = k => { delete e.attrs[k]; };
+  e.cloneNode = () => { const c = El(e.tag, { ...e.attrs }); c.id = e.id; Object.assign(c.dataset, e.dataset); Object.assign(c.style, e.style); c.html = e.html;
+                        e.children.forEach(x => c.appendChild(x.cloneNode(true))); return c; };
+  Object.defineProperty(e, 'textContent', { get: () => e.html + e.children.map(x => x.textContent).join(''), set(v) { e.html = String(v); e.children = []; } });
   e.remove = () => { if (e.parentElement) e.parentElement.children.splice(e.parentElement.children.indexOf(e), 1); };
   e.matches = sel => sel.split(',').some(s => pasuje(e, s.trim()));
   e.closest = sel => { for (let x = e; x; x = x.parentElement) if (x.matches(sel)) return x; return null; };
@@ -38,12 +44,16 @@ function pasuje(e, s) {
   if (s.startsWith('[data-rn]:not')) return e.dataset.rn && e.dataset.rn !== '-' && e.dataset.rn !== 'rzad';
   if (s === '[data-rn]') return 'rn' in e.dataset;
   if (s === '[data-rnz]') return false;
+  if (s === 'a[href]') return e.tag === 'a' && !!e.attrs.href;
+  if (/^[a-z0-9]+$/.test(s)) return e.tag === s;
   return false;
 }
 function karta(id, href, tytul) {
   const k = El('div', { 'data-cy': 'l-card', id: String(id) });
   const tresc = k.appendChild(El('div'));
-  tresc.appendChild(El('h4', { 'data-cy': 'ad-card-title' }));
+  tresc.appendChild(El('img', { src: 'stare.jpg' }));
+  tresc.appendChild(El('h4', { 'data-cy': 'ad-card-title' })).html = tytul || '';
+  tresc.appendChild(El('p', { 'data-testid': 'ad-price' })).html = '10 zł';
   tresc.appendChild(El('a', { href }));
   tresc.appendChild(El('p', { 'data-testid': 'location-date' }));
   k.appendChild(El('a', { href }));
@@ -74,7 +84,8 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     console, Date, Math, JSON, Promise, Blob, Response, DecompressionStream, Uint8Array, URL, atob, btoa, String, Object,
     setTimeout: f => setImmediate(f), setInterval: () => 1, clearInterval() {},
     getComputedStyle: () => ({ position: 'static' }),
-    location: { href: 'https://www.olx.pl/elektronika/komputery/' },
+    location: { href: 'https://www.olx.pl/elektronika/komputery/', origin: 'https://www.olx.pl' }, URLSearchParams,
+    sessionStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); } },
     document: { body, createElement: t => El(t), getElementById: id => wszystkie(body).find(x => x.id === id) || null,
                 querySelectorAll: s => body.querySelectorAll(s), querySelector: s => body.querySelector(s) },
     MutationObserver: function () { this.observe = () => {}; },
@@ -209,5 +220,50 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   ctx.T.rnStrona();
   const box2 = tresc.children.find(x => x.id === 'radar-moduly');
   assert.ok(/są tańsze \(ten sam model\)/.test(box2.html) && /Ostatnio sprzedane/.test(box2.html) && !/Wycena części/.test(box2.html));
+  // ---- v3.20: „Śledzone” dopełnia stronę do 40 ofert z dalszych stron OLX; podstrona 2 zaczyna tam, gdzie skończyła 1 ----
+  const STRUMIEN = Array.from({ length: 200 }, (_, i) => ({ id: 9000 + i, title: 'Oferta ' + i, url: `https://www.olx.pl/d/oferta/o-CID99-IDs${i}.html`,
+    category: { id: i % 4 === 3 ? 9 : 2184 }, params: [{ key: 'price', value: { label: `${100 + i} zł`, negotiable: i % 2 === 0 } }, { key: 'state', value: { label: 'Używane' } }],
+    location: { city: { name: 'Kraków' } }, created_time: new Date().toISOString(), photos: [{ link: `https://img/${i};s={width}x{height}` }] }));
+  const zapytania = [];
+  ctx.fetch = async u => { const q = new URL(String(u)).searchParams; zapytania.push(Object.fromEntries(q));
+    const off = +q.get('offset'), lim = +q.get('limit');
+    return { ok: true, status: 200, json: async () => ({ data: STRUMIEN.slice(off, off + lim), metadata: { visible_total_count: STRUMIEN.length } }) }; };
+  opc.olx = { lista: () => ({ categoryId: 2184, query: null }), sledzony: ad => ad.category.id !== 9, pauza: async () => {}, przerwa: () => false, odmowa() {}, zajety: () => false };
+  const strona = (n, ...ofs) => {                  // strona OLX nr n: karty z pozycji (n-1)*40 … (tu: pierwsze 4)
+    lista.children.slice().forEach(x => x.remove());
+    ctx.location.href = `https://www.olx.pl/elektronika/komputery/podzespoly-i-czesci/karty-graficzne/?page=${n}&search%5Border%5D=created_at%3Adesc`;
+    for (const i of ofs) lista.appendChild(karta(String(9000 + i), STRUMIEN[i].url, STRUMIEN[i].title));
+  };
+  const widoczne = () => lista.children.filter(k => k.style.display !== 'none');
+  strona(1, 0, 1, 2, 3);
+  gm.set('rn_pokaz', 'wszystkie'); klik('pokaz:sledzone');
+  await new Promise(r => setTimeout(r, 80));
+  const w1 = widoczne();
+  assert.strictEqual(w1.length, 40, 'strona dopełniona do 40: ' + w1.length);
+  assert.ok(lista.children.find(k => k.id === '9003').style.display === 'none', 'nieśledzona z tej strony schowana (dział z OLX, bez synchronizacji)');
+  assert.ok(w1.every(k => STRUMIEN[+k.id - 9000].category.id !== 9), 'same śledzone');
+  const klon = lista.children.find(k => k.dataset.rnfill === '1');
+  assert.ok(klon && klon.textContent.includes('Oferta 40') && klon.textContent.includes('140 zł') && klon.textContent.includes('Kraków - Dzisiaj o'), 'kopia karty z danymi oferty: ' + (klon && klon.textContent));
+  assert.ok(wszystkie(klon).some(x => x.tag === 'img' && /s=400x300/.test(x.attrs.src)) && wszystkie(klon).filter(x => x.tag === 'a').every(x => x.attrs.href === STRUMIEN[40].url), 'zdjęcie i link oferty');
+  assert.ok(zapytania[0].offset === '0' && zapytania[0].category_id === '2184' && zapytania[0].sort_by === 'created_at:desc' && zapytania[1].offset === '40', 'te same filtry i kolejne strony OLX: ' + JSON.stringify(zapytania.slice(0, 2)));
+  const ostatni = +w1[w1.length - 1].id - 9000;
+  ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/Strona pełna: <b>40<\/b> ofert/.test(pasek.html), 'stan w karcie: ' + pasek.html);
+  // strona 2: karty OLX z pozycji 40–43 były już na stronie 1 -> schowane; dopełnienie od miejsca, gdzie skończyła strona 1
+  strona(2, 40, 41, 42, 43);
+  zapytania.length = 0;
+  ctx.T.rnKarty();
+  await new Promise(r => setTimeout(r, 80));
+  const w2 = widoczne();
+  assert.ok(lista.children.filter(k => !k.dataset.rnfill).every(k => k.style.display === 'none'), 'oferty ze strony 1 nie powtarzają się');
+  assert.strictEqual(w2.length, 40, 'strona 2 też pełna');
+  assert.ok(+w2[0].id - 9000 > ostatni && new Set([...w1, ...w2].map(k => k.id)).size === 80, 'strona 2 zaczyna po ostatniej ofercie strony 1');
+  // Opłacalne: tylko „kupuj” z bazy Radaru; koniec listy -> komunikat
+  ctx.T.czyscMsg(); klik('pokaz:oplacalne');
+  await new Promise(r => setTimeout(r, 80));
+  ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(widoczne().length === 0 && /To wszystkie pasujące oferty z tej listy/.test(pasek.html), 'brak opłacalnych w strumieniu: ' + pasek.html);
+  klik('pokaz:wszystkie');
+  assert.ok(!lista.children.some(k => k.dataset.rnfill) && widoczne().length === 4, 'Wszystkie: bez dopełnienia, karty OLX z powrotem');
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

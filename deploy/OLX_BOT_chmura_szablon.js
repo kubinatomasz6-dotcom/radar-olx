@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.19
+// @version      3.20
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.19';
+const WERSJA = '3.20';
 
 const PROFILE = {
   dyski: [
@@ -1135,6 +1135,10 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     setInterval(() => { if (location.pathname !== lastPath) { lastPath = location.pathname; visitCheck(); } }, 2000);
     tick();
     setInterval(tick, 60e3);
-    radarNakladka({ sync: { start: syncStrona, stan: () => syncStan, mozna: () => !!kategoriaStrony(), stop: () => { if (syncStan) syncStan.stop = true; } } });   // v3.9 nakładka, v3.10 przycisk synchronizacji
+    radarNakladka({ sync: { start: syncStrona, stan: () => syncStan, mozna: () => !!kategoriaStrony(), stop: () => { if (syncStan) syncStan.stop = true; } },
+                    // v3.20: uzupełnianie strony przy filtrze – dział oferty (śledzony?), przerwy jak przy pobieraniu, przerwa po odmowie OLX
+                    olx: { lista: kategoriaStrony, sledzony: ad => !!(KAT_DZIAL[ad.category && ad.category.id] || (ad.category && ad.category.id === 1845 && /ssd/i.test(ad.title || ''))),
+                           pauza: () => OLX.pause(), przerwa: () => now() < (+get('olx_przerwa_do', 0) || 0),
+                           odmowa: () => set('olx_przerwa_do', now() + AUTO.przerwaPoOdmowieMin * 60e3), zajety: () => !!(busy || cur) } });   // v3.9 nakładka, v3.10 synchronizacja
   })();
 }

@@ -106,13 +106,15 @@
         const rzad = document.createElement('div');
         rzad.dataset.rn = 'rzad';
         rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
-        rzad.innerHTML = skin(rnWerdykt(o) + rnZysk(o) +
+        const zDalej = karta.dataset.rnfill === '1' ? `<span style="padding:2px 8px;border-radius:4px;background:${C.chip};color:${C.text};font-weight:600">z dalszych stron</span>` : '';
+        rzad.innerHTML = skin(zDalej + rnWerdykt(o) + rnZysk(o) +
           `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>`);
         rnWstawRzad(karta, rzad);
       }
       rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
       rnFiltruj();
       rnPasek(rnIle);
+      if (rnPokaz() !== 'wszystkie' && !(RN_UZ && RN_UZ.trwa)) rnUzupelnij();
     }
     // v3.12: oferty wysłane „Synchronizuj tę kategorię” – od razu „Zsynchronizowane · ocena za chwilę” (też po F5),
     // aż chmura je oceni (plik ocen) albo minie RN.czekaH. GM: rn_czeka = { id: [czas, token linku] }.
@@ -147,7 +149,7 @@
     function rnFiltruj() {
       const tryb = rnPokaz();
       for (const k of document.querySelectorAll(RN_KARTY)) {
-        const ukryj = (tryb === 'sledzone' && k.dataset.rnpoza === '1') || (tryb === 'oplacalne' && !rnKupuj(k));
+        const ukryj = (tryb !== 'wszystkie' && k.dataset.rnbylo === '1') || (tryb === 'sledzone' && k.dataset.rnpoza === '1') || (tryb === 'oplacalne' && !rnKupuj(k));
         const v = ukryj ? 'none' : '';
         if (k.style.display !== v) k.style.display = v;
       }
@@ -277,8 +279,12 @@
         `background:${jasny ? C.hi : 'transparent'};color:${jasny ? C.text : C.ink};font:700 ${szer ? 13 : 12}px ${FONT};border:${jasny ? '0' : `1px solid ${C.ink}66`}">${t}</button>`;
       const msg = RN_MSG ? `<div style="margin-top:8px;padding:7px 10px;border-radius:4px;background:${C.hi}24;color:${C.hi};font-weight:600;display:flex;gap:6px;align-items:center">${ic('check', 13, 2.6)}${esc(RN_MSG.t)}</div>` : '';
       if (!k) {
+        const uz = rnUzOpis();
         const ak = (mozna ? btn('start', `Synchronizuj tę kategorię <span style="font-weight:500;opacity:.75">· do 25 stron</span>`, true, true)
-                          : `<div style="color:${C.ink}99;padding:9px 0">Synchronizacja działa na liście kategorii OLX</div>`) + msg;
+                          : `<div style="color:${C.ink}99;padding:9px 0">Synchronizacja działa na liście kategorii OLX</div>`) +
+          (uz ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;color:${C.ink}cc">` +
+                (RN_UZ && RN_UZ.trwa ? `<span style="width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid ${C.ink}4d;border-top-color:${C.hi};animation:rnKrec .9s linear infinite;flex:none"></span>` : '') +
+                `<span>${uz}</span></div>` : '') + msg;
         return { hd, ts, sg, akSig: 'idle|' + ak, ak };
       }
       const kol = k.ton === 'bad' ? C.bad : k.ton === 'warn' ? C.warn : k.ton === 'good' ? '#22C55E' : C.hi;
@@ -295,8 +301,9 @@
         `<div style="display:flex;align-items:center;gap:10px"><span style="flex:1;min-width:0;line-height:1.4"><b style="display:block;font-size:13px">${esc(k.tytul)}</b>` +
         `<span data-rnopis style="color:${C.ink}cc">${k.opis}</span></span>` +
         (k.pct != null && k.krok < 3 ? `<b data-rnpct style="color:${kol};font:700 14px ${MONO}">${k.pct}%</b>` : '') +
-        (k.stop ? btn('stop', 'Zatrzymaj') : '') + (k.znowu ? btn('start', 'Synchronizuj ponownie') + btn('zamknij', '✕') : '') + `</div>` + msg;
-      return { hd, ts, sg, akSig: `${k.krok}|${k.ton || ''}|${k.pct == null}|${k.tytul}|${k.stop}|${k.znowu}|${RN_MSG ? RN_MSG.t : ''}`, ak, pct: k.pct, opis: k.opis };
+        (k.stop ? btn('stop', 'Zatrzymaj') : '') + (k.znowu ? btn('start', 'Synchronizuj ponownie') + btn('zamknij', '✕') : '') + `</div>` +
+        (rnUzOpis() ? `<div style="margin-top:8px;color:${C.ink}cc">${rnUzOpis()}</div>` : '') + msg;
+      return { hd, ts, sg, akSig: `${k.krok}|${k.ton || ''}|${k.pct == null}|${k.tytul}|${k.stop}|${k.znowu}|${RN_MSG ? RN_MSG.t : ''}|${rnUzOpis()}`, ak, pct: k.pct, opis: k.opis };
     }
     function rnPasek(ile) {
       let p = document.getElementById('radar-pasek');
@@ -357,12 +364,17 @@
     }
     function rnUstawPokaz(tryb) {
       set('rn_pokaz', tryb); set('rn_ukryj_poza', false);
+      if (RN_UZ) RN_UZ.stop = true;
+      RN_UZ = null;
+      if (tryb === 'wszystkie') rnUsunDopelnienie();
       rnFiltruj();
+      if (tryb !== 'wszystkie') setTimeout(rnUzupelnij, 50);
       const wsz = document.querySelectorAll(RN_KARTY).length, nPoza = rnKartyPoza().length;
       const kup = [...document.querySelectorAll(RN_KARTY)].filter(rnKupuj).length, st2 = RN_OPC.sync.stan();
       if (tryb === 'wszystkie') rnMsg('Widać wszystkie oferty');
       else if (tryb === 'oplacalne') rnMsg(kup ? `Widać tylko ${kup} opłacalne („kupuj”) – ${wsz - kup} schowanych` : 'Na tej stronie nie ma opłacalnych ofert – przejdź dalej albo zsynchronizuj');
-      else if (nPoza) rnMsg(`Schowano ${nPoza} ofert z działów, których nie śledzimy (zasilacze, wentylatory itd.)`);
+      else if (nPoza) rnMsg(`Schowano ${nPoza} ofert z działów, których nie śledzimy – dopełniam stronę z dalszych stron`);
+      else if (RN_OPC.olx) rnMsg('Sprawdzam działy ofert i dopełniam stronę śledzonymi z dalszych stron');
       else if (RN_OPC.sync.mozna() && !(st2 && !st2.koniec)) { rnMsg('Rozpoznaję działy ofert – synchronizuję tę listę, nieśledzone schowają się same'); rnStart(); }
       else rnMsg('Nieśledzone schowają się, gdy tylko ich dział będzie znany');
     }
@@ -370,6 +382,135 @@
       RN_CZ = null; RN_PZ = null; rnCzekajace();                      // ocenione przez chmurę -> już nie „czeka”
       document.querySelectorAll('#radar-moduly,[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
       document.querySelectorAll('[data-rn]').forEach(e => { delete e.dataset.rn; e.style.boxShadow = ''; });
+    }
+
+    // ---------- v3.20: przy filtrze „Śledzone” / „Opłacalne” strona dopełnia się do 40 ofert z dalszych stron ----------
+    // Te same zapytania co strona OLX (/api/v1/offers/, te same filtry i sortowanie), przerwy 1,5–3 s, stop po odmowie OLX.
+    // Dział każdej oferty przychodzi z OLX – „Śledzone” działa bez synchronizacji. Następna podstrona zaczyna tam, gdzie
+    // skończyła poprzednia (sessionStorage rn_wirt), więc pasujących ofert starcza na mniej podstron.
+    const RN_NA_STRONE = 40, RN_MAX_OFFSET = 1000;
+    let RN_UZ = null;                                   // { klucz, strona, trwa, sprawdzone, dodane, koniec, blad, stop }
+    const RN_TOK_ID = {};                               // token linku -> id (z odpowiedzi OLX)
+    const rnIdKarty = k => (k.id && /^\d+$/.test(k.id) ? k.id : null) ||
+      (() => { const a = k.querySelector('a[href*="/d/oferta/"]') || k.querySelector('a[href]'); const t = tokenZ(a && (a.getAttribute ? a.getAttribute('href') : a.href)); return t && (RN_TOK_ID[t] || (RD_TOK && RD_TOK[t])) || null; })();
+    function rnLista() {                                // -> { klucz, strona, api } albo null (to nie lista kategorii)
+      const job = RN_OPC.olx && RN_OPC.olx.lista && RN_OPC.olx.lista(); if (!job) return null;
+      const u = new URL(location.href), sp = u.searchParams, api = new URLSearchParams();
+      api.set('category_id', job.categoryId); if (job.query) api.set('query', job.query);
+      let sort = 'created_at:desc';
+      for (const [k, v] of sp) { const m = k.match(/^search\[([^\]]+)\](.*)$/); if (!m) continue; if (m[1] === 'order') sort = v; else api.append(m[1] + m[2], v); }
+      api.set('sort_by', sort);
+      const strona = Math.max(1, parseInt(sp.get('page') || '1', 10) || 1);
+      sp.delete('page');
+      return { klucz: u.pathname + '?' + [...sp].map(x => x.join('=')).sort().join('&') + '|' + rnPokaz(), strona, api };
+    }
+    const rnWirt = () => { try { return JSON.parse(sessionStorage.getItem('rn_wirt') || '{}'); } catch (e) { return {}; } };
+    const rnWirtZapisz = w => { try { sessionStorage.setItem('rn_wirt', JSON.stringify(w)); } catch (e) { /* pełny sessionStorage – bez pamięci podstron */ } };
+    async function rnApi(api, offset) {
+      if (RN_OPC.olx.przerwa()) { RN_UZ.blad = 'przerwa po odmowie OLX – spróbuj później'; return null; }
+      const u = new URL('/api/v1/offers/', location.origin);
+      for (const [k, v] of api) u.searchParams.append(k, v);
+      u.searchParams.set('offset', offset); u.searchParams.set('limit', RN_NA_STRONE);
+      let res;
+      try { res = await fetch(u, { credentials: 'include', headers: { Accept: 'application/json' } }); } catch (e) { RN_UZ.blad = 'brak sieci'; return null; }
+      if (res.status === 403 || res.status === 429) { RN_OPC.olx.odmowa(); RN_UZ.blad = 'OLX odmówił – przerwa w zapytaniach'; return null; }
+      if (!res.ok) { RN_UZ.blad = 'OLX: HTTP ' + res.status; return null; }
+      let j; try { j = await res.json(); } catch (e) { RN_UZ.blad = 'zła odpowiedź OLX'; return null; }
+      const ads = (j && (j.data || j.ads)) || [], md = (j && j.metadata) || {};
+      for (const ad of ads) { const t = tokenZ(ad.url); if (t) RN_TOK_ID[t] = String(ad.id); }
+      return { ads, total: md.visible_total_count ?? md.total_elements ?? null };
+    }
+    const rnLiscie = (k, test) => [...k.querySelectorAll('span,p,div,a,small,strong')].filter(e => test(e.textContent || '') && ![...(e.children || [])].some(c => test(c.textContent || '')));
+    function rnKlon(wzor, ad) {                         // karta OLX z dalszej strony: kopia prawdziwej karty z danymi oferty
+      const k = wzor.cloneNode(true);
+      k.querySelectorAll('[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
+      delete k.dataset.rn; delete k.dataset.rnpoza; delete k.dataset.rnbylo;
+      k.style.boxShadow = ''; k.style.display = '';
+      k.id = String(ad.id); k.dataset.rnfill = '1';
+      k.querySelectorAll('a[href]').forEach(a => a.setAttribute('href', ad.url));
+      const tyt = k.querySelector('[data-cy="ad-card-title"]'), h = tyt && (tyt.querySelector('h6,h4,h5,h3') || tyt);
+      if (h) h.textContent = ad.title || '';
+      const par = key => (ad.params || []).find(x => x.key === key);
+      const pr = par('price'), cena = pr && pr.value ? (pr.value.label || (pr.value.value != null ? `${nf(pr.value.value)} zł` : '')) : '';
+      const prEl = k.querySelector('[data-testid="ad-price"]');
+      if (prEl) prEl.textContent = cena + (pr && pr.value && pr.value.negotiable ? ' · do negocjacji' : '');
+      const loc = ad.location || {}, miasto = [loc.city && loc.city.name, loc.district && loc.district.name].filter(Boolean).join(', ');
+      const d = new Date(ad.last_refresh_time || ad.created_time || 0), dzis = new Date(now());
+      const kiedy = isNaN(d) ? '' : d.toDateString() === dzis.toDateString() ? `Dzisiaj o ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+        : d.toLocaleDateString('pl-PL', { day: '2-digit', month: 'long', year: 'numeric' });
+      const ld = k.querySelector('[data-testid="location-date"]'); if (ld) ld.textContent = `${miasto} - ${kiedy}`;
+      const img = k.querySelector('img'), f = (ad.photos || [])[0];
+      if (img) { img.removeAttribute('srcset'); if (f && f.link) img.setAttribute('src', f.link.replace('{width}', '400').replace('{height}', '300')); img.setAttribute('alt', ad.title || ''); }
+      rnLiscie(k, t => /Pakietem Ochronnym|Wyróżnione|Dostawa gratis/.test(t)).forEach(e => e.remove());
+      const stan = par('state');
+      rnLiscie(k, t => /^\s*(Używane|Nowe|Uszkodzone)\s*$/.test(t)).forEach(e => { if (stan && stan.value && stan.value.label) e.textContent = stan.value.label; else e.remove(); });
+      return k;
+    }
+    function rnUsunDopelnienie() {
+      document.querySelectorAll(RN_KARTY).forEach(k => { if (k.dataset.rnfill === '1') k.remove(); else if (k.dataset.rnbylo) { delete k.dataset.rnbylo; } });
+    }
+    async function rnUzupelnij() {
+      const tryb = rnPokaz(); if (tryb === 'wszystkie' || !RN_OPC.olx || !RD) return;
+      const L = rnLista(); if (!L) return;
+      if (RN_UZ && RN_UZ.klucz === L.klucz && RN_UZ.strona === L.strona) return;           // ta strona już (albo właśnie) dopełniana
+      if (RN_OPC.olx.zajety() && !(RN_UZ && RN_UZ.czekaBot)) { RN_UZ = { klucz: '', strona: 0, czekaBot: true }; setTimeout(() => { RN_UZ = null; rnUzupelnij(); }, 20e3); return; }
+      rnUsunDopelnienie();
+      const karty = [...document.querySelectorAll(RN_KARTY)];
+      const wzor = karty[karty.length - 1]; if (!wzor || !wzor.parentElement) return;
+      const lista = wzor.parentElement;
+      const W = rnWirt(), M = W[L.klucz] || {};
+      for (const k of Object.keys(W)) if (k !== L.klucz) delete W[k];
+      W[L.klucz] = M;
+      const UZ = RN_UZ = { klucz: L.klucz, strona: L.strona, trwa: true, sprawdzone: 0, dodane: 0, koniec: false, blad: '' };
+      const widoczne = () => [...document.querySelectorAll(RN_KARTY)].filter(k => k.style.display !== 'none').length;
+      try {
+        const teraz = await rnApi(L.api, (L.strona - 1) * RN_NA_STRONE);           // bieżąca strona: działy ofert (śledzone bez synchronizacji)
+        if (RN_UZ !== UZ) return;
+        if (teraz) { rnDodajPoza(teraz.ads.filter(a => !RN_OPC.olx.sledzony(a)).map(a => [String(a.id), a.url || ''])); rnPrzebuduj(); rnKarty(); }
+        const wczesniej = new Set();
+        for (const [n, x] of Object.entries(M)) if (+n < L.strona) (x.ids || []).forEach(i => wczesniej.add(i));
+        for (const k of document.querySelectorAll(RN_KARTY)) { const id = rnIdKarty(k); if (id && wczesniej.has(id)) k.dataset.rnbylo = '1'; }
+        rnFiltruj();
+        const juz = new Set([...document.querySelectorAll(RN_KARTY)].map(rnIdKarty).filter(Boolean));
+        const poprz = M[L.strona - 1];
+        let offset = Math.max((poprz && poprz.koniec) || 0, L.strona * RN_NA_STRONE), koniecPoz = null;
+        if (!teraz) offset = RN_MAX_OFFSET;
+        while (widoczne() < RN_NA_STRONE && offset < RN_MAX_OFFSET && !UZ.stop && rnPokaz() === tryb) {
+          await RN_OPC.olx.pauza();
+          if (RN_UZ !== UZ) return;
+          const r = await rnApi(L.api, offset);
+          if (!r) break;
+          UZ.sprawdzone++;
+          rnDodajPoza(r.ads.filter(a => !RN_OPC.olx.sledzony(a)).map(a => [String(a.id), a.url || '']));
+          let i = 0;
+          for (; i < r.ads.length; i++) {
+            if (widoczne() >= RN_NA_STRONE) { koniecPoz = offset + i; break; }
+            const ad = r.ads[i], id = String(ad.id);
+            if (juz.has(id) || wczesniej.has(id)) continue;
+            const pasuje = tryb === 'oplacalne' ? !!(RD.o[id] && RD.o[id].w === 'k') : RN_OPC.olx.sledzony(ad);
+            if (!pasuje) continue;
+            const k = rnKlon(wzor, ad);
+            lista.appendChild(k); juz.add(id); UZ.dodane++;
+          }
+          rnKarty();
+          if (koniecPoz != null) break;
+          offset += r.ads.length;
+          if (r.ads.length < RN_NA_STRONE || (r.total != null && offset >= r.total)) { UZ.koniec = true; break; }
+          rnPasek(rnIle);
+        }
+        if (offset >= RN_MAX_OFFSET) UZ.koniec = true;
+        M[L.strona] = { ids: [...document.querySelectorAll(RN_KARTY)].filter(k => k.style.display !== 'none').map(rnIdKarty).filter(Boolean), koniec: koniecPoz ?? offset };
+        rnWirtZapisz(W);
+      } catch (e) { UZ.blad = String(e && e.message || e); }
+      finally { UZ.trwa = false; UZ.at = now(); rnPasek(rnIle); }
+    }
+    function rnUzOpis() {                               // linia w strefie akcji karty Radaru
+      if (!RN_UZ || !RN_UZ.strona || rnPokaz() === 'wszystkie') return '';
+      const n = [...document.querySelectorAll(RN_KARTY)].filter(k => k.style.display !== 'none').length;
+      if (RN_UZ.trwa) return `Uzupełniam stronę: <b>${n}</b>/${RN_NA_STRONE} · sprawdzone dalsze strony OLX: <b>${RN_UZ.sprawdzone}</b>`;
+      if (RN_UZ.blad) return `Uzupełniono <b>${RN_UZ.dodane}</b> ofert z dalszych stron · ${esc(RN_UZ.blad)}`;
+      if (RN_UZ.koniec && n < RN_NA_STRONE) return `To wszystkie pasujące oferty z tej listy (<b>${n}</b>)` + (RN_UZ.dodane ? ` · ${RN_UZ.dodane} z dalszych stron` : '');
+      return RN_UZ.dodane ? `Strona pełna: <b>${n}</b> ofert · <b>${RN_UZ.dodane}</b> z dalszych stron` : '';
     }
 
     // ---------- strona ogłoszenia ----------
@@ -459,7 +600,7 @@
       rnOdswiez();                                     // pasek z przyciskiem od razu, oceny dojdą
       await wczytajOceny();
       rnOdswiez();
-      setInterval(() => { if (RN_PO) { rnPoSync(); rnPasek(rnIle); } else if (RN_MSG) rnPasek(rnIle); }, 1000);   // karta postępu / komunikat
+      setInterval(() => { if (RN_PO) { rnPoSync(); rnPasek(rnIle); } else if (RN_MSG || (RN_UZ && RN_UZ.trwa)) rnPasek(rnIle); }, 1000);   // karta postępu / komunikat
       new MutationObserver(rnOdswiez).observe(document.body, { childList: true, subtree: true });
       setInterval(async () => { const przed = RD && RD.t; await wczytajOceny(); if (RD && RD.t !== przed) {
         rnPrzebuduj(); rnOdswiez(); } }, 60e3);
