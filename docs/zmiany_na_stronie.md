@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🔐 Stary wspólny kod logowania wyłączony
+Stary wspólny kod do strony już nie działa. Logujcie się swoim osobistym PIN-em. Może się zdarzyć, że strona raz poprosi o PIN ponownie, nawet jeśli było „zapamiętane logowanie”.
+
 ## 06.12 – 📦 Nasz Ekwipunek = podgląd naszego arkusza Google
 Strona „Nasz Ekwipunek” pokazuje teraz tylko podgląd naszego arkusza w Google Sheets, sam się z nim synchronizuje. Zmiany wpisuje się w arkuszu (przycisk „Otwórz arkusz ↗”), a na stronie widać je po chwili („Odśwież” wczytuje od razu). Dawna aplikacja z kartami towaru zniknęła ze strony, ale jej dane zostały zachowane.
 

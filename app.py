@@ -111,21 +111,17 @@ def _blokada_pin() -> int:
 
 def _haslo_ok() -> bool:
     """Logowanie PIN-em – online zawsze, lokalnie tylko dla wejść z internetu (np. tunel).
-    PIN zespołu: PANEL_PIN (albo cyfry ze starego PANEL_HASLO), osobiste PIN-y: PANEL_OSOBY (src/osoby.py).
-    PANEL_HASLO nie jest już potrzebne: bez niego klucz do podpisu zapamiętanego logowania liczymy z PIN-ów i tokenu
-    GitHub (sekrety serwera, nigdy nie trafiają do przeglądarki)."""
-    stare_haslo = os.getenv("PANEL_HASLO", "").strip()
+    PIN zespołu: PANEL_PIN, osobiste PIN-y: PANEL_OSOBY (src/osoby.py). Stare PANEL_HASLO jest IGNOROWANE (06.12:
+    usunięty kod logowania). Klucz do podpisu zapamiętanego logowania liczymy z PIN-ów i tokenu GitHub (sekrety
+    serwera, nigdy nie trafiają do przeglądarki)."""
     pin_zespolu = os.getenv("PANEL_PIN", "").strip()
-    if not pin_zespolu and stare_haslo:
-        import re as _re0
-        pin_zespolu = "".join(_re0.findall(r"\d", stare_haslo)) or stare_haslo
     if not (pin_zespolu or O.osoby()):
         if ONLINE:                                       # strona w internecie bez PIN-u = otwarta dla każdego
             st.error("Strona online wymaga PIN-u: w Secrets ustaw PANEL_PIN (PIN zespołu) albo PANEL_OSOBY "
                      "(„Imię:PIN, …”).")
             return False
         return True
-    haslo = stare_haslo or hashlib.sha256("|".join(
+    haslo = hashlib.sha256("|".join(
         ["radar", pin_zespolu, os.getenv("PANEL_OSOBY", ""), os.getenv("GITHUB_TOKEN", "")]).encode()).hexdigest()
     if st.session_state.get("_zalogowany"):
         return True
@@ -243,7 +239,7 @@ PAGES = {
     ],
 }
 nav = st.navigation(PAGES, position="hidden")          # menu boczne rysuje C.sidebar_tools (projekt 28.11)
-C.sidebar_tools(PAGES, nav, logout=ONLINE or bool(os.getenv("PANEL_HASLO", "").strip() or os.getenv("PANEL_PIN", "")
+C.sidebar_tools(PAGES, nav, logout=ONLINE or bool(os.getenv("PANEL_PIN", "")
                                                        .strip() or O.osoby()) and not _lokalnie())
 C.asystent(getattr(nav, "title", ""))                                          # 🤖 wysuwane okienko asystenta bazy (lewy dolny róg)
 nav.run()

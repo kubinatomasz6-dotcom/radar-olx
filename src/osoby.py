@@ -2,7 +2,7 @@
 
 PIN-y NIE są w kodzie (repo publiczne). Zmienna środowiskowa / Secrets:
     PANEL_OSOBY = "Imię1:PIN1, Imię2:PIN2, Imię3:PIN3"
-Wspólny PIN zespołu (PANEL_PIN) dalej działa – loguje bez profilu. PANEL_HASLO nie jest potrzebne.
+Wspólny PIN zespołu (PANEL_PIN) dalej działa – loguje bez profilu. Stare PANEL_HASLO jest ignorowane (usunięte 06.12).
 """
 from __future__ import annotations
 
