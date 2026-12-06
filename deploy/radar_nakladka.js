@@ -88,6 +88,7 @@
         const pz = !f && !cz && rnPozaId(karta, a);
         karta.dataset.rn = f ? f[0] : cz ? 'c' + cz : '-';
         if (pz) { rnKartaPoza(karta); continue; }
+        karta.dataset.rnpoza = '';
         if (cz) { rnKartaCzeka(karta, a); continue; }
         if (!f) continue;
         const o = f[1], w = RN_W[o.w] || RN_W.p;
@@ -129,7 +130,15 @@
       if (karta.id && RN_PZ[karta.id]) return karta.id;
       return RN_PZ_TOK[tokenZ(a && a.href)] || null;
     }
+    const rnUkryj = () => !!get('rn_ukryj_poza', false);
+    const rnKartyPoza = () => [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')].filter(k => k.dataset.rnpoza === '1');
+    function rnUkryjPoza(ukryj) {                         // jedno kliknięcie: chowa / pokazuje oferty z działów spoza Radaru
+      set('rn_ukryj_poza', !!ukryj);
+      for (const k of rnKartyPoza()) k.style.display = ukryj ? 'none' : '';
+    }
     function rnKartaPoza(karta) {
+      karta.dataset.rnpoza = '1';
+      if (rnUkryj()) karta.style.display = 'none';
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';
       rzad.style.cssText = `padding:6px 12px;border-top:1px solid ${C.line};font:12px/1.4 ${FONT};color:${C.muted}`;
@@ -259,6 +268,7 @@
           if (co === 'start') { RN_PO = { przed: rnIle, karty: document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length }; RN_OPC.sync.start(); }
           else if (co === 'stop') RN_OPC.sync.stop();
           else if (co === 'zamknij') RN_PO = null;
+          else if (co === 'ukryj') rnUkryjPoza(!rnUkryj());
           setTimeout(() => rnPasek(rnIle), 300);
         });
         document.body.appendChild(p);
@@ -287,6 +297,9 @@
         (RD ? `<span>Radar na tej stronie: <b style="color:${C.hi}">${ile} z ${karty}</b> w bazie` + (rnIleCzeka() ? ` (<b>${rnIleCzeka()}</b> czeka na ocenę)` : '') +
               ` · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`
             : `<span>Radar: wczytuję oceny…</span>`);
+      const nPoza = rnKartyPoza().length;
+      if (nPoza) h += `<button type="button" data-rnsync="ukryj" style="height:30px;padding:0 12px;border-radius:4px;cursor:pointer;background:transparent;color:${C.ink};` +
+        `font:700 12.5px ${FONT};border:1px solid ${C.ink}66">${rnUkryj() ? `Pokaż nieśledzone (${nPoza})` : `Ukryj nieśledzone (${nPoza})`}</button>`;
       if (mozna && !(st && !st.koniec)) h += `<button type="button" data-rnsync="start" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
         `background:${C.hi};color:${C.text};font:700 12.5px ${FONT}">Synchronizuj tę kategorię (do 25 stron)</button>`;
       p.innerHTML = skin(h);

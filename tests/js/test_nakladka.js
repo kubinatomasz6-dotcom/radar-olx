@@ -150,6 +150,12 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   ctx.T.rnKarty();
   const rWen = kWen.children.find(x => x.dataset.rn === 'rzad');
   assert.ok(kWen.dataset.rn === '-' && rWen && /dział, którego nie śledzimy/.test(rWen.html) && !/Zsynchronizowane/.test(kWen.html), 'oferta spoza działów Radaru');
+  // jedno kliknięcie: ukryj / pokaż nieśledzone (zapamiętane)
+  assert.ok(/Ukryj nieśledzone \(1\)/.test(pasek.html), 'przycisk ukrywania: ' + pasek.html);
+  klik('ukryj');
+  assert.ok(kWen.style.display === 'none' && gm.get('rn_ukryj_poza') === true && kPc.style.display !== 'none', 'ukryte tylko nieśledzone');
+  ctx.T.rnPasek(3); assert.ok(/Pokaż nieśledzone \(1\)/.test(pasek.html));
+  klik('ukryj'); assert.ok(kWen.style.display === '' && gm.get('rn_ukryj_poza') === false, 'pokazane z powrotem');
 
   // strona ogłoszenia komputera: moduły przed opisem
   const tresc = body.appendChild(El('div'));

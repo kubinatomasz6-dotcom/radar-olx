@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🙈 Bot OLX v3.14: „Ukryj nieśledzone” jednym kliknięciem – podmień skrypt
+Na pasku Radaru na liście OLX jest przycisk „Ukryj nieśledzone (N)”. Jedno kliknięcie chowa z listy oferty z działów, których nie śledzimy (zasilacze, wentylatory, obudowy, napędy itd.), i zostają tylko te, które nas interesują. Drugie kliknięcie, „Pokaż nieśledzone”, przywraca je. Wybór działa też na kolejnych stronach i po odświeżeniu. Wtyczka rozpoznaje takie oferty po „Synchronizuj tę kategorię”, więc na nowej liście najpierw kliknij synchronizację. Podmień skrypt: Update danych → OLX v3.14.
+
 ## 06.12 – 🏷️ Bot OLX v3.13: werdykt i zysk zawsze widoczne na karcie OLX – podmień skrypt
 Wiersz Radaru z werdyktem, zyskiem i „sprzedamy za” jest teraz na dole karty ogłoszenia, na całą szerokość. Wcześniej OLX potrafił go schować pod tytułem i widać było samo „Zsynchronizowane”. Po „Synchronizuj tę kategorię” oferty z działów, których Radar nie śledzi (np. wentylatory, obudowy, napędy na liście „Podzespoły i części”), dostają szary dopisek „dział, którego nie śledzimy – bez oceny”. Dzięki temu wiadomo, że to nie brak danych. Śledzimy dyski, karty graficzne, procesory, RAM, komputery i laptopy. Podmień skrypt: Update danych → OLX v3.13.
 
