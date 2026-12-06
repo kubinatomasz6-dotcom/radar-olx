@@ -214,7 +214,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   ctx.T.rnStrona();
   const box2 = tresc.children.find(x => x.id === 'radar-moduly');
   assert.ok(/są tańsze \(ten sam model\)/.test(box2.html) && /Ostatnio sprzedane/.test(box2.html) && !/Wycena części/.test(box2.html));
-  // ---- v3.20: „Śledzone” dopełnia stronę do 40 ofert z dalszych stron OLX; podstrona 2 zaczyna tam, gdzie skończyła 1 ----
+  // ---- „Śledzone”: działy ofert z bieżącej strony (strumień ofert OLX) ----
   const STRUMIEN = Array.from({ length: 200 }, (_, i) => ({ id: 9000 + i, title: 'Oferta ' + i, url: `https://www.olx.pl/d/oferta/o-CID99-IDs${i}.html`,
     category: { id: i % 4 === 3 ? 9 : 2184 }, params: [{ key: 'price', value: { label: `${100 + i} zł`, negotiable: i % 2 === 0 } }, { key: 'state', value: { label: 'Używane' } }],
     location: { city: { name: 'Kraków' } }, created_time: new Date().toISOString(), photos: [{ link: `https://img/${i};s={width}x{height}` }] }));
@@ -229,42 +229,18 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     for (const i of ofs) lista.appendChild(karta(String(9000 + i), STRUMIEN[i].url, STRUMIEN[i].title));
   };
   const widoczne = () => lista.children.filter(k => k.style.display !== 'none');
+  // „Śledzone” bez dopełniania: jedno zapytanie o bieżącą stronę (działy ofert), nieśledzone schowane, nic nie dochodzi z dalszych stron
   strona(1, 0, 1, 2, 3);
   gm.set('rn_pokaz', 'wszystkie'); klik('pokaz:sledzone');
   await new Promise(r => setTimeout(r, 80));
-  const w1 = widoczne();
-  assert.strictEqual(w1.length, 40, 'strona dopełniona do 40: ' + w1.length);
-  assert.ok(lista.children.find(k => k.id === '9003').style.display === 'none', 'nieśledzona z tej strony schowana (dział z OLX, bez synchronizacji)');
-  assert.ok(w1.every(k => STRUMIEN[+k.id - 9000].category.id !== 9), 'same śledzone');
-  const klon = lista.children.find(k => k.dataset.rnfill === '1');
-  assert.ok(klon && klon.textContent.includes('Oferta 40') && klon.textContent.includes('140 zł') && klon.textContent.includes('Kraków - Dzisiaj o'), 'kopia karty z danymi oferty: ' + (klon && klon.textContent));
-  assert.ok(wszystkie(klon).some(x => x.tag === 'img' && /s=400x300/.test(x.attrs.src)) && wszystkie(klon).filter(x => x.tag === 'a').every(x => x.attrs.href === STRUMIEN[40].url), 'zdjęcie i link oferty');
-  assert.ok(zapytania[0].offset === '0' && zapytania[0].category_id === '2184' && zapytania[0].sort_by === 'created_at:desc' && zapytania[1].offset === '40', 'te same filtry i kolejne strony OLX: ' + JSON.stringify(zapytania.slice(0, 2)));
-  const ostatni = +w1[w1.length - 1].id - 9000;
-  ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(/Strona pełna: <b>40<\/b> ofert/.test(pasek.html), 'stan w karcie: ' + pasek.html);
-  // strona 2: karty OLX z pozycji 40–43 były już na stronie 1 -> schowane; dopełnienie od miejsca, gdzie skończyła strona 1
-  strona(2, 40, 41, 42, 43);
-  zapytania.length = 0;
-  ctx.T.rnKarty();
-  await new Promise(r => setTimeout(r, 80));
-  const w2 = widoczne();
-  assert.ok(lista.children.filter(k => !k.dataset.rnfill).every(k => k.style.display === 'none'), 'oferty ze strony 1 nie powtarzają się');
-  assert.strictEqual(w2.length, 40, 'strona 2 też pełna');
-  assert.ok(+w2[0].id - 9000 > ostatni && new Set([...w1, ...w2].map(k => k.id)).size === 80, 'strona 2 zaczyna po ostatniej ofercie strony 1');
-  // limit: najwyżej 2 dalsze strony automatycznie, dalej „Szukaj dalej” (3 strony)
+  assert.ok(lista.children.find(k => k.id === '9003').style.display === 'none' && widoczne().length === 3, 'nieśledzona z tej strony schowana (dział z OLX, bez synchronizacji)');
+  assert.ok(lista.children.length === 4 && !lista.children.some(k => k.dataset.rnfill), 'bez kopii kart z dalszych stron');
+  assert.ok(zapytania.length === 1 && zapytania[0].offset === '0' && zapytania[0].category_id === '2184' && zapytania[0].sort_by === 'created_at:desc', 'jedno zapytanie – ta strona: ' + JSON.stringify(zapytania));
+  strona(2, 40, 41, 42, 43); zapytania.length = 0; ctx.T.rnKarty(); await new Promise(r => setTimeout(r, 80));
+  assert.ok(zapytania.length === 1 && zapytania[0].offset === '40' && widoczne().length === 3, 'strona 2: jej własne oferty, jedno zapytanie: ' + JSON.stringify(zapytania));
+  ctx.T.rnKarty(); await new Promise(r => setTimeout(r, 30));
+  assert.strictEqual(zapytania.length, 1, 'ta sama strona nie pyta OLX drugi raz');
   klik('pokaz:wszystkie');
-  opc.olx.sledzony = ad => ad.id % 10 === 0;                     // mało śledzonych – 2 strony nie wystarczą
-  ctx.sessionStorage._m = {}; zapytania.length = 0; gm.set('rn_uz_zap', []);
-  strona(1, 0, 1, 2, 3);
-  ctx.T.czyscMsg(); klik('pokaz:sledzone'); await new Promise(r => setTimeout(r, 80));
-  ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(zapytania.length === 3 && widoczne().length < 40 && /sprawdzono 2 dalsze strony OLX, żeby nie przeciążać/.test(pasek.html) && /data-rnsync="dalej"/.test(pasek.html), 'limit 2 stron + „Szukaj dalej”: ' + zapytania.length);
-  klik('dalej'); await new Promise(r => setTimeout(r, 80));
-  assert.ok(zapytania.length === 5, 'ręcznie: kolejne strony do końca listy (200 ofert): ' + zapytania.length);
-  ctx.T.rnPasek(rnIleTeraz()); assert.ok(/To wszystkie pasujące oferty z tej listy/.test(pasek.html), 'koniec listy: ' + pasek.html);
-  assert.ok((gm.get('rn_uz_zap') || []).length <= 20, 'limit zapytań');
-  opc.olx.sledzony = ad => ad.category.id !== 9;
 
   // „Pokaż tylko opłacalne”: z bazy Radaru (bez przeglądania podstron), cała lista naraz na 1. stronie
   const iso = h => new Date(Date.now() - h * 3600e3).toISOString();
@@ -333,25 +309,18 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(filtrySync && filtrySync.api.some(([k, v]) => k === 'courier' && v === '1') && filtrySync.sort === 'created_at:desc' &&
             !filtrySync.api.some(([k]) => k === 'category_id'), 'filtry do synchronizacji: ' + JSON.stringify(filtrySync));
   opc.sync.start = startPrzed;
-  assert.strictEqual(Object.fromEntries(ctx.T.rnLista().api).courier, '1', 'przesyłka też w zapytaniu dopełniania');
+  assert.strictEqual(Object.fromEntries(ctx.T.rnLista().api).courier, '1', 'przesyłka też w zapytaniu o tę stronę / synchronizacji');
   assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Aasc'), ['9102', '9105', '9101'], 'sortowanie OLX: od najtańszych');
   assert.deepStrictEqual(oplDla(null, 'search%5Border%5D=filter_float_price%3Adesc'), ['9101', '9105', '9102'], 'sortowanie OLX: od najdroższych');
   oplDla('mazowieckie', 'search%5Bfilter_enum_state%5D%5B0%5D=new&search%5Bfilter_enum_brand%5D%5B0%5D=nvidia');
   klik('opl'); ctx.T.rnPasek(rnIleTeraz());
   assert.ok(/Tylko opłacalne: 1 ze skanu kategorii \(25 stron\)/.test(pasek.html) && /Filtry OLX: mazowieckie · Nowe · pominięte: filter_enum_brand/.test(pasek.html), 'opis filtrów OLX w karcie: ' + pasek.html);
   klik('opl-wyjdz');
-  // dopełnianie „Śledzone”: filtry OLX idą do zapytania (lokalizacja -> id z danych strony, promień, prywatne/firmowe)
+  // zapytania wtyczki (synchronizacja, działy strony): filtry OLX idą do zapytania (lokalizacja -> id z danych strony, promień, prywatne/firmowe)
   const skrypt = body.appendChild(El('script')); skrypt.html = 'window.__PRERENDERED_STATE__="{\\"location\\":{\\"cityName\\":\\"Kraków\\",\\"cityId\\":8959,\\"cityNormalizedName\\":\\"krakow\\",\\"regionId\\":4}}"';
   oplDla('krakow', 'search%5Bdist%5D=15&search%5Bprivate_business%5D=private&search%5Bfilter_enum_state%5D%5B0%5D=used');
   const api = Object.fromEntries(ctx.T.rnLista().api);
   assert.ok(api.city_id === '8959' && api.distance === '15' && api.owner_type === 'private' && api['filter_enum_state[0]'] === 'used' && api.category_id === '2184', 'filtry OLX w zapytaniu: ' + JSON.stringify(api));
-  // filtr, którego zapytanie nie odtwarza (karty OLX ≠ odpowiedź API) -> bez dopełniania cudzymi ofertami
-  klik('pokaz:wszystkie'); ctx.sessionStorage._m = {}; zapytania.length = 0; gm.set('rn_uz_zap', []);
-  lista.children.slice().forEach(x => x.remove());
-  for (let i = 0; i < 8; i++) lista.appendChild(karta(String(77000 + i), 'https://www.olx.pl/d/oferta/inne-CID99-IDin' + i + '.html', 'Inna ' + i));
-  ctx.T.czyscMsg(); klik('pokaz:sledzone'); await new Promise(r => setTimeout(r, 80));
-  ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(zapytania.length === 1 && !lista.children.some(k => k.dataset.rnfill) && /dopełnianie wyłączone/.test(pasek.html), 'niezgodna lista: tylko ta strona: ' + zapytania.length + pasek.html);
   skrypt.remove(); klik('pokaz:wszystkie');
 
   // ochrona OLX: przerwa po każdym błędzie

@@ -120,12 +120,12 @@ with st.expander("**Krok 1 – wklej skrypt do Tampermonkey** (tylko pierwszy ra
 3. Kliknij ikonę **Tampermonkey** na pasku przeglądarki → **Create a new script** (*Utwórz nowy skrypt*).
 4. W edytorze zaznacz wszystko (**Ctrl+A**), wklej skrypt (**Ctrl+V**) i zapisz (**Ctrl+S**).
 5. Starą wersję bota (2.x) wyłącz: Tampermonkey → **Dashboard** (*Panel sterowania*) → przełącznik przy starym
-   „OLX Bot” na szaro. Włączony ma zostać tylko **3.27**.
+   „OLX Bot” na szaro. Włączony ma zostać tylko **3.28**.
 """)
     st.code(SKRYPT, language="javascript", height=180)
     st.caption("🔒 Skrypt zawiera klucz do naszej chmury – nie wysyłaj go nikomu spoza zespołu. Nowa wersja skryptu? "
                "Zrób to samo jeszcze raz w istniejącym skrypcie (Ctrl+A → Ctrl+V → Ctrl+S).")
-    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.27.user.js",
+    st.download_button("⬇️ albo pobierz jako plik", SKRYPT.encode("utf-8"), file_name="OLX_BOT_v3.28.user.js",
                        mime="text/javascript")
 
 try:
