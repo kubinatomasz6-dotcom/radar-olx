@@ -60,7 +60,7 @@ def karta(o: dict, foto: str | None, key: str, negocjuj: bool = False, opis: str
         for u in o.get("uwagi") or []:
             txt.caption(f"⚠️ {u}")
         bb = txt.columns([1, 1.4])
-        bb[0].link_button("Otwórz na OLX ↗", o["link"], width="stretch", type="primary")
+        bb[0].link_button(f"Otwórz na {'Vinted' if 'vinted.' in str(o['link']) else 'OLX'} ↗", o["link"], width="stretch", type="primary")
         if negocjuj and opis is not None:
             with bb[1].popover("✉️ Wiadomość do sprzedawcy", width="stretch"):
                 from src import wiadomosci
@@ -156,7 +156,7 @@ def lista_telefon(frame: pd.DataFrame, klucz: str, n: int = 40, z: str | None = 
         zt = C.zl_signed(z) if pd.notna(z) and z else "—"
         rows.append(f'<a class="mb-r{" top" if top else ""}{" zf" if foto else ""}" href="{link_oferty(r.id, skad)}" {cel()}>'
                     f'{img}<div style="min-width:0"><div class="mb-t">{html.escape(str(r.title))}</div>'
-                    f'<div class="mb-m">{html.escape(meta)}</div></div>'
+                    f'<div class="mb-m">{C.znaczek_vinted() if getattr(r, "zrodlo", "olx") == "vinted" else ""}{html.escape(meta)}</div></div>'
                     f'<div class="mb-p"><div class="c">{zl(p)}</div><div class="z" style="color:{zk}">{zt}</div></div></a>')
     st.markdown(LISTA_CSS + '<div class="mb-l">' + "".join(rows) + "</div>", unsafe_allow_html=True)
     if len(frame) > ile:
@@ -347,7 +347,7 @@ def tabela_sprzedazy(m: dict) -> None:
                                 "do_ceny": st.column_config.TextColumn("Liczone do ceny", width=110,
                                                                        help="✓ = liczy się do ceny; — = tylko w "
                                                                             "statystykach (uszkodzone, komplety itp.)"),
-                                "link": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
+                                "link": C.COLS["url"]})
 
 
 def tabela_ofert(oferty: list, z_zarobkiem: bool = False, z: str | None = None, zk: str | None = None) -> None:
@@ -369,6 +369,6 @@ def tabela_ofert(oferty: list, z_zarobkiem: bool = False, z: str | None = None, 
                   "tytul": st.column_config.TextColumn("Oferta", width=190),
                   "cena": st.column_config.NumberColumn("Cena", format="%.0f zł", width=80),
                   "zysk": C.COLS["zysk"], "miasto": st.column_config.TextColumn("Miasto", width=110),
-                  "dost": C.COLS["dost_ik"], "link": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
+                  "dost": C.COLS["dost_ik"], "link": C.COLS["url"]})
 
 

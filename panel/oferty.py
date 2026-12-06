@@ -45,7 +45,11 @@ if SWIEZE:                                      # okno czasu i działy w osobnyc
         okno = st.segmented_control("Wystawione", list(OKNA), default="48 h", key=KP + "okno",
                                     label_visibility="collapsed", width="content") or "48 h"
 df = C.load_offers()
-act = df[df.active == 1]
+with st.container(horizontal=True, key="hx_bar0", vertical_alignment="center"):       # Etap 3: OLX / Vinted / Mix
+    st.html('<span class="hx-l">Źródło</span>', width="content")
+    zrodlo = C.zrodlo_bar(KP + "zrodlo")
+MIX = zrodlo == "Mix"
+act = C.filtr_zrodla(df[df.active == 1], zrodlo)
 if SWIEZE:
     ts = pd.to_datetime(act.created_at, errors="coerce", utc=True, format="ISO8601")
     act = act.assign(wystawiono_ts=ts)[ts >= pd.Timestamp.now(tz="UTC") - pd.Timedelta(hours=OKNA[okno])]
@@ -146,7 +150,7 @@ with head:
 if not SWIEZE:                                  # czas dodania widoczny po lewej także we Wszystkich ofertach
     d = d.assign(wystawiono=d.na_olx_ts.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"))
 cols = ["podglad", "foto", "wystawiono", *(["dzial_short"] if prof is None else []),
-        "title", "dup", "price", "zysk", "werdykt_ui", "wartosc"]   # bez „Vs rynek” (D-4, jest w Podglądzie)
+        *(["zr"] if MIX else []), "title", "dup", "price", "zysk", "werdykt_ui", "wartosc"]   # bez „Vs rynek” (D-4, jest w Podglądzie)
 if prof == "dyski":
     cols += ["typ", "capacity_gb", "pln_per_tb", "health_pct"]
 elif prof in ("ram", "karty_graficzne"):
@@ -186,7 +190,7 @@ def zysk_pc(z, niepelna: bool) -> str:
 
 
 def tabela(frame: pd.DataFrame, key: str, wiersze: int) -> tuple:
-    ev = C.tabela(frame.assign(dost_ik=C.dost_ikona(frame), **({} if "dup" in frame else {"dup": ""}))[cols], CFG, wyroznij=True, height=C.table_height(len(frame), wiersze, 44), row_height=44,
+    ev = C.tabela(frame.assign(dost_ik=C.dost_ikona(frame), zr=C.znak_zrodla(frame), **({} if "dup" in frame else {"dup": ""}))[cols], CFG, wyroznij=True, height=C.table_height(len(frame), wiersze, 44), row_height=44,
                   on_select="rerun", selection_mode="single-row", key=key)
     rows = ev.selection.rows if ev and ev.selection else []
     return frame.iloc[rows[0]] if rows else None

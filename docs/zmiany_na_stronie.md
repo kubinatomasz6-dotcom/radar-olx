@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🟢 Oferty z Vinted na stronie: przełącznik Mix / OLX / Vinted
+W Świeżych, Wszystkich ofertach i Szukaj jest nowy wiersz „Źródło”: Mix (oba razem), tylko OLX albo tylko Vinted. Wybór pamięta się między stronami. W trybie Mix oferty z Vinted mają mały znak „V” i tytuł w morskim kolorze Vinted, a na telefonie dopisek „Vinted”. Przycisk w karcie oferty prowadzi wtedy na Vinted („Vinted ↗”), a dostawa to „📦 Vinted”. Oferty z Vinted pojawią się, gdy ktoś uruchomi wtyczkę Vinted v1.1.
+
 ## 06.12 – 🧭 Bot OLX v3.8 i Vinted v1.1: nowy panel z lewej, Vinted kompletny – podmień oba skrypty
 Obie wtyczki mają teraz ten sam panel: przy lewej krawędzi strony jest uchwyt z radarem (zielony = czeka, niebieski = pobiera, czerwony = problem), a po kliknięciu z lewej wysuwa się menu na całą wysokość. Zakładki i przyciski są takie same w OLX i Vinted. Wtyczka Vinted umie już wszystko, co bot OLX: „Tylko nowe” co godzinę, pełny skan co 12 h (zespół dzieli się działami, oferty, których już nie ma, znikają z bazy), Chmurę, Ustawienia i Dziennik. Podmień oba skrypty: Update danych → OLX v3.8 i „Vinted – wtyczka” v1.1.
 

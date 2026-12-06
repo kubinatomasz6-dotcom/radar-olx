@@ -140,8 +140,8 @@ def dark() -> bool:
 def colors() -> dict:
     """Kolory dla tabel (pandas Styler nie zna zmiennych CSS) – te same co w config.toml."""
     if dark():
-        return {"good": "#34D399", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF", "muted": "#A9B2C1"}
-    return {"good": "#047857", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8", "muted": "#4B5363"}
+        return {"good": "#34D399", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF", "muted": "#A9B2C1", "vinted": "#5FD4C9"}
+    return {"good": "#047857", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8", "muted": "#4B5363", "vinted": "#08746E"}
 
 
 # ---------------- MOTYW (jeden dla całej strony, projekt Claude Design „Radar OLX – nowe menu”, 28.11) ----------------
@@ -276,7 +276,7 @@ hr,[data-testid="stDivider"] hr{border-color:var(--line) !important;margin:.9rem
 .hx-k.ak{background:var(--acc-soft)}.hx-k.ak b{color:var(--acc)}
 a.hx-k{color:inherit !important;text-decoration:none !important;outline:1px solid transparent;transition:outline-color .15s}
 a.hx-k:hover{outline-color:var(--acc)}
-.st-key-hx_bar,.st-key-hx_bar2{gap:10px 14px !important;align-items:center;flex-wrap:wrap}
+.st-key-hx_bar0,.st-key-hx_bar,.st-key-hx_bar2{gap:10px 14px !important;align-items:center;flex-wrap:wrap}
 .hx-l{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--muted)}
 /* okno czasu: tor jak w iOS */
 :is(.st-key-sw_okno,.st-key-of_okno) [data-testid="stButtonGroup"]>div{background:var(--soft);border:1px solid var(--line);
@@ -478,6 +478,38 @@ def bez_duplikatow(d: pd.DataFrame, pula: pd.DataFrame | None = None, ukryj: boo
     if ukryj and "fl" in out:
         out = out[~ukryte(out)]
     return out
+
+
+ZRODLA = ["Mix", "OLX", "Vinted"]
+
+
+def zrodlo_bar(key: str, gdzie=None) -> str:
+    """Etap 3: przełącznik źródła ogłoszeń – Mix (oba) / tylko OLX / tylko Vinted. Wybór wspólny dla stron ofert
+    (Świeże, Wszystkie, Szukaj): pamiętany w sesji pod „zrodlo_wybor”."""
+    ss = st.session_state
+    if ss.get(key) is None:
+        ss[key] = ss.get("zrodlo_wybor", "Mix")
+    (gdzie or st).segmented_control("Źródło", ZRODLA, key=key, label_visibility="collapsed", width="content",
+                                    on_change=lambda: ss.__setitem__("zrodlo_wybor", ss.get(key) or "Mix"),
+                                    help="Mix = OLX i Vinted razem (Vinted: znak V i tytuł w kolorze Vinted)")
+    return ss.get(key) or "Mix"
+
+
+def filtr_zrodla(df: pd.DataFrame, wybor: str) -> pd.DataFrame:
+    if wybor == "Mix" or "zrodlo" not in df:
+        return df
+    return df[df.zrodlo == wybor.lower()]
+
+
+def znak_zrodla(d: pd.DataFrame) -> pd.Series:
+    """Kolumna „zr” tabel w trybie Mix: „V” przy ofertach z Vinted, pusto przy OLX."""
+    return pd.Series(np.where(d.zrodlo.eq("vinted"), "V", ""), index=d.index) if "zrodlo" in d else pd.Series("", index=d.index)
+
+
+def znaczek_vinted() -> str:
+    """Mały napis „Vinted” (karty, lista na telefonie) – subtelnie, w kolorze Vinted."""
+    return (f'<span style="color:{colors()["vinted"]};font-weight:700;font-size:.85em;letter-spacing:.02em;'
+            f'margin-right:6px">Vinted</span>')
 
 
 def dost_ikona(d: pd.DataFrame) -> pd.Series:
@@ -1115,12 +1147,13 @@ def _build_offers(geo: dict) -> pd.DataFrame:
         has_kz = c.execute("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'ai_kosztorys'").fetchone()
         kz_sql = ("(SELECT k.data FROM ai_kosztorys k WHERE k.offer_id = o.id ORDER BY k.created_at DESC LIMIT 1) AS kz"
                   if has_kz else "NULL AS kz")
-        # Vinted (Etap 2) – w bazie, ale w tabelach dopiero po Etapie 3 (odznaka i filtr źródła)
-        tylko_olx = " AND o.zrodlo = 'olx'" if any(r[1] == "zrodlo" for r in c.execute("PRAGMA table_info(offers)")) else ""
+        # Etap 3: OLX i Vinted razem (kolumna zrodlo; przełącznik źródła na stronach ofert – zrodlo_bar)
+        has_zr = any(r[1] == "zrodlo" for r in c.execute("PRAGMA table_info(offers)"))
+        zr_sql = "COALESCE(o.zrodlo, 'olx') AS zrodlo" if has_zr else "'olx' AS zrodlo"
         df = pd.read_sql(
             f"""SELECT o.id, o.profile, o.title, o.url, o.price, o.city, o.region, o.condition, o.created_at,
                       o.refreshed_at, o.first_seen, o.last_seen, o.active, o.olx_delivery, o.seller_id, o.seller_name,
-                      o.is_business, o.seller_since,
+                      o.is_business, o.seller_since, {zr_sql},
                       c.kind, c.reason, c.flags AS cflags,
                       f.capacity_gb, f.disk_type, f.brand, f.model, f.health_pct, f.hours, f.tbw, f.pln_per_tb,
                       f.score, f.flags AS fflags, f.model_key, f.market_n, f.market_median, f.vs_market_pct, f.extra,
@@ -1133,12 +1166,14 @@ def _build_offers(geo: dict) -> pd.DataFrame:
                        ORDER BY a.created_at DESC LIMIT 1) AS werdykt
                FROM offers o JOIN classification c ON c.offer_id = o.id JOIN features f ON f.offer_id = o.id
                LEFT JOIN watchlist w ON w.offer_id = o.id
-               WHERE c.is_target = 1{tylko_olx}""", c)
+               WHERE c.is_target = 1""", c)
         # miniatura zdjęcia (28.11) – wszystkie oferty, też nieaktywne (sprzedane – widać je w profilach i podglądzie)
-        foto = dict(c.execute("SELECT id, json_extract(raw_json, '$.photos[0].link') FROM offers"))
-        new_ids = {r[0] for r in c.execute(
-            """SELECT e.offer_id FROM offer_events e JOIN offers o ON o.id = e.offer_id WHERE e.event = 'nowa'
-               AND e.run_ts = (SELECT MAX(s.run_ts) FROM run_stats s WHERE s.profile = o.profile)""")}
+        foto = dict(c.execute("SELECT id, COALESCE(json_extract(raw_json, '$.photos[0].link'), "      # OLX
+                              "json_extract(raw_json, '$.photo.url')) FROM offers"))                  # Vinted
+        klucz = "CASE WHEN o.zrodlo = 'vinted' THEN 'vinted:' || o.profile ELSE o.profile END" if has_zr else "o.profile"
+        new_ids = {r[0] for r in c.execute(                 # przebiegi Vinted w run_stats jako „vinted:<dział>”
+            f"""SELECT e.offer_id FROM offer_events e JOIN offers o ON o.id = e.offer_id WHERE e.event = 'nowa'
+               AND e.run_ts = (SELECT MAX(s.run_ts) FROM run_stats s WHERE s.profile = {klucz})""")}
         # współrzędne siedzą w surowym JSON-ie z OLX (czytanie go to większość czasu) – tylko dla nowych ofert
         miss = list(set(df.id) - geo.keys())
         q = "SELECT id, json_extract(raw_json, '$.map.lat'), json_extract(raw_json, '$.map.lon') FROM offers"
@@ -1190,7 +1225,9 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     df["lokalnie"] = df.city.fillna("").str.strip().str.lower() == home
     df["km"] = [lokalizacja.distance_km(*geo.get(i, (None, None)), loc["home"]) for i in df.id]
     df["pref"] = (df.przesylka.map({True: "📦", False: ""}) + df.lokalnie.map({True: "📍", False: ""}))
-    df["dost"] = np.where(df.przesylka, "📦 OLX", np.where(df.lokalnie, "📍 " + pref_city(), "odbiór"))
+    df["vinted"] = df.zrodlo.eq("vinted")
+    df["dost"] = np.where(df.przesylka, np.where(df.vinted, "📦 Vinted", "📦 OLX"),
+                          np.where(df.lokalnie, "📍 " + pref_city(), "odbiór"))
     df["foto"] = [photo_url(foto.get(i), "200x150") for i in df.id]
     df["stan"] = df.condition.map(COND_SHORT).fillna(df.condition)
     ts = lambda s: pd.to_datetime(s, errors="coerce", utc=True, format="ISO8601")
@@ -1368,7 +1405,8 @@ COLS = {
     "title": st.column_config.TextColumn("Oferta", width=260),          # Z-3.7: 1440 px bez ucinania Miasta
     "dup": st.column_config.TextColumn("Kopie", width=52, help="👥N = ta sama oferta wystawiona z N kont · "
                                        "×N = sprzedawca wystawił ją N razy (pokazujemy jedną, flagi wszystkich kopii)"),
-    "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40),
+    "url": st.column_config.LinkColumn("Link", display_text="↗", width=40, help="Ogłoszenie na OLX albo Vinted"),
+    "zr": st.column_config.TextColumn("", width=34, help="V = ogłoszenie z Vinted (bez znaku = OLX)"),
     # D-4: „Model” zostaje, węższy; Streamlit nie ma dymka z pełną treścią komórki – pełna nazwa w podglądzie 🔍
     "model_key": st.column_config.TextColumn("Model", width=120, help="Model, z którym bot porównuje cenę – pełna "
                                                                      "nazwa w podglądzie 🔍 i w karcie po kliknięciu wiersza"),
@@ -1518,6 +1556,11 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False, fmt: dict | None = None)
         t_ = top.reindex(frame.index, fill_value=False).to_numpy(bool)
         s = s.apply(lambda f: pd.DataFrame(np.repeat(np.where(t_, tlo, "")[:, None], f.shape[1], axis=1),
                                            index=f.index, columns=f.columns), axis=None)
+    if "zr" in frame and frame.zr.eq("V").any():         # Etap 3: Vinted subtelnie – znak „V” i tytuł w kolorze Vinted
+        v_ = frame.zr.eq("V").to_numpy(bool)
+        for col in [x for x in ("zr", "title") if x in frame]:
+            s = s.apply(lambda f: np.where(v_, f"color:{c['vinted']};font-weight:600" if f.name == "zr" else f"color:{c['vinted']}", ""),
+                        subset=[col])
     for col in ("zysk", "ai_zysk"):
         if col in frame:
             s = s.apply(lambda v: np.where(v.notna() & v.fillna(0).ne(0), np.where(v.fillna(0) > 0,
@@ -1863,10 +1906,11 @@ def offer_detail(r, df: pd.DataFrame, nr: int | None = None) -> None:
     vs = (f'<span class="mono {"g" if r.vs_market_pct <= -25 else "w" if r.vs_market_pct > 0 else ""}">'
           f'{pct(r.vs_market_pct)} vs wartość</span>' if pd.notna(r.vs_market_pct) else "")
     status = f"<span>{esc(r.status_ai)}</span>" if r.status_ai else '<span class="m">⏳ czeka na agenta</span>'
-    where = ("📦 Przesyłka OLX" if r.przesylka else "tylko odbiór") + f" · {r.city or '?'}" + (
-        f" · {r.km:.0f} km" if pd.notna(r.km) and not r.lokalnie else "")
+    vt = getattr(r, "zrodlo", "olx") == "vinted"
+    where = ("📦 Vinted – wysyłka" if vt else ("📦 Przesyłka OLX" if r.przesylka else "tylko odbiór") + f" · {r.city or '?'}" + (
+        f" · {r.km:.0f} km" if pd.notna(r.km) and not r.lokalnie else ""))
     meta = " · ".join(x for x in [f"#{nr} w rankingu" if nr else None, r.dzial, getattr(r, "werdykt_ui", None) or r.ocena or "bez oceny"] if x)
-    st.html(f'<div class="meta">{esc(meta)}</div><div class="ttl">{esc(r.title)}</div>'
+    st.html(f'<div class="meta">{znaczek_vinted() if vt else ""}{esc(meta)}</div><div class="ttl">{esc(r.title)}</div>'
             f'<div class="pr"><span class="p">{zl(r.price)}</span>{vs}{status}'
             f'<span class="meta">{esc(where)}</span></div>')
     c1, c2, c3 = st.columns([1.15, 1, 1.2], gap="small", border=True)
@@ -1878,7 +1922,7 @@ def offer_detail(r, df: pd.DataFrame, nr: int | None = None) -> None:
                 st.toast("Pominięta – wróci, jeśli stanieje")
                 st.rerun()
             st.warning("Ta wersja panelu jest tylko do odczytu.")
-        b[1].link_button("OLX ↗", r.url, width="stretch")
+        b[1].link_button("Vinted ↗" if vt else "OLX ↗", r.url, width="stretch")
     with c2:
         st.html(_wycena_html(r))
     with c3:

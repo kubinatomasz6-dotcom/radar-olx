@@ -106,7 +106,7 @@ def atrybuty(conn, df: pd.DataFrame) -> pd.DataFrame:
         part = ids[k:k + 900]
         q = ",".join("?" * len(part))
         for oid, extra, ph in conn.execute(
-                f"""SELECT o.id, f.extra, json_extract(o.raw_json, '$.photos[0].link') FROM offers o
+                f"""SELECT o.id, f.extra, COALESCE(json_extract(o.raw_json, '$.photos[0].link'), json_extract(o.raw_json, '$.photo.url')) FROM offers o
                     LEFT JOIN features f ON f.offer_id = o.id WHERE o.id IN ({q})""", part):
             ex[oid], foto[oid] = _extra(extra), ph
     d = df.copy()

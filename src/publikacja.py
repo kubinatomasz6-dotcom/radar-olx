@@ -23,7 +23,8 @@ UPDATE offers SET raw_json = json_object(
                                                    'height', json_extract(p.value, '$.height')))
                FROM json_each(offers.raw_json, '$.photos') AS p WHERE CAST(p.key AS INTEGER) < 10),
     'map', json_object('lat', json_extract(raw_json, '$.map.lat'), 'lon', json_extract(raw_json, '$.map.lon')),
-    'valid_to_time', json_extract(raw_json, '$.valid_to_time'))
+    'valid_to_time', json_extract(raw_json, '$.valid_to_time'),
+    'photo', json_object('url', json_extract(raw_json, '$.photo.url')))      -- Vinted: jedno zdjęcie z listy
 WHERE raw_json IS NOT NULL AND json_valid(raw_json)
 """
 POMIN = ("check_queue", "check_log", "skipped", "watchlist")      # robocze tabele bota – na stronie zbędne

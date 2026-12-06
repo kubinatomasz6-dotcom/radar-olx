@@ -223,7 +223,7 @@ with right:
     # z OLX – bez przycisku (Z-2.7). Poprawka po weryfikacji 5: najwyżej 2 przyciski w rzędzie (pełne etykiety na PC) –
     # z profilem produktu przycisk AI idzie do osobnego wiersza pod spodem, bez profilu stoi obok „Otwórz na OLX”.
     b = st.columns(2)                                               # OLX · (Profil produktu albo AI)
-    b[0].link_button("Otwórz na OLX ↗", o["link"], type="primary", width="stretch", disabled=not o["aktywna"],
+    b[0].link_button(f"Otwórz na {'Vinted' if 'vinted.' in str(o['link']) else 'OLX'} ↗", o["link"], type="primary", width="stretch", disabled=not o["aktywna"],
                      help=None if o["aktywna"] else "Ogłoszenie zniknęło z OLX")
     ai_miejsce = (st.container() if m else b[1]) if o["aktywna"] else None
     if m:

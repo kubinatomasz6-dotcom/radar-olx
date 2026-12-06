@@ -94,12 +94,15 @@ if "sz_q" not in st.session_state:
 q = st.text_input("Szukaj", key="sz_q", label_visibility="collapsed",
                   placeholder="Model albo słowo: RTX 3060, 5800X3D, DDR5 32GB, Dell Optiplex…  (Enter)")
 tokens = _norm(q).split()
-v = d
+with st.container(horizontal=True, key="hx_bar0", vertical_alignment="center"):       # Etap 3: OLX / Vinted / Mix
+    st.html('<span class="hx-l">Źródło</span>', width="content")
+    zrodlo = C.zrodlo_bar("sz_zrodlo")
+v = C.filtr_zrodla(d, zrodlo)
 if tokens:
-    m = pd.Series(True, index=d.index)
+    m = pd.Series(True, index=v.index)
     for t in tokens:
-        m &= d._hay.str.contains(t, regex=False) | d._hay2.str.contains(t, regex=False)
-    v = d[m]
+        m &= v._hay.str.contains(t, regex=False) | v._hay2.str.contains(t, regex=False)
+    v = v[m]
 
 # modele z cennika (po Enter): pozycje z największą liczbą trafień – klik zawęża do modelu
 if tokens and len(v):
@@ -234,6 +237,7 @@ t = v.head(500)
 view = pd.DataFrame({"podglad": W.linki_ofert(t.id, "szukaj"),
                      "foto": t.foto.map(lambda u: C.photo_url(u, "200x150")),
                      "wystawiono": t.wystawiono.dt.tz_convert("Europe/Warsaw").dt.strftime("%d.%m %H:%M"),
+                     **({"zr": C.znak_zrodla(t)} if zrodlo == "Mix" else {}),
                      "title": t.title, "dup": t.dup if "dup" in t else "", "price": t.price, "wartosc": t.wartosc, "zysk": t.zarobek,
                      "werdykt_ui": t.werdykt_ui, "dni_olx": t.dni_olx, "city": t.city, "dost": C.dost_ikona(t),
                      "url": t.url}, index=t.index)
@@ -256,7 +260,7 @@ ev = C.tabela(view, wyroznij=True, height=C.table_height(len(view), 18, 46), row
                    "dni_olx": st.column_config.NumberColumn("Dni na OLX", format="%.0f"),
                    "city": st.column_config.TextColumn("Miasto", width=130),
                    "dost": C.COLS["dost_ik"],                         # SZ-05: tylko ikona, miasto obok
-                   "url": st.column_config.LinkColumn("OLX", display_text="↗", width=40)})
+                   "zr": C.COLS["zr"], "url": C.COLS["url"]})
 if len(v) > 500:
     st.caption(f"Pokazano 500 z {len(v)} – zawęź wyszukiwanie albo filtry.")
 rows = ev.selection.rows
