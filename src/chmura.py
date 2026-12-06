@@ -82,8 +82,11 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
     dumps, skany = plan(pliki, now)
     gotowe = {k: s for k, s in skany.items() if s["koniec"] or s["stary"]}
     if not dumps and not gotowe:
-        log(f"skrzynka: {len(pliki)} plików, nic gotowego do przetworzenia")
-        return {"przetworzono": 0}
+        from . import oceny
+        if any(a["name"] == oceny.ASSET for a in gh.pliki(oceny.TAG)):
+            log(f"skrzynka: {len(pliki)} plików, nic gotowego do przetworzenia")
+            return {"przetworzono": 0}
+        log("brak pliku ocen dla wtyczki – robię go z pełnej bazy")      # pierwszy raz (v3.9) albo po usunięciu
     praca = Path(praca or tempfile.mkdtemp(prefix="radar_"))
     praca.mkdir(parents=True, exist_ok=True)
     baza = praca / "olx.db"

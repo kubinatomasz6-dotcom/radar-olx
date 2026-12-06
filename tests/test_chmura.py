@@ -91,8 +91,15 @@ def _baza(g, tmp_path):
 
 
 def test_empty_inbox_does_nothing(chm, tmp_path):
+    chm.dodaj("oceny", "oceny.json.gz", {"v": 1, "o": {}})          # plik ocen dla wtyczki już jest
     assert chmura.przetworz(tmp_path / "praca") == {"przetworzono": 0}
     assert "baza" not in chm.szuflady
+
+
+def test_brak_pliku_ocen_robi_go_bez_nowych_paczek(chm, tmp_path):
+    """v3.9: wtyczka na OLX potrzebuje pliku ocen – chmura robi go od razu, nie czeka na następną paczkę ofert."""
+    assert chmura.przetworz(tmp_path / "praca")["przetworzono"] == 0
+    assert any(a["name"] == "oceny.json.gz" for a in chm.szuflady["oceny"])
 
 
 def test_quick_dump_and_finished_scan_are_imported(chm, tmp_path):
