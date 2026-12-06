@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 📦 Nasz Ekwipunek = podgląd naszego arkusza Google
+Strona „Nasz Ekwipunek” pokazuje teraz tylko podgląd naszego arkusza w Google Sheets, sam się z nim synchronizuje. Zmiany wpisuje się w arkuszu (przycisk „Otwórz arkusz ↗”), a na stronie widać je po chwili („Odśwież” wczytuje od razu). Dawna aplikacja z kartami towaru zniknęła ze strony, ale jej dane zostały zachowane.
+
 ## 06.12 – ↕️ Sortowanie po kliknięciu w nagłówek i filtry pasują też do Vinted
 Kliknięcie w nagłówek kolumny sortuje teraz poprawnie: „Wystawiono” chronologicznie (wcześniej jak tekst, np. 05.12 przed 30.11), a zarobek, cena i inne liczby jak liczby. Filtry i opisy są wspólne dla OLX i Vinted: „Tylko przesyłka” zamiast „Przesyłka OLX”, „Dni wystawione” zamiast „Dni na OLX”, a karta, Podgląd i Obserwowane piszą, z którego serwisu jest oferta („zniknęło z Vinted”, „Vinted ↗”). Koszt oferty z Vinted liczy opłatę Vinted za ochronę kupującego i wysyłkę z ogłoszenia. Wartość części dalej liczymy z cen sprzedaży na OLX, a oferty z Vinted porównujemy do niej.
 

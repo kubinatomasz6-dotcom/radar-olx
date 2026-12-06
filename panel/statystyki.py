@@ -685,4 +685,4 @@ with T[4]:
                                     "dni_w_magazynie": st.column_config.NumberColumn("Dni", format="%d")})
     else:
         st.info(f"Brak naszych pozycji w dziale {C.dzial(prof)}" + (" w tym okresie" if N else "")
-                + " – dodaje się je w 📦 Nasz Ekwipunek.")
+                + " w dawnej aplikacji Ekwipunku (od 06.12 Ekwipunek to podgląd arkusza Google).")
