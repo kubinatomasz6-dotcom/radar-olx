@@ -34,3 +34,14 @@ def test_bot_nie_gubi_nowych_ofert(scen):
 def test_odmowa_olx_nie_dobija_sie_co_minute():
     w = _sym("odmowa_pelnego")
     assert 0 < w["odmowy"][0] <= 20                                       # v3.5: ~360 odmów (co minutę przez 6 h)
+
+
+def test_przycisk_synchronizuj_kategorie():
+    """v3.9: jeden klik na liście „Karty graficzne” = 25 stron OLX do chmury jako dział karty_graficzne,
+    bez psucia zwykłych skanów (żadna nowa oferta nie ginie)."""
+    w = _sym("klik_sync")
+    assert [s["profil"] for s in w["sync"]] == ["karty_graficzne"] and w["sync"][0]["zrodlo"] == "Karty graficzne"
+    assert w["sync"][0]["n"] >= 950                                       # ~1000 ofert = 25 stron po 40
+    st = w["sync_stan"]
+    assert st["koniec"] and st["strona"] == 25 and st["wynik"].startswith("wysłano")
+    assert w["unikniete_bledy"] == [] and w["razem"]["pct_pominietych"] <= 1.0

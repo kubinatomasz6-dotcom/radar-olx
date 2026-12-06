@@ -1,8 +1,8 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.9
-// @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia).
+// @version      3.10
+// @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
 // @run-at       document-idle
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.9';
+const WERSJA = '3.10';
 
 const PROFILE = {
   dyski: [
@@ -142,7 +142,7 @@ const OLX = (() => {
   //   opts.resume            – stan przerwanego skanu {done: [klucze przedziałów], jobs, sent, requests}
   //   opts.onCheckpoint(st)  – zapamiętaj stan po każdej zapisanej paczce (wznowienie po F5 / zawieszeniu)
   async function run(profil, mode = 'full', opts = {}) {
-    const JOBS = jobsFor(profil);
+    const JOBS = opts.jobs || jobsFor(profil);         // v3.10: opts.jobs – wyszukiwanie z oglądanej strony
     const R = opts.resume || {};
     const S = {
       profil, mode, startedAt: R.startedAt || new Date().toISOString(), requests: 0, stopped: false, warnings: [],
@@ -178,6 +178,8 @@ const OLX = (() => {
       u.searchParams.set('sort_by', 'created_at:desc');
       if (from != null) u.searchParams.set('filter_float_price:from', from);
       if (to != null) u.searchParams.set('filter_float_price:to', to);
+      if (from == null && job.from != null) u.searchParams.set('filter_float_price:from', job.from);   // filtr ceny ze strony
+      if (to == null && job.to != null) u.searchParams.set('filter_float_price:to', job.to);
       for (let attempt = 1; ; attempt++) {
         if (S.stopped || shouldStop()) { S.stopped = true; throw new Error('STOP'); }
         if (S.requests >= CFG.maxRequests) throw new Error(`osiągnięto limit ${CFG.maxRequests} zapytań`);
@@ -287,7 +289,7 @@ const OLX = (() => {
     // jednej świeżej oferty (v3.2–3.4 kończyło na pierwszej starszej i gubiło nowe oferty dalej na liście).
     async function runQuick(job, jl) {
       const since = opts.since ? new Date(opts.since).getTime() - AUTO.newMarginMin * 60e3 : 0;
-      const maxPages = since ? AUTO.newMaxPages : AUTO.quickMaxPages;
+      const maxPages = opts.maxPages || (since ? AUTO.newMaxPages : AUTO.quickMaxPages);
       const swiezosc = a => Math.max(Date.parse(a.last_refresh_time || a.lastRefreshTime || '') || 0,
                                      Date.parse(a.created_time || a.createdTime || '') || 0);
       let p = 0, granica = false, pobrane = 0, swieze = 0;
@@ -364,7 +366,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     const now = () => Date.now();
     const get = (k, d) => GM_getValue(k, d), set = (k, v) => GM_setValue(k, v);
     const ALL_PROFILES = ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery', 'laptopy'];
-    const NAMES = { dyski: 'Dyski', karty_graficzne: 'Karty graficzne', procesory: 'Procesory', ram: 'RAM', komputery: 'Komputery', laptopy: 'Laptopy' };
+    const NAMES = { dyski: 'Dyski', karty_graficzne: 'Karty graficzne', procesory: 'Procesory', ram: 'RAM', komputery: 'Komputery', laptopy: 'Laptopy', strona: 'Ta kategoria' };
     const PANEL_URL = '__PANEL_URL__';
 
     // ---------- ustawienia z menu (Ustaw.), zapisane w Tampermonkey ----------
@@ -696,6 +698,76 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       set('olx_last_summary', summary.join(' | '));
       OLX.log('Aktualizacja:', summary.join(' | '));
       refreshReceiver().then(render);
+    }
+
+    // ---------- v3.10: „Synchronizuj tę kategorię” – oglądana lista OLX (kategoria, fraza, cena), wszystkie strony ----------
+    // Te same zapytania co „Tylko nowe” (lista OLX, przerwa 1,5–3 s), do 25 stron (1000 ofert = tyle, ile pokazuje OLX).
+    // Oferty z naszych działów idą do chmury jak „Tylko nowe” (bez znikania – to nie jest pełny skan); reszta pominięta.
+    const SLUG_KAT = { 'podzespoly-i-czesci': 1845, 'dyski': 2182, 'karty-graficzne': 2184, 'napedy': 2185, 'obudowy': 2186,
+                       'pamieci-ram': 2187, 'plyty-glowne': 2188, 'procesory': 2189, 'zasilacze': 2190, 'pozostale': 2191,
+                       'chlodzenie-do-komputerow': 3096, 'komputery-stacjonarne': 1197, 'laptopy': 1199 };
+    const KAT_DZIAL = { 2182: 'dyski', 2184: 'karty_graficzne', 2189: 'procesory', 2187: 'ram', 1197: 'komputery', 1199: 'laptopy' };
+    (PODKATEGORIE[1199] || []).forEach(k => { KAT_DZIAL[k] = 'laptopy'; });
+    function kategoriaStrony() {
+      if (/\/d\/oferta\//.test(location.pathname)) return null;
+      const seg = location.pathname.split('/').filter(Boolean);
+      const slug = [...seg].reverse().find(x => SLUG_KAT[x]);
+      if (!slug) return null;
+      const q = seg.find(x => x.startsWith('q-'));
+      const sp = new URLSearchParams(location.search);
+      const num = k => { const v = parseFloat(sp.get(k)); return isFinite(v) ? v : null; };
+      const id = SLUG_KAT[slug];
+      const nazwa = (Object.values(KATEGORIE).find(k => k.id === id) || {}).nazwa || slug;
+      const query = q ? decodeURIComponent(q.slice(2)).replace(/-/g, ' ') : null;
+      const from = num('search[filter_float_price:from]'), to = num('search[filter_float_price:to]');
+      return { name: nazwa + (query ? `, fraza "${query}"` : '') + (from != null || to != null ? `, ${from ?? 0}–${to ?? '∞'} zł` : ''),
+               key: `strona:${id}:${query || ''}:${from ?? ''}:${to ?? ''}`, categoryId: id, query, from, to,
+               allowedCats: [id, ...(PODKATEGORIE[id] || [])] };
+    }
+    let syncStan = null;                                   // { strona, ofert, z, koniec, wynik } – do paska na stronie
+    async function syncStrona() {
+      const job = kategoriaStrony();
+      if (!job) { note('Synchronizacja: ta strona nie jest listą kategorii, którą śledzi Radar', 'warn'); return; }
+      if (busy || cur) { note('Synchronizacja: bot właśnie pobiera – spróbuj za chwilę', 'warn'); return; }
+      if (now() < (+get('olx_przerwa_do', 0) || 0)) { note('Synchronizacja: przerwa po odmowie OLX – spróbuj później', 'warn'); return; }
+      busy = true;
+      if (!(await claimLock())) { busy = false; note('Synchronizacja: inna karta OLX właśnie pobiera', 'warn'); return; }
+      const beat = setInterval(puls, 30e3);
+      syncStan = { strona: 0, ofert: 0, z: 25, koniec: false, wynik: '' };
+      cur = { profil: 'strona', mode: 'quick', ads: 0, requests: 0, total: null, startedAt: now(), lastAt: now(), queue: '' };
+      note(`Synchronizacja kategorii z tej strony: ${job.name} (do 25 stron)`);
+      try {
+        const out = await OLX.run('strona', 'quick', { jobs: [job], maxPages: 25, shouldStop: () => get('olx_paused', false) || (syncStan && syncStan.stop),
+          onProgress: st => { postep(); takeLock(); cur.ads = st.ads.size; cur.requests = st.requests;
+            cur.total = Math.min(1000, (st.jobs[0] && st.jobs[0].total) || 1000);
+            syncStan.ofert = st.ads.size; syncStan.strona = st.requests; syncStan.z = Math.max(1, Math.ceil(cur.total / CFG.pageSize));
+            show(`synchronizacja: strona ${syncStan.strona}/${syncStan.z} · ${syncStan.ofert} ofert`); } });
+        const grupy = {};
+        for (const ad of out.ads) {
+          const d = KAT_DZIAL[ad.category && ad.category.id] || (job.categoryId === 1845 && /\bssd\b/i.test(ad.title || '') ? 'dyski' : null);
+          if (d) (grupy[d] = grupy[d] || []).push(ad);
+        }
+        const znane = id => typeof RD !== 'undefined' && RD && RD.o && RD.o[String(id)];
+        let wyslane = 0, nowe = 0, bledy = [];
+        for (const [d, ads] of Object.entries(grupy)) {
+          const r = await send({ ...out, profil: d, mode: 'quick', since: null, ads, nAds: ads.length, zrodlo_strony: job.name, jobs: out.jobs });
+          if (r && r.error) bledy.push(`${NAMES[d]}: ${r.error}`); else { wyslane += ads.length; nowe += ads.filter(a => !znane(a.id)).length; }
+        }
+        const pominiete = out.ads.length - Object.values(grupy).reduce((a, x) => a + x.length, 0);
+        syncStan.wynik = out.error && !out.ads.length ? `błąd: ${out.error}` :
+          `wysłano ${wyslane} ofert (${nowe} spoza Radaru)` + (pominiete ? ` · ${pominiete} z działów, których nie śledzimy` : '') + (bledy.length ? ` · ${bledy.join('; ')}` : '');
+        note(`Synchronizacja ${job.name}: ${syncStan.wynik}${out.error ? ` · przerwano: ${out.error}` : ''}`, bledy.length || out.error ? 'warn' : 'good');
+        if (/HTTP 403|HTTP 429/.test(out.error || '')) set('olx_przerwa_do', now() + AUTO.przerwaPoOdmowieMin * 60e3);
+        if (wyslane) setTimeout(() => set('rn_oceny_spr', 0), 4 * 60e3);   // chmura przelicza ~3–5 min – potem nowe oceny
+      } catch (e) {
+        syncStan.wynik = `błąd: ${e && e.message || e}`;
+        note(`Synchronizacja: ${syncStan.wynik}`, 'bad');
+      } finally {
+        clearInterval(beat);
+        cur = null; busy = false; syncStan.koniec = true;
+        releaseLock();
+        show(`synchronizacja: ${syncStan.wynik}`);
+      }
     }
 
     // ---------- sprawdzenie aktualności (kolejka z panelu + obserwowane) ----------
@@ -1058,6 +1130,6 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     setInterval(() => { if (location.pathname !== lastPath) { lastPath = location.pathname; visitCheck(); } }, 2000);
     tick();
     setInterval(tick, 60e3);
-    radarNakladka();                                       // v3.9: oceny Radaru na stronach OLX
+    radarNakladka({ sync: { start: syncStrona, stan: () => syncStan, mozna: () => !!kategoriaStrony(), stop: () => { if (syncStan) syncStan.stop = true; } } });   // v3.9 nakładka, v3.10 przycisk synchronizacji
   })();
 }

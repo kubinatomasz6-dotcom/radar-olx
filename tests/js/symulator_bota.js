@@ -159,9 +159,9 @@ function przegladarka({ Z, kod, chmura, swiaty, gm = new Map(), awarie = () => n
   const ctx = {
     console: { log: (...a) => log.push(a.filter(x => typeof x === 'string' && !x.startsWith('%c')).join(' ')), error: () => {}, warn: () => {} },
     setTimeout: (f, ms) => Z.setTimeout(f, ms, nazwa), setInterval: (f, ms) => Z.setInterval(f, ms, nazwa), clearTimeout: Z.clear, clearInterval: Z.clear,
-    Date: Z.Date, URL, Blob, Response, TransformStream, AbortController, TextEncoder, TextDecoder,
+    Date: Z.Date, URL, URLSearchParams, Blob, Response, TransformStream, AbortController, TextEncoder, TextDecoder,
     CompressionStream: class { constructor() { return new TransformStream(); } },
-    location: { origin: 'https://www.olx.pl', pathname: '/elektronika/komputery/' },
+    location: { origin: 'https://www.olx.pl', pathname: '/elektronika/komputery/', search: '' },
     sessionStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); } },
     confirm: () => true,
     GM_getValue: (k, d) => (gm.has(k) ? JSON.parse(gm.get(k)) : d),
@@ -238,6 +238,8 @@ const SCENARIUSZE = {
   duzy_pelny: { godzin: 12, pelneTemu: 25, mnoznik: 2.5 },
   // dwie karty OLX; w pierwszej od 2. godziny każda wysyłka paczki zawisa na zawsze (v3.6: blokada wisiała, nic nie szło)
   zawieszona_karta: { godzin: 12, osoby: [{ karty: [{ zawies: T => T > START + 2 * H }, {}] }] },
+  // v3.10: o 09:00 ktoś na liście „Karty graficzne” klika „Synchronizuj tę kategorię” (do 25 stron)
+  klik_sync: { godzin: 6, klik: { T: 3 * H, sciezka: '/elektronika/komputery/podzespoly-i-czesci/karty-graficzne/' } },
   // dwie osoby z botem, różne godziny pracy
   zespol: { godzin: 24, osoby: [{ sen: [[0, 8], [16, 24]] }, { sen: [[8, 16]] }] },
 };
@@ -256,7 +258,8 @@ async function symuluj(nazwa, { skrypt, model }) {
   Z.setInterval(() => chmura.przetworz(), 30 * MIN);               // automat w chmurze co pół godziny
   const kod = fs.readFileSync(skrypt, 'utf8')            // wspólne menu wklejane jak w src/chmura.skrypt()
     .replace('/*__RADAR_MENU__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_menu.js'), 'utf8'))
-    .replace('/*__RADAR_NAKLADKA__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_nakladka.js'), 'utf8'));
+    .replace('/*__RADAR_NAKLADKA__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_nakladka.js'), 'utf8'))
+    .replace('radarNakladka({ sync:', 'radarNakladka(globalThis.__rnOpc = { sync:');   // przycisk z paska na stronie OLX
   const osoby = sc.osoby || [{ sen: sc.sen || [] }];
   const bots = [];
   // stan „po wczoraj”: pełne skany zrobione wczoraj wieczorem (żeby doba nie zaczynała się od 5 pełnych skanów)
@@ -277,6 +280,10 @@ async function symuluj(nazwa, { skrypt, model }) {
       bots.push(przegladarka({ Z, kod, chmura, swiaty, gm, awarie: sc.awarie, nazwa: kto, zawies: k.zawies }));
     });
   });
+  if (sc.klik) Z.setTimeout(() => {
+    const b = bots[0].ctx; b.location.pathname = sc.klik.sciezka;
+    if (b.__rnOpc && b.__rnOpc.sync.mozna()) b.__rnOpc.sync.start();
+  }, sc.klik.T, bots[0].nazwa);
   await Z.biegnij(koniec);
   chmura.przetworz();
 
@@ -314,6 +321,8 @@ async function symuluj(nazwa, { skrypt, model }) {
   wynik.unikniete_bledy = wynik.pominiete || [];
   wynik.razem.pct_pominietych = +(100 * (wynik.razem.nowe - wynik.razem.zlapane) / Math.max(1, wynik.razem.nowe)).toFixed(1);
   wynik.paczki = chmura.runs.filter(r => r.meta).map(r => `${new Date(r.run_ts).toISOString().slice(11, 16)} ${r.profil} ${r.mode}${r.complete ? ' komplet' : ''} n=${r.n}`);
+  wynik.sync = chmura.runs.filter(r => r.meta && r.meta.zrodlo_strony).map(r => ({ profil: r.profil, n: r.n, zrodlo: r.meta.zrodlo_strony }));
+  wynik.sync_stan = bots[0].ctx.__rnOpc ? bots[0].ctx.__rnOpc.sync.stan() : null;
   wynik.zapytania = bots.map(b => b.ctx.statystyka.zapytania);
   wynik.odmowy = bots.map(b => b.ctx.statystyka.odmowy);
   wynik.dziennik = bots.map(b => b.journal().map(j => `${new Date(j.t).toISOString().slice(11, 16)} ${j.kind ? '[' + j.kind + '] ' : ''}${j.msg}`));

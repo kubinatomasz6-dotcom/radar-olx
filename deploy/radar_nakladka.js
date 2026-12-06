@@ -18,6 +18,7 @@
     const zlz = v => v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${nf(Math.abs(Math.round(v)))} zł`;
     const tokenZ = u => { const m = String(u || '').match(/-ID([A-Za-z0-9]+)\.html/); return m ? m[1] : null; };
     let RD = null, RD_TOK = null, RD_KL = null;       // dane, token linku -> id, klucz -> [id]
+    let rnIle = 0;
 
     function ghBin(url) {
       return new Promise(resolve => {
@@ -78,7 +79,7 @@
 
     // ---------- lista ofert ----------
     function rnKarty() {
-      if (!RD) return;
+      if (!RD) { rnPasek(0); return; }
       for (const a of document.querySelectorAll('a[href*="/d/oferta/"]')) {
         const karta = a.closest('[data-cy="l-card"],[data-testid="l-card"]');
         if (!karta || karta.dataset.rn) continue;
@@ -99,23 +100,40 @@
         if (tytul && tytul.parentElement && tytul.parentElement !== karta) tytul.parentElement.appendChild(rzad);
         else karta.appendChild(rzad);
       }
-      const ile = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
-      rnPasek(ile);
+      rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
+      rnPasek(rnIle);
     }
+    let RN_OPC = {};                                      // opcje z bota: sync {start, stan, mozna, stop}
     function rnPasek(ile) {
       let p = document.getElementById('radar-pasek');
       const karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length;
-      if (!karty) { if (p) p.remove(); return; }
-      const kupuj = [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')]
-        .filter(k => k.dataset.rn && RD.o[k.dataset.rn] && RD.o[k.dataset.rn].w === 'k').length;
+      const sync = RN_OPC.sync, st = sync && sync.stan(), mozna = sync && sync.mozna();
+      if (!karty && !(st && !st.koniec)) { if (p) p.remove(); return; }
       if (!p) {
         p = document.createElement('div'); p.id = 'radar-pasek';
-        p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;display:flex;align-items:center;gap:10px;background:${C.acc};color:${C.ink};` +
-          `border-radius:4px;padding:8px 14px;font:12.5px ${FONT};box-shadow:0 4px 16px ${C.shadow}`;
+        p.style.cssText = `position:fixed;right:16px;bottom:16px;z-index:2147483646;display:flex;align-items:center;flex-wrap:wrap;gap:10px;max-width:calc(100vw - 120px);` +
+          `background:${C.acc};color:${C.ink};border-radius:4px;padding:8px 10px 8px 14px;font:12.5px ${FONT};box-shadow:0 4px 16px ${C.shadow}`;
+        p.addEventListener('click', e => {
+          const b = e.target.closest && e.target.closest('button'); if (!b || !RN_OPC.sync) return;
+          if (b.dataset.rnsync === 'start') RN_OPC.sync.start(); else if (b.dataset.rnsync === 'stop') RN_OPC.sync.stop();
+          setTimeout(() => rnPasek(ile), 300);
+        });
         document.body.appendChild(p);
       }
-      const at = Date.parse(RD.t || '') || 0;
-      p.innerHTML = `<span style="color:${C.hi};display:flex">${ic('check', 16, 2.4)}</span><span>Radar na tej stronie: <b style="color:${C.hi}">${ile} z ${karty}</b> w bazie · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`;
+      const kupuj = RD ? [...document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]')]
+        .filter(k => k.dataset.rn && RD.o[k.dataset.rn] && RD.o[k.dataset.rn].w === 'k').length : 0;
+      const at = RD ? Date.parse(RD.t || '') || 0 : 0;
+      const przycisk = (co, t, jasny) => `<button type="button" data-rnsync="${co}" style="height:30px;padding:0 12px;border:0;border-radius:4px;cursor:pointer;` +
+        `background:${jasny ? C.hi : 'transparent'};color:${jasny ? C.text : C.ink};font:700 12.5px ${FONT};${jasny ? '' : `border:1px solid ${C.ink}55`}">${t}</button>`;
+      let h = `<span style="color:${C.hi};display:flex">${ic('check', 16, 2.4)}</span>` +
+        (RD ? `<span>Radar na tej stronie: <b style="color:${C.hi}">${ile} z ${karty}</b> w bazie · <b>${kupuj}</b> do kupienia · oceny sprzed <b>${at ? age(at) : '?'}</b></span>`
+            : `<span>Radar: wczytuję oceny…</span>`);
+      if (st && !st.koniec) h += `<span>· synchronizuję: strona <b>${st.strona}/${st.z}</b> · ${nf(st.ofert)} ofert</span>${przycisk('stop', 'Zatrzymaj')}`;
+      else {
+        if (st && st.koniec && st.wynik) h += `<span style="opacity:.85">· ostatnio: ${esc(st.wynik)}</span>`;
+        if (mozna) h += przycisk('start', 'Synchronizuj tę kategorię (do 25 stron)', true);
+      }
+      p.innerHTML = skin(h);
     }
 
     // ---------- strona ogłoszenia ----------
@@ -196,13 +214,16 @@
       rnCzeka = true;
       setTimeout(() => { rnCzeka = false; try { rnKarty(); rnStrona(); } catch (e) { /* strona OLX zmieniła układ – nic nie psujemy */ } }, 400);
     }
-    async function radarNakladka() {                    // błąd nakładki NIGDY nie zatrzymuje bota (pobieranie ofert)
+    async function radarNakladka(opc) {                 // błąd nakładki NIGDY nie zatrzymuje bota (pobieranie ofert)
+      RN_OPC = opc || {};
       try { await radarNakladkaStart(); } catch (e) { note(`Radar na OLX: ${e && e.message || e}`, 'warn'); }
     }
     async function radarNakladkaStart() {
       if (get('rn_wylaczona', false) || typeof MutationObserver === 'undefined' || typeof DecompressionStream === 'undefined') return;
+      rnOdswiez();                                     // pasek z przyciskiem od razu, oceny dojdą
       await wczytajOceny();
       rnOdswiez();
+      setInterval(() => { const st = RN_OPC.sync && RN_OPC.sync.stan(); if (st && (!st.koniec || st.swiezy !== st.wynik)) { if (st.koniec) st.swiezy = st.wynik; rnPasek(rnIle); } }, 1500);
       new MutationObserver(rnOdswiez).observe(document.body, { childList: true, subtree: true });
       setInterval(async () => { const przed = RD && RD.t; await wczytajOceny(); if (RD && RD.t !== przed) {
         document.querySelectorAll('#radar-moduly,#radar-pasek,[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());

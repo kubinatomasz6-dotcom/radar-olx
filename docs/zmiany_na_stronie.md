@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🔄 Bot OLX v3.10: „Synchronizuj tę kategorię” jednym kliknięciem – podmień skrypt
+Na liście OLX (np. Karty graficzne, Dyski, RAM, także z wpisaną frazą albo ceną od–do) w prawym dolnym rogu jest przycisk „Synchronizuj tę kategorię”. Jedno kliknięcie i bot przechodzi wszystkie strony tej listy (do 25, czyli tyle, ile pokazuje OLX) i wysyła oferty do Radaru, tak jak co godzinę przy „Tylko nowe”. Na pasku widać postęp („strona 7/25 · 280 ofert”), a przyciskiem „Zatrzymaj” można przerwać. Na koniec pasek pokazuje, ile ofert wysłano i ile z nich było spoza Radaru. Oceny nowych ofert pojawiają się na OLX po kilku minutach, gdy przeliczy je chmura. Oferty z działów, których nie śledzimy (np. zasilacze), są pomijane. Podmień skrypt: Update danych → OLX v3.10.
+
 ## 06.12 – 🟢 Bot OLX v3.9: oceny Radaru prosto na OLX, w kolorach OLX – podmień skrypt
 Przeglądając OLX, od razu widać, co mamy w bazie: oferta z Radaru ma w rogu „Zsynchronizowane”, ramkę w kolorze werdyktu (turkus = kupuj, żółty = negocjuj, szary = cena rynkowa) i pod tytułem zysk oraz „sprzedamy za”. Zysk i werdykt są dokładnie te same co na stronie Radaru. Na stronie ogłoszenia, nad opisem, są trzy moduły: opłacalność, wycena części (przy komputerach) i te same części w innych ofertach z ostatnimi sprzedażami. Cała wtyczka, razem z panelem z lewej, ma teraz kolory OLX. Oceny można wyłączyć w menu → Ustaw. Podmień skrypt: Update danych → OLX v3.9.
 

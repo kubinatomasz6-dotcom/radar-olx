@@ -19,6 +19,7 @@ function El(tag, attrs = {}) {
   e.appendChild = c => { c.parentElement = e; e.children.push(c); return c; };
   e.insertBefore = (c, ref) => { c.parentElement = e; e.children.splice(Math.max(0, e.children.indexOf(ref)), 0, c); return c; };
   e.insertAdjacentHTML = (pos, h) => { e.html += h; };
+  e.on = {}; e.addEventListener = (t, f) => { e.on[t] = f; };
   e.remove = () => { if (e.parentElement) e.parentElement.children.splice(e.parentElement.children.indexOf(e), 1); };
   e.matches = sel => sel.split(',').some(s => pasuje(e, s.trim()));
   e.closest = sel => { for (let x = e; x; x = x.parentElement) if (x.matches(sel)) return x; return null; };
@@ -86,9 +87,12 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { radarNakladka, rnKarty, rnStrona, wczytajOceny };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { radarNakladka, rnKarty, rnStrona, rnPasek, wczytajOceny };', ctx, { filename: 'nakladka.js' });
 
-  await ctx.T.radarNakladka();
+  let sync = null, startow = 0, stopow = 0;
+  const opc = { sync: { start: () => { startow++; sync = { strona: 3, z: 25, ofert: 120, koniec: false }; },
+                        stan: () => sync, mozna: () => true, stop: () => { stopow++; sync.koniec = true; sync.wynik = '120 ofert, 40 nowych'; } } };
+  await ctx.T.radarNakladka(opc);
   await new Promise(r => setTimeout(r, 50));
   assert.ok(notatki.some(([m]) => /nowe oceny \(3 ofert\)/.test(m)), 'plik ocen pobrany i rozpakowany: ' + JSON.stringify(notatki));
   assert.ok(gm.get('rn_oceny_gz') && gm.get('rn_oceny_at') === 'T1', 'plik zapamiętany (bez pobierania przy każdej stronie)');
@@ -106,6 +110,16 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(!/border-radius:(1[0-9]|[5-9])px/.test(rzad.html), 'paleta OLX: kanciaste rogi');
   const pasek = ctx.document.getElementById('radar-pasek');
   assert.ok(pasek && /2 z 3/.test(pasek.html) && /<b>1<\/b> do kupienia/.test(pasek.html), 'pasek podsumowania: ' + (pasek && pasek.html));
+
+  // jeden przycisk: synchronizacja kategorii (do 25 stron), postęp, zatrzymanie
+  assert.ok(/Synchronizuj tę kategorię/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'przycisk synchronizacji');
+  const klik = co => pasek.on.click({ target: { closest: () => ({ dataset: { rnsync: co } }) } });
+  klik('start'); assert.strictEqual(startow, 1);
+  ctx.T.rnPasek(2);
+  assert.ok(/strona <b>3\/25<\/b>/.test(pasek.html) && /data-rnsync="stop"/.test(pasek.html) && !/data-rnsync="start"/.test(pasek.html), 'postęp: ' + pasek.html);
+  klik('stop'); assert.strictEqual(stopow, 1);
+  ctx.T.rnPasek(2);
+  assert.ok(/120 ofert, 40 nowych/.test(pasek.html) && /data-rnsync="start"/.test(pasek.html), 'wynik i ponowny przycisk');
 
   // strona ogłoszenia komputera: moduły przed opisem
   const tresc = body.appendChild(El('div'));
