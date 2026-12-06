@@ -142,12 +142,23 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
     gh.wyslij_do(PELNA, PELNA_ASSET, _spakuj(baza, praca / PELNA_ASSET))
     k = publikacja.zrob(praca / "online", src=baza)
     gh.wyslij_baze(Path(k["plik"]))
+    _oceny(baza, praca)
     zapisz_stan(baza)
     for a in zuzyte:
         gh.usun(a["id"])
     out = {"przetworzono": len(zuzyte), "importow": len(runs), "s": round(time.time() - t0)}
     log(f"gotowe: {out}")
     return out
+
+
+def _oceny(baza: Path, praca: Path) -> None:
+    """Plik ocen dla wtyczki na OLX (src/oceny.py) – błąd nie zatrzymuje automatu (baza i stan i tak idą)."""
+    try:
+        from . import oceny
+        k = oceny.wyslij(baza, praca)
+        log(f"oceny dla wtyczki: {k['ofert']} ofert, {k['kb_gz']} KB")
+    except Exception as e:                              # noqa: BLE001
+        log(f"oceny dla wtyczki: błąd {e.__class__.__name__}: {e}")
 
 
 ZAPAS_BEZ_POKRYCIA_H = 3      # dział bez żadnej paczki v3.6: stara data minus zapas (jednorazowo, przy przejściu)
@@ -237,6 +248,7 @@ def wyslij_baze_lokalna() -> dict:
     a = gh.wyslij_do(PELNA, PELNA_ASSET, _spakuj(kopia, praca / PELNA_ASSET))
     k = publikacja.zrob(praca / "online", src=kopia)
     gh.wyslij_baze(Path(k["plik"]))
+    _oceny(kopia, praca)
     zapisz_stan(kopia)
     return {"pelna_mb": round(a["size"] / 1e6), "strona_mb": k["mb_gz"]}
 

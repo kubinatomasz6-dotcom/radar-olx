@@ -1207,12 +1207,10 @@ def _build_offers(geo: dict) -> pd.DataFrame:
                          for e, p, m in zip(ex, df.profile, df.market_median)])
     # jeden „Zarobek” w całym panelu (D-1 = A): ostrożny, po rabacie i prowizji (src/okazje.zarobek); komputery – zysk
     # z części. Tylko tam, gdzie bot ma wycenę (brutto) – baza, Discord i ranking bez zmian.
-    df["zysk"] = okazje.zarobek(pd.to_numeric(df.market_median, errors="coerce"),
-                                pd.to_numeric(df.total_cost, errors="coerce").fillna(df.price), df.profile,
-                                brutto).where(brutto.notna())
-    # Z-4.4 (DA-11): wycena < 10 zł to nie „Sprzedamy za” (np. dysk 2 GB za 4 zł) – w widoku bez wartości i zarobku
-    grosze = (df.profile != "komputery") & (pd.to_numeric(df.market_median, errors="coerce") < 10)
-    df.loc[grosze, ["wartosc", "zysk"]] = np.nan
+    # Z-4.4 (DA-11): wycena < 10 zł to nie „Sprzedamy za” – w widoku bez wartości i zarobku (src/werdykt.zysk)
+    from src import werdykt as WD
+    df["zysk"], grosze = WD.zysk(df.market_median, df.total_cost, df.price, df.profile, brutto)
+    df.loc[grosze, "wartosc"] = np.nan
     df["werdykt_ui"] = werdykt_ui(df)
     df["obnizki"] = pd.to_numeric(df.wy_obnizki, errors="coerce")
     df["schodzi"] = pd.to_numeric(df.wy_schodzi, errors="coerce")
@@ -1470,34 +1468,8 @@ _DATA = lambda v: "—" if pd.isna(v) else v.strftime("%d.%m %H:%M")
 _TXT = lambda v: "—" if v is None or (isinstance(v, float) and pd.isna(v)) or v == "None" else str(v)
 
 
-TOP_ZYSK, TOP_ZWROT = 150, 0.25          # wiersz „TOP” (🔥 Świeże): zarobek ≥ 150 zł albo zwrot ≥ 25% (i ≥ 40 zł)
-# jeden werdykt w wierszu (Z-2.2, D-2) zamiast „Ocena ceny” + „Vs rynek” + zarobek; TOP (bursztyn) = tylko 🟢 kupuj
-W_KUPUJ, W_NEG_AI, W_NEG, W_ODPUSC, W_POMIN, W_BRAK = ("🟢 kupuj", "🟡 negocjuj (AI)", "🟡 negocjuj", "🔴 AI odradza",
-                                                       "⚪ pomiń", "⚪ brak wyceny")
-
-
-def top_mask(zysk: pd.Series, price: pd.Series, vs: pd.Series | None = None) -> pd.Series:
-    """Próg TOP: zarobek ≥ TOP_ZYSK albo zwrot ≥ TOP_ZWROT (i ≥ 40 zł); ≥ 65% poniżej rynku to nie TOP."""
-    z, p = zysk.astype(float), price.astype(float)
-    top = ((z >= TOP_ZYSK) | ((z >= 40) & (z / p.where(p > 0) >= TOP_ZWROT))).fillna(False)
-    if vs is not None:
-        top &= ~(vs.astype(float) <= jakosc.PODEJRZANIE_TANIO_PCT).fillna(False)
-    return top
-
-
-def werdykt_ui(df: pd.DataFrame) -> pd.Series:
-    """🟢 kupuj = TOP bez flag ryzyka (jakosc.HOT_BAD) · 🟡 negocjuj (AI) = agent radzi negocjować (bez TOP) ·
-    🟡 negocjuj = zarobek > 0, ale poniżej TOP albo z flagą (np. są tańsze) · 🔴 AI odradza · ⚪ pomiń / brak wyceny.
-    Tylko widok – `score` w bazie (Discord, ranking) bez zmian."""
-    top = top_mask(df.zysk, df.price, df.vs_market_pct)
-    if "fair_conf" in df:                           # Z-4.4: wycena z małej liczby sprzedaży (pewność niska) to nie TOP
-        top &= ~(df.fair_conf.eq("niska") & df.profile.ne("komputery"))
-    ryz = df.fl.map(lambda x: bool(set(x) & jakosc.HOT_BAD))
-    odp = df.fl.map(lambda x: "ai_odpusc" in x)
-    neg = df.fl.map(lambda x: "ai_negocjuj" in x)
-    z = df.zysk
-    return pd.Series(np.select([odp, neg, top & ~ryz, z > 0, z.notna()],
-                               [W_ODPUSC, W_NEG_AI, W_KUPUJ, W_NEG, W_POMIN], W_BRAK), index=df.index)
+# jeden zarobek i werdykt (Z-2.2, D-2) – wspólne ze wtyczką na OLX: src/werdykt.py
+from src.werdykt import TOP_ZWROT, TOP_ZYSK, W_BRAK, W_KUPUJ, W_NEG, W_NEG_AI, W_ODPUSC, W_POMIN, top_mask, werdykt_ui  # noqa: E402,F401
 
 
 def ukryte(frame: pd.DataFrame) -> pd.Series:
