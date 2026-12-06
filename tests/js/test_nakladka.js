@@ -111,7 +111,8 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(tr.indexOf(rzad) === tr.findIndex(x => x.attrs['data-testid'] === 'location-date') - 1, 'wiersz w ramce karty, tuż przed „miasto · data”');
   assert.ok(!kPc.children.some(x => x.dataset.rn === 'rzad'), 'nie pod kartą');
   assert.ok(rzad && /kupuj/.test(rzad.html) && /\+170 zł/.test(rzad.html) && /sprzedamy za/.test(rzad.html), 'werdykt i zysk pod tytułem');
-  assert.ok(/#23E5DB/i.test(kPc.style.boxShadow), 'ramka „kupuj” w turkusie OLX');
+  assert.ok(/^0 0 0 3px #16A34A, 0 0 18px/i.test(kPc.style.boxShadow), 'opłacalna („kupuj”): gruba zielona ramka i poświata: ' + kPc.style.boxShadow);
+  assert.ok(/^0 0 0 2px /.test(kRam.style.boxShadow), 'pozostałe: wyraźniejsza ramka');
   const rzadRam = kRam.children[0].children.find(x => x.dataset.rn === 'rzad');
   assert.ok(/pomiń · cena rynkowa/.test(rzadRam.html) && /−3 zł/.test(rzadRam.html));
   assert.ok(!/border-radius:(1[0-9]|[5-9])px/.test(rzad.html), 'paleta OLX: kanciaste rogi');

@@ -9,11 +9,12 @@
     // =========================================================================
     const RN = { tag: 'oceny', asset: 'oceny.json.gz', coMin: 3, czekaH: 3 };   // v3.12: co 3 min (było 10); „czeka na ocenę” do 3 h
     const RN_W = {                                    // werdykt (src/werdykt.KOD) -> wygląd; kolory z motywu
-      k: { t: 'kupuj', bg: C.vKupBg, ink: C.vKupInk, ring: C.vKup, z: C.vKup },
+      k: { t: 'kupuj', bg: '#DCFCE7', ink: '#14532D', ring: '#16A34A', z: '#15803D',      // v3.17: opłacalne świecą na zielono
+           glow: '0 0 18px 4px rgba(22,163,74,.45)' },
       na: { t: 'negocjuj (AI)', bg: C.vNegBg, ink: C.vNegInk, ring: C.vNeg, z: C.vNeg },
       n: { t: 'negocjuj', bg: C.vNegBg, ink: C.vNegInk, ring: C.vNeg, z: C.vNeg },
       x: { t: 'AI odradza', bg: C.vOdrBg, ink: C.bad, ring: C.bad, z: C.bad },
-      p: { t: 'pomiń · cena rynkowa', bg: C.chip, ink: C.muted, ring: C.line, z: C.ink } };
+      p: { t: 'pomiń · cena rynkowa', bg: C.chip, ink: C.muted, ring: C.muted, z: C.ink } };
     const zl = v => v == null ? '–' : `${nf(Math.round(v))} zł`;
     const zlz = v => v == null ? '–' : `${v > 0 ? '+' : v < 0 ? '−' : ''}${nf(Math.abs(Math.round(v)))} zł`;
     const tokenZ = u => { const m = String(u || '').match(/-ID([A-Za-z0-9]+)\.html/); return m ? m[1] : null; };
@@ -99,7 +100,7 @@
         if (!f) continue;
         const o = f[1], w = RN_W[o.w] || RN_W.p;
         if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
-        karta.style.boxShadow = `0 0 0 ${o.w === 'p' ? 1 : 2}px ${w.ring}`;
+        karta.style.boxShadow = `0 0 0 ${o.w === 'p' ? 2 : 3}px ${w.ring}` + (w.glow ? `, ${w.glow}` : '');   // v3.17: grubsza ramka
         karta.style.borderRadius = '4px';
         karta.insertAdjacentHTML('beforeend', rnZnaczek());
         const rzad = document.createElement('div');
@@ -164,7 +165,7 @@
     }
     function rnKartaCzeka(karta, a) {
       if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
-      karta.style.boxShadow = `0 0 0 1px ${C.hi}`; karta.style.borderRadius = '4px';
+      karta.style.boxShadow = `0 0 0 2px ${C.hi}`; karta.style.borderRadius = '4px';
       karta.insertAdjacentHTML('beforeend', rnZnaczek());
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';

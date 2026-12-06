@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 💚 Bot OLX v3.17: opłacalne oferty świecą na zielono – podmień skrypt
+Na liście OLX oferty „kupuj” (opłacalne wg Radaru) mają grubą zieloną ramkę z zieloną poświatą, a werdykt i zysk są na zielono. Widać je od razu przy przewijaniu. Ramka wszystkich ofert z Radaru jest grubsza i wyraźniejsza: żółta przy „negocjuj”, czerwona przy „AI odradza”, szara przy „pomiń”, turkusowa przy „ocena za chwilę”. Podmień skrypt: Update danych → OLX v3.17.
+
 ## 06.12 – 👆 Bot OLX v3.16: przyciski na pasku Radaru zawsze reagują – podmień skrypt
 Przyciski na pasku Radaru („Ukryj nieśledzone”, „Synchronizuj”) czasem nie łapały kliknięcia, bo pasek ciągle się przerysowywał. To naprawione. Po każdym kliknięciu pasek pokazuje, co się stało, np. „Schowano 12 ofert z działów, których nie śledzimy” albo „Rozpoznaję działy ofert – synchronizuję tę listę”. Gdy bot akurat pobiera nowe oferty, pasek o tym pisze, a synchronizacja rusza sama, gdy bot skończy. Podmień skrypt: Update danych → OLX v3.16.
 
