@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 06.12 – 🛡️ Bot OLX v3.21: dopełnianie strony oszczędza OLX – podmień skrypt
+Po komunikacie OLX o przeciążeniu dopełnianie strony („Śledzone”, „Opłacalne”) działa dużo ostrożniej. Automatycznie sprawdza najwyżej 2 dalsze strony OLX, a dalej tylko po kliknięciu „Szukaj dalej” w karcie Radaru. Robi przerwy 4–7 s między zapytaniami i ma wspólny limit 20 zapytań na 10 minut dla wszystkich kart. Przy każdym błędzie OLX robi 30 minut przerwy, a gdy bot właśnie pobiera, nie pyta wcale. Odpowiedzi pamięta przez 10 minut, więc powrót na stronę nie pyta OLX drugi raz. „Śledzone” zwykle i tak wypełnia stronę z 2 dalszych stron. Przy „Opłacalnych” strona może być niepełna, a „Szukaj dalej” sprawdza kolejne 3 strony. Podmień skrypt: Update danych → OLX v3.21.
+
 ## 06.12 – 📄 Bot OLX v3.20: „Śledzone” i „Opłacalne” zawsze dają pełną stronę – podmień skrypt
 Po wybraniu „Pokaż: Śledzone” albo „Opłacalne” wtyczka nie zostawia dziur na liście OLX. Schowane oferty uzupełnia pasującymi z dalszych stron tej samej listy (te same filtry i sortowanie), aż na stronie jest 40 ofert. Dobrane oferty wyglądają jak zwykłe karty OLX i mają w wierszu Radaru plakietkę „z dalszych stron”. Następna podstrona zaczyna się tam, gdzie skończyła poprzednia, bez powtórek, więc pasujących ofert starcza na mniej podstron. „Śledzone” zna teraz dział każdej oferty od razu, bez synchronizacji. Postęp widać w karcie Radaru („Uzupełniam stronę: 23/40”). Wtyczka robi przerwy 1,5–3 s między stronami i zatrzymuje się, gdy OLX odmówi. „Wszystkie” przywraca zwykłą stronę OLX. Podmień skrypt: Update danych → OLX v3.20.
 

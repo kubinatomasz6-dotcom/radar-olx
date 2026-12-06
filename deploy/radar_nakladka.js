@@ -323,6 +323,7 @@
           else if (co === 'zamknij') RN_PO = null;
           else if (co === 'zwin' || co === 'rozwin') { set('rn_pasek_zwiniety', co === 'zwin'); p._sek = null; rnPasek(rnIle); return; }
           else if (co.startsWith('pokaz:')) rnUstawPokaz(co.slice(6));
+          else if (co === 'dalej') rnUzupelnij(true);
           setTimeout(() => rnPasek(rnIle), 300);
         });
         document.body.appendChild(p);
@@ -389,6 +390,15 @@
     // Dział każdej oferty przychodzi z OLX – „Śledzone” działa bez synchronizacji. Następna podstrona zaczyna tam, gdzie
     // skończyła poprzednia (sessionStorage rn_wirt), więc pasujących ofert starcza na mniej podstron.
     const RN_NA_STRONE = 40, RN_MAX_OFFSET = 1000;
+    // v3.21 (OLX zgłosił przeciążenie): ostrożnie – automatycznie najwyżej 2 dalsze strony na wejście, przerwy 4–7 s,
+    // wspólny limit 20 zapytań / 10 min (wszystkie karty), każdy błąd OLX = 30 min przerwy, odpowiedzi pamiętane 10 min.
+    const RN_UZ_AUTO = 2, RN_UZ_RECZNIE = 3, RN_LIMIT = 20, RN_LIMIT_MIN = 10, RN_CACHE_MIN = 10;
+    const rnPauzaUz = () => new Promise(r => setTimeout(r, 4000 + Math.random() * 3000));
+    function rnLimitOk() {
+      const T = now(), l = (get('rn_uz_zap', []) || []).filter(t => T - t < RN_LIMIT_MIN * 60e3);
+      if (l.length >= RN_LIMIT) { set('rn_uz_zap', l); return false; }
+      l.push(T); set('rn_uz_zap', l); return true;
+    }
     let RN_UZ = null;                                   // { klucz, strona, trwa, sprawdzone, dodane, koniec, blad, stop }
     const RN_TOK_ID = {};                               // token linku -> id (z odpowiedzi OLX)
     const rnIdKarty = k => (k.id && /^\d+$/.test(k.id) ? k.id : null) ||
@@ -407,18 +417,26 @@
     const rnWirt = () => { try { return JSON.parse(sessionStorage.getItem('rn_wirt') || '{}'); } catch (e) { return {}; } };
     const rnWirtZapisz = w => { try { sessionStorage.setItem('rn_wirt', JSON.stringify(w)); } catch (e) { /* pełny sessionStorage – bez pamięci podstron */ } };
     async function rnApi(api, offset) {
-      if (RN_OPC.olx.przerwa()) { RN_UZ.blad = 'przerwa po odmowie OLX – spróbuj później'; return null; }
       const u = new URL('/api/v1/offers/', location.origin);
       for (const [k, v] of api) u.searchParams.append(k, v);
       u.searchParams.set('offset', offset); u.searchParams.set('limit', RN_NA_STRONE);
+      const ck = 'rn_api:' + u.search;
+      try { const c = JSON.parse(sessionStorage.getItem(ck) || 'null'); if (c && now() - c.t < RN_CACHE_MIN * 60e3) { c.ads.forEach(ad => { const t = tokenZ(ad.url); if (t) RN_TOK_ID[t] = String(ad.id); }); return c; } } catch (e) { /* brak pamięci */ }
+      if (RN_OPC.olx.przerwa()) { RN_UZ.blad = 'przerwa po odmowie OLX – wtyczka odczeka 30 min'; return null; }
+      if (RN_OPC.olx.zajety()) { RN_UZ.blad = 'bot właśnie pobiera – dopełnię później'; return null; }
+      if (!rnLimitOk()) { RN_UZ.blad = `limit ${RN_LIMIT} zapytań na ${RN_LIMIT_MIN} min – oszczędzamy OLX`; return null; }
       let res;
       try { res = await fetch(u, { credentials: 'include', headers: { Accept: 'application/json' } }); } catch (e) { RN_UZ.blad = 'brak sieci'; return null; }
-      if (res.status === 403 || res.status === 429) { RN_OPC.olx.odmowa(); RN_UZ.blad = 'OLX odmówił – przerwa w zapytaniach'; return null; }
-      if (!res.ok) { RN_UZ.blad = 'OLX: HTTP ' + res.status; return null; }
+      if (!res.ok) { RN_OPC.olx.odmowa(); RN_UZ.blad = `OLX odpowiedział błędem (HTTP ${res.status}) – przerwa 30 min`; return null; }
       let j; try { j = await res.json(); } catch (e) { RN_UZ.blad = 'zła odpowiedź OLX'; return null; }
-      const ads = (j && (j.data || j.ads)) || [], md = (j && j.metadata) || {};
+      const ads = ((j && (j.data || j.ads)) || []).map(a => ({ id: a.id, title: a.title, url: a.url, category: a.category && { id: a.category.id },
+        params: (a.params || []).filter(x => x.key === 'price' || x.key === 'state'), location: a.location, created_time: a.created_time,
+        last_refresh_time: a.last_refresh_time, photos: (a.photos || []).slice(0, 1) }));
+      const md = (j && j.metadata) || {};
       for (const ad of ads) { const t = tokenZ(ad.url); if (t) RN_TOK_ID[t] = String(ad.id); }
-      return { ads, total: md.visible_total_count ?? md.total_elements ?? null };
+      const out = { ads, total: md.visible_total_count ?? md.total_elements ?? null, t: now() };
+      try { sessionStorage.setItem(ck, JSON.stringify(out)); } catch (e) { /* pełny sessionStorage */ }
+      return out;
     }
     const rnLiscie = (k, test) => [...k.querySelectorAll('span,p,div,a,small,strong')].filter(e => test(e.textContent || '') && ![...(e.children || [])].some(c => test(c.textContent || '')));
     function rnKlon(wzor, ad) {                         // karta OLX z dalszej strony: kopia prawdziwej karty z danymi oferty
@@ -449,22 +467,25 @@
     function rnUsunDopelnienie() {
       document.querySelectorAll(RN_KARTY).forEach(k => { if (k.dataset.rnfill === '1') k.remove(); else if (k.dataset.rnbylo) { delete k.dataset.rnbylo; } });
     }
-    async function rnUzupelnij() {
+    async function rnUzupelnij(dalej) {                 // dalej = ręczne „Szukaj dalej” (kolejne 3 strony od miejsca, gdzie skończyło)
       const tryb = rnPokaz(); if (tryb === 'wszystkie' || !RN_OPC.olx || !RD) return;
       const L = rnLista(); if (!L) return;
-      if (RN_UZ && RN_UZ.klucz === L.klucz && RN_UZ.strona === L.strona) return;           // ta strona już (albo właśnie) dopełniana
+      if (!dalej && RN_UZ && RN_UZ.klucz === L.klucz && RN_UZ.strona === L.strona) return;           // ta strona już (albo właśnie) dopełniana
+      if (dalej && RN_UZ && RN_UZ.trwa) return;
       if (RN_OPC.olx.zajety() && !(RN_UZ && RN_UZ.czekaBot)) { RN_UZ = { klucz: '', strona: 0, czekaBot: true }; setTimeout(() => { RN_UZ = null; rnUzupelnij(); }, 20e3); return; }
-      rnUsunDopelnienie();
-      const karty = [...document.querySelectorAll(RN_KARTY)];
+      const poprzUZ = dalej && RN_UZ && RN_UZ.klucz === L.klucz && RN_UZ.strona === L.strona ? RN_UZ : null;
+      if (!poprzUZ) rnUsunDopelnienie();
+      const karty = [...document.querySelectorAll(RN_KARTY)].filter(k => k.dataset.rnfill !== '1');
       const wzor = karty[karty.length - 1]; if (!wzor || !wzor.parentElement) return;
       const lista = wzor.parentElement;
       const W = rnWirt(), M = W[L.klucz] || {};
       for (const k of Object.keys(W)) if (k !== L.klucz) delete W[k];
       W[L.klucz] = M;
-      const UZ = RN_UZ = { klucz: L.klucz, strona: L.strona, trwa: true, sprawdzone: 0, dodane: 0, koniec: false, blad: '' };
+      const UZ = RN_UZ = { klucz: L.klucz, strona: L.strona, trwa: true, sprawdzone: 0, dodane: poprzUZ ? poprzUZ.dodane : 0, koniec: false, blad: '', limit: false };
+      const budzet = dalej ? RN_UZ_RECZNIE : RN_UZ_AUTO;
       const widoczne = () => [...document.querySelectorAll(RN_KARTY)].filter(k => k.style.display !== 'none').length;
       try {
-        const teraz = await rnApi(L.api, (L.strona - 1) * RN_NA_STRONE);           // bieżąca strona: działy ofert (śledzone bez synchronizacji)
+        const teraz = poprzUZ ? { ads: [] } : await rnApi(L.api, (L.strona - 1) * RN_NA_STRONE);   // bieżąca strona: działy ofert (śledzone bez synchronizacji)
         if (RN_UZ !== UZ) return;
         if (teraz) { rnDodajPoza(teraz.ads.filter(a => !RN_OPC.olx.sledzony(a)).map(a => [String(a.id), a.url || ''])); rnPrzebuduj(); rnKarty(); }
         const wczesniej = new Set();
@@ -473,10 +494,11 @@
         rnFiltruj();
         const juz = new Set([...document.querySelectorAll(RN_KARTY)].map(rnIdKarty).filter(Boolean));
         const poprz = M[L.strona - 1];
-        let offset = Math.max((poprz && poprz.koniec) || 0, L.strona * RN_NA_STRONE), koniecPoz = null;
-        if (!teraz) offset = RN_MAX_OFFSET;
-        while (widoczne() < RN_NA_STRONE && offset < RN_MAX_OFFSET && !UZ.stop && rnPokaz() === tryb) {
-          await RN_OPC.olx.pauza();
+        let offset = poprzUZ ? poprzUZ.offset : Math.max((poprz && poprz.koniec) || 0, L.strona * RN_NA_STRONE), koniecPoz = null;
+        let stop = !teraz;
+        while (!stop && widoczne() < RN_NA_STRONE && offset < RN_MAX_OFFSET && !UZ.stop && rnPokaz() === tryb) {
+          if (UZ.sprawdzone >= budzet) { UZ.limit = true; break; }
+          await rnPauzaUz();
           if (RN_UZ !== UZ) return;
           const r = await rnApi(L.api, offset);
           if (!r) break;
@@ -499,6 +521,7 @@
           rnPasek(rnIle);
         }
         if (offset >= RN_MAX_OFFSET) UZ.koniec = true;
+        UZ.offset = koniecPoz ?? offset;
         M[L.strona] = { ids: [...document.querySelectorAll(RN_KARTY)].filter(k => k.style.display !== 'none').map(rnIdKarty).filter(Boolean), koniec: koniecPoz ?? offset };
         rnWirtZapisz(W);
       } catch (e) { UZ.blad = String(e && e.message || e); }
@@ -509,6 +532,8 @@
       const n = [...document.querySelectorAll(RN_KARTY)].filter(k => k.style.display !== 'none').length;
       if (RN_UZ.trwa) return `Uzupełniam stronę: <b>${n}</b>/${RN_NA_STRONE} · sprawdzone dalsze strony OLX: <b>${RN_UZ.sprawdzone}</b>`;
       if (RN_UZ.blad) return `Uzupełniono <b>${RN_UZ.dodane}</b> ofert z dalszych stron · ${esc(RN_UZ.blad)}`;
+      if (RN_UZ.limit && n < RN_NA_STRONE) return `<b>${n}</b>/${RN_NA_STRONE} na stronie (sprawdzono 2 dalsze strony OLX, żeby nie przeciążać) ` +
+        `<button type="button" data-rnsync="dalej" style="margin-left:4px;height:24px;padding:0 10px;border-radius:4px;cursor:pointer;background:transparent;color:${C.ink};font:700 11.5px ${FONT};border:1px solid ${C.ink}66">Szukaj dalej</button>`;
       if (RN_UZ.koniec && n < RN_NA_STRONE) return `To wszystkie pasujące oferty z tej listy (<b>${n}</b>)` + (RN_UZ.dodane ? ` · ${RN_UZ.dodane} z dalszych stron` : '');
       return RN_UZ.dodane ? `Strona pełna: <b>${n}</b> ofert · <b>${RN_UZ.dodane}</b> z dalszych stron` : '';
     }

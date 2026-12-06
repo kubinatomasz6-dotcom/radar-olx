@@ -262,7 +262,19 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   ctx.T.czyscMsg(); klik('pokaz:oplacalne');
   await new Promise(r => setTimeout(r, 80));
   ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(widoczne().length === 0 && /To wszystkie pasujące oferty z tej listy/.test(pasek.html), 'brak opłacalnych w strumieniu: ' + pasek.html);
+  assert.ok(widoczne().length === 0 && /sprawdzono 2 dalsze strony OLX, żeby nie przeciążać/.test(pasek.html) && /data-rnsync="dalej"/.test(pasek.html), 'limit 2 stron + „Szukaj dalej”: ' + pasek.html);
+  const przed = zapytania.length; klik('dalej'); await new Promise(r => setTimeout(r, 80));
+  assert.ok(zapytania.length - przed <= 3, 'ręcznie: najwyżej 3 kolejne strony: ' + (zapytania.length - przed));
+  // ochrona OLX: wspólny limit 20 zapytań / 10 min i przerwa po każdym błędzie
+  assert.ok((gm.get('rn_uz_zap') || []).length <= 20, 'limit zapytań');
+  const ileZap = zapytania.length;
+  ctx.fetch = async () => { zapytania.push({}); return { ok: false, status: 503, json: async () => ({}) }; };
+  let odmowy = 0; opc.olx.odmowa = () => { odmowy++; };
+  ctx.sessionStorage._m = {};
+  klik('pokaz:sledzone'); await new Promise(r => setTimeout(r, 80));
+  assert.ok(odmowy === 1 && zapytania.length === ileZap + 1, 'błąd OLX (503): jedna próba i przerwa, bez dobijania się');
+  ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(/HTTP 503\) – przerwa 30 min/.test(pasek.html), 'komunikat o przerwie: ' + pasek.html);
   klik('pokaz:wszystkie');
   assert.ok(!lista.children.some(k => k.dataset.rnfill) && widoczne().length === 4, 'Wszystkie: bez dopełnienia, karty OLX z powrotem');
   console.log('ok');
