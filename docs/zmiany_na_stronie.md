@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 07.12 – 🧹 Bot OLX v3.30: Radar sam sprząta oferty, których nie ma już na OLX – podmień skrypt
+Zdjęte i sprzedane ogłoszenia znikały z Radaru dopiero przy pełnym skanie, raz na dobę. Do tego czasu strona i wtyczka pokazywały oferty, których już nie ma. Teraz co godzinę, przy „Tylko nowe”, bot przegląda też listę z ostatniej doby. Oferta z tego okresu, której nie ma na liście dwa razy z rzędu, wypada z Radaru i trafia do rejestru jako zniknięta, zwykle po 1,5–2 h. Wyróżnionych ofert to nie dotyczy, bo OLX pokazuje je na zmianę; te dalej usuwa pełny skan. Jeśli lista wygląda podejrzanie (brakuje dużej części ofert), nic nie jest usuwane. Działy, których nikt nie skanuje od tygodnia (stare laptopy), też znikają ze strony. Kontrola rusza w każdym dziale po pierwszym pełnym skanie na v3.30 i kosztuje kilkanaście zapytań do OLX na godzinę. Podmień skrypt: Update danych → OLX v3.30.
+
 ## 07.12 – ⏩ Bot OLX v3.29: „Synchronizuj tę kategorię” zawsze pierwsza, opłacalne tylko ze świeżego skanu – podmień skrypt
 Kliknięcie „Synchronizuj tę kategorię” ma teraz pierwszeństwo przed wszystkim. Trwający skan bota, nawet pełny i nawet w innej karcie OLX, robi przerwę przy najbliższym zapytaniu i zapisuje postęp. Synchronizacja rusza po kilku sekundach, a długi skan wznawia się od tego samego miejsca dopiero po niej. Wcześniej wtyczka czekała, aż bot skończy. „Pokaż tylko opłacalne” bierze oferty tylko ze skanu tej listy z ostatniej godziny, bo starsze ogłoszenia bywają już zdjęte z OLX. Jeśli skan jest starszy albo go nie ma, zielony przycisk „Odśwież listę i pokaż opłacalne” najpierw synchronizuje listę, a po ocenach sam pokazuje opłacalne. Podmień skrypt: Update danych → OLX v3.29.
 

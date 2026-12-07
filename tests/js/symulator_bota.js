@@ -146,12 +146,49 @@ class Chmura {
       const run_ts = dump.finishedAt;
       for (const ad of dump.ads) if (ad && ad.id != null && !this.widziane.has(ad.id)) this.widziane.set(ad.id, T);
       // ad z paczki szybkiej ma pełne dane; z pełnego skanu też (kawałki) – liczymy id
+      this.kontroluj(dump, run_ts, T);
       const pokr = dump.pokrycie && dump.pokrycie.do;
       this.runs.push({ profil: dump.profil, run_ts, complete: !!dump.complete, mode: dump.mode, pokrycie: pokr || null,
                        n: dump.ads.length, meta: { ...dump, ads: undefined } });
     }
   }
 }
+
+// v3.30 kontrola zniknięć – ta sama reguła co src/importer.kontrola_znikniec (okno, zapasy, dwa razy z rzędu, bezpiecznik);
+// prawda z symulowanego OLX mówi, czy usunięta oferta naprawdę zniknęła (fałszywe usunięcie = błąd)
+Chmura.prototype.kontroluj = function (dump, run_ts, T) {
+  const baza = this.baza || (this.baza = new Map()), kand = this.kand || (this.kand = new Map());
+  const promo = this.promo || (this.promo = new Set()), pelne = this.pelne || (this.pelne = new Set());
+  for (const ad of dump.ads) if (ad && ad.promotion && ad.promotion.top_ad) promo.add(ad.id);
+  ((dump.kontrola || {}).promo || []).forEach(id => promo.add(id));
+  if (dump.complete && dump.wersja >= '3.30') pelne.add(dump.profil);
+  const k = this.kontrola || (this.kontrola = { usuniete: 0, falszywe: [], opoznienia: [], bezpiecznik: 0, kontroli: 0 });
+  const sw = a => Math.max(Date.parse(a.last_refresh_time || '') || 0, Date.parse(a.created_time || '') || 0);
+  for (const ad of dump.ads) if (ad && ad.id != null) {
+    const b = baza.get(ad.id);
+    baza.set(ad.id, { profil: dump.profil, fresh: Math.max(sw(ad), b ? b.fresh : 0), aktywna: true, seen: Date.parse(run_ts) });
+  }
+  if (dump.complete) for (const b of baza.values()) if (b.profil === dump.profil && b.seen < Date.parse(run_ts)) b.aktywna = false;
+  const kt = dump.kontrola;
+  if (dump.complete || !kt || !this.prawda || !pelne.has(dump.profil)) return;
+  k.kontroli++;
+  const ids = new Set([...kt.ids, ...dump.ads.map(a => a.id)]);
+  const gora = Date.parse(kt.do) - 5 * MIN, dol = kt.pelna_lista ? -Infinity : Date.parse(kt.od) + 10 * MIN;
+  let wOknie = 0; const brak = [];
+  for (const [id, b] of baza) {
+    if (b.profil !== dump.profil || !b.aktywna || promo.has(id) || b.fresh > gora || b.fresh < dol) continue;
+    wOknie++; if (!ids.has(id)) brak.push(id);
+  }
+  for (const id of [...kand.keys()]) if (ids.has(id) || !baza.get(id).aktywna) kand.delete(id);
+  if (brak.length > 30 && brak.length > 0.2 * wOknie) { k.bezpiecznik++; return; }
+  for (const id of brak) {
+    if (!kand.has(id)) { kand.set(id, run_ts); continue; }
+    baza.get(id).aktywna = false; kand.delete(id); k.usuniete++;
+    const ad = this.prawda.get(id);
+    if (ad.gone > Date.parse(kt.do)) k.falszywe.push(id);                    // dalej była na OLX – błąd
+    else k.opoznienia.push((T - ad.gone) / MIN);
+  }
+};
 
 // ---------------------------------------------------------------------------- jedna przeglądarka z Tampermonkey
 function przegladarka({ Z, kod, chmura, swiaty, gm = new Map(), awarie = () => null, nazwa = 'A', zawies = () => false }) {
@@ -257,6 +294,7 @@ async function symuluj(nazwa, { skrypt, model }) {
     for (const [cat, fr, n0, nowe, odsw, znika] of jobs)
       swiaty[cat + '|' + fr] = new Wyszukiwarka({ catId: cat, n0: Math.round(n0 * (sc.mnoznik || 1)), nowePerH: nowe, odswPerH: odsw, znikaPerH: znika, seed: seed++, start: START, koniec });
   const chmura = new Chmura(Z, model);
+  chmura.prawda = new Map(Object.values(swiaty).flatMap(sw => sw.ads.map(a => [a.id, a])));
   Z.setInterval(() => chmura.przetworz(), 30 * MIN);               // automat w chmurze co pół godziny
   const kod = fs.readFileSync(skrypt, 'utf8')            // wspólne menu wklejane jak w src/chmura.skrypt()
     .replace('/*__RADAR_MENU__*/', () => fs.readFileSync(path.join(ROOT, 'deploy', 'radar_menu.js'), 'utf8'))
@@ -333,6 +371,11 @@ async function symuluj(nazwa, { skrypt, model }) {
   wynik.sync_stan = bots[0].ctx.__rnOpc ? bots[0].ctx.__rnOpc.sync.stan() : null;
   if (sc.klik && wynik.sync_stan) wynik.sync_start_po_s = Math.round((wynik.sync_stan.start - (START + sc.klik.T)) / 1000);
   wynik.klik_prob = klikProb;
+  if (chmura.kontrola) {
+    const o = chmura.kontrola.opoznienia.sort((a, b) => a - b);
+    wynik.kontrola = { kontroli: chmura.kontrola.kontroli, usuniete: chmura.kontrola.usuniete, falszywe: chmura.kontrola.falszywe.length,
+                       bezpiecznik: chmura.kontrola.bezpiecznik, opoznienie_med_min: o.length ? Math.round(o[o.length >> 1]) : null };
+  }
   wynik.zapytania = bots.map(b => b.ctx.statystyka.zapytania);
   wynik.odmowy = bots.map(b => b.ctx.statystyka.odmowy);
   wynik.dziennik = bots.map(b => b.journal().map(j => `${new Date(j.t).toISOString().slice(11, 16)} ${j.kind ? '[' + j.kind + '] ' : ''}${j.msg}`));

@@ -394,3 +394,60 @@ def test_synchronizacja_wiele_dzialow_ten_sam_czas(conn):
     assert {p for (p,) in conn.execute("SELECT profile FROM run_stats")} >= {"dyski", "karty_graficzne"}
     importer.run_pipeline(conn, [(d1, "a.json")], quiet=True)                   # ponowny import tej samej paczki
     assert conn.execute("SELECT COUNT(*) FROM scrape_runs WHERE profile = 'dyski'").fetchone()[0] == 1
+
+
+def test_kontrola_znikniec_dwa_razy_z_rzedu(conn):
+    """v3.30: „Tylko nowe” z kontrolą: oferta odświeżona w oknie, której nie ma na liście dwa razy z rzędu -> nieaktywna
+    + zdarzenie „zniknęła”. Raz – tylko kandydat (przestawka OLX). Spoza okna i widziane – bez zmian."""
+    t = "2026-12-07T{}:00:00+01:00"
+    oferty = [ad(1, 100, created=t.format("10")), ad(2, 200, created=t.format("11")), ad(3, 300, created=t.format("05")),
+              ad(4, 400, created=t.format("11"))]
+    stary = dump(oferty, "2026-12-07T11:00:00.000Z")
+    stary["wersja"] = "3.29"
+    importer.run_pipeline(conn, [(stary, "stary.json")], quiet=True)
+    d0 = dump([], "2026-12-07T11:10:00.000Z", complete=False, mode="quick")
+    d0["kontrola"] = {"od": "2026-12-07T08:00:00+00:00", "do": "2026-12-07T11:10:00.000Z", "ids": []}
+    assert "czeka" in importer.run_pipeline(conn, [(d0, "q0.json")], quiet=True)[0]["kontrola"]["pominieto"]
+    pelny = dump(oferty + [{**ad(5, 500, created=t.format("10")), "promotion": {"top_ad": True}}], "2026-12-07T11:30:00.000Z")
+    pelny["wersja"] = "3.30"
+    importer.run_pipeline(conn, [(pelny, "pelny.json")], quiet=True)
+
+    def szybki(ts, ids):
+        d = dump([], ts, complete=False, mode="quick")
+        d["kontrola"] = {"od": "2026-12-07T08:00:00+00:00", "do": ts, "ids": ids, "pelna_lista": False}
+        return importer.run_pipeline(conn, [(d, f"q{ts}.json")], quiet=True)[0]
+
+    aktywne = lambda: {i for (i,) in conn.execute("SELECT id FROM offers WHERE active = 1")} - {5}   # 5 wyróżniona
+    r1 = szybki("2026-12-07T12:30:00.000Z", [2])           # brak 1 i 4 (w oknie); 3 sprzed okna
+    assert r1["kontrola"]["kandydaci"] == 2 and aktywne() == {1, 2, 3, 4}
+    r2 = szybki("2026-12-07T13:30:00.000Z", [2, 4])        # 4 wróciła na listę (przestawka) – zostaje
+    assert r2["kontrola"]["usuniete"] == 1 and aktywne() == {2, 3, 4}
+    assert conn.execute("SELECT COUNT(*) FROM offer_events WHERE event = 'zniknela' AND offer_id = 1").fetchone()[0] == 1
+    assert r2["events"]["zniknela"] == 1
+    r3 = szybki("2026-12-07T14:30:00.000Z", [2, 4])
+    assert r3["kontrola"]["usuniete"] == 0 and aktywne() == {2, 3, 4}
+    assert conn.execute("SELECT active FROM offers WHERE id = 5").fetchone()[0] == 1          # wyróżnionej kontrola nie rusza
+
+
+def test_kontrola_znikniec_bezpiecznik(conn):
+    """Lista bez połowy ofert z okna (zła odpowiedź OLX, błąd) – nic nie usuwamy."""
+    oferty = [ad(i, 100 + i, created="2026-12-07T10:00:00+01:00") for i in range(1, 81)]
+    pelny = dump(oferty, "2026-12-07T11:30:00.000Z")
+    pelny["wersja"] = "3.30"
+    importer.run_pipeline(conn, [(pelny, "pelny.json")], quiet=True)
+    for ts in ("2026-12-07T12:30:00.000Z", "2026-12-07T13:30:00.000Z"):
+        d = dump([], ts, complete=False, mode="quick")
+        d["kontrola"] = {"od": "2026-12-07T08:00:00+00:00", "do": ts, "ids": list(range(1, 41))}
+        r = importer.run_pipeline(conn, [(d, f"q{ts}.json")], quiet=True)[0]
+        assert "bezpiecznik" in r["kontrola"]["pominieto"]
+    assert conn.execute("SELECT COUNT(*) FROM offers WHERE active = 1").fetchone()[0] == 80
+
+
+def test_porzucony_dzial_wylaczony(conn):
+    """Oferty działu, którego nikt nie skanuje od tygodnia (np. laptopy), nie wiszą w Radarze jako aktywne."""
+    laptop = ad(1, 100, title="Laptop Dell", cat=1199)
+    importer.run_pipeline(conn, [(dump([laptop], "2026-11-01T10:00:00.000Z", complete=False, mode="quick", profil="laptopy"), "a.json")],
+                          quiet=True)
+    importer.run_pipeline(conn, [(dump([ad(2, 200)], "2026-12-07T10:00:00.000Z", complete=False, mode="quick"), "b.json")], quiet=True)
+    assert {i for (i,) in conn.execute("SELECT id FROM offers WHERE active = 1")} == {2}
+    assert not conn.execute("SELECT COUNT(*) FROM offer_events WHERE event = 'zniknela'").fetchone()[0]

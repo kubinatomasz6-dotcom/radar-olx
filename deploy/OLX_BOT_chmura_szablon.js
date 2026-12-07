@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.29
+// @version      3.30
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -45,6 +45,8 @@ const AUTO = {
   quickMaxPages: 8,           // „Tylko nowe” bez znanej daty ostatniego skanu: maks. stron na profil (8 × 40 = 320)
   newMaxPages: 25,            // „Tylko nowe” od ostatniego skanu zespołu: do 25 stron (1000 ofert = limit OLX)
   newMarginMin: 20,           // zapas przy dacie ostatniego skanu (przestawki w kolejności OLX, opóźnienie indeksu, zegar komputera)
+  kontrolaH: 24,              // v3.30 kontrola zniknięć: „Tylko nowe” czyta listę dalej, aż obejmie oferty z ostatnich tylu godzin…
+  kontrolaMaxPages: 12,       // …ale najwyżej tyle stron na wyszukiwanie (12 × 40 = 480 ofert; ~kilkanaście zapytań na godzinę)
   przerwaPoOdmowieMin: 30,    // OLX odmówił (403/429): żadnych zapytań przez tyle minut – nie dobijamy się co minutę
   ponowPelnyMin: 15,          // pełny skan przerwany błędem: następna próba najwcześniej po tylu minutach
   receiver: 'chmura (prywatne repo GitHub)',
@@ -53,7 +55,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.29';
+const WERSJA = '3.30';
 
 const PROFILE = {
   dyski: [
@@ -148,6 +150,7 @@ const OLX = (() => {
       profil, mode, startedAt: R.startedAt || new Date().toISOString(), requests: 0, stopped: false, warnings: [],
       jobs: R.jobs && R.jobs.length === JOBS.length ? R.jobs
         : JOBS.map(j => ({ name: j.name, categoryId: j.categoryId, query: j.query, total: null, ranges: [], done: false })),
+      kontrola: JOBS.map(() => null),                  // v3.30: {od, ids} na wyszukiwanie – co „Tylko nowe” przejrzało na liście
       ads: new Map(), done: new Set(R.done || []), sent: R.sent || 0, base: R.sent || 0, prevRequests: R.requests || 0,
       lastRange: null, lastAt: Date.now(),
     };
@@ -293,16 +296,29 @@ const OLX = (() => {
       const maxPages = opts.maxPages || (since ? AUTO.newMaxPages : AUTO.quickMaxPages);
       const swiezosc = a => Math.max(Date.parse(a.last_refresh_time || a.lastRefreshTime || '') || 0,
                                      Date.parse(a.created_time || a.createdTime || '') || 0);
-      let p = 0, granica = false, pobrane = 0, swieze = 0;
-      for (; p < maxPages; p++) {
+      // v3.30 kontrola zniknięć: czytamy dalej (do AUTO.kontrolaH wstecz, maks. AUTO.kontrolaMaxPages stron) i zapisujemy
+      // id WSZYSTKICH ofert z przejrzanych stron. Chmura: aktywna oferta działu odświeżona w tym oknie, której tu nie ma
+      // (dwa razy z rzędu) -> zniknęła z OLX. Dolna granica okna = mediana dat ostatniej strony (wyróżnione ze starą datą
+      // wiszą na każdej stronie – mediana ich nie łapie).
+      const kGranica = Date.now() - AUTO.kontrolaH * 3600e3;
+      const kIds = new Set(), kPromo = new Set();
+      let p = 0, granica = false, pobrane = 0, swieze = 0, kOd = null, koniecListy = false;
+      for (; p < Math.max(maxPages, AUTO.kontrolaMaxPages); p++) {
         const page = await query(job, null, null, p * CFG.pageSize);
         if (p === 0) { jl.total = page.count; checkCategory(job, page); }
         const nowe = since ? page.ads.filter(a => !swiezosc(a) || swiezosc(a) >= since) : page.ads;
-        nowe.forEach(ad => keep(job, ad));
-        pobrane += page.ads.length; swieze += nowe.length;
-        if (!page.ads.length) { granica = true; p++; break; }
-        if (since && !nowe.length) { granica = true; p++; break; }   // cała strona sprzed ostatniego skanu – koniec
+        if (!granica && p < maxPages) { nowe.forEach(ad => keep(job, ad)); swieze += nowe.length; }
+        pobrane += page.ads.length;
+        page.ads.forEach(a => { kIds.add(+a.id); if (a.promotion && a.promotion.top_ad) kPromo.add(+a.id); });
+        const daty = page.ads.filter(a => !(a.promotion && a.promotion.top_ad)).map(swiezosc).filter(Boolean).sort((a, b) => a - b);
+        if (daty.length) kOd = daty[Math.floor(daty.length / 2)];
+        if (!page.ads.length || (page.ads.length < CFG.pageSize && !page.next)) { granica = true; koniecListy = true; p++; break; }
+        if (since && !nowe.length) granica = true;                     // cała strona sprzed ostatniego skanu – nowe zebrane
+        const nowePelne = since ? granica : p + 1 >= maxPages;
+        if (nowePelne && ((kOd != null && kOd <= kGranica) || p + 1 >= AUTO.kontrolaMaxPages)) { p++; break; }
       }
+      S.kontrola[JOBS.indexOf(job)] = koniecListy ? { od: null, ids: [...kIds], promo: [...kPromo] }
+        : kOd ? { od: new Date(kOd).toISOString(), ids: [...kIds], promo: [...kPromo] } : null;   // brak dat – bez kontroli
       // pomiar (v3.6): ile stron, ile ofert, czy doszliśmy do granicy – idzie w paczce do chmury i do dziennika
       Object.assign(jl, { nowe: swieze, strony: p, pobrane, swieze, granica });
       log(`  ${profil}: ${p} str., ${pobrane} ofert na listach, ${swieze} świeżych${granica ? '' : ' · BEZ granicy'}`);
@@ -330,6 +346,11 @@ const OLX = (() => {
       profil, mode, startedAt: S.startedAt, finishedAt: new Date().toISOString(), requests: S.prevRequests + S.requests,
       complete: mode === 'full' && !S.stopped && S.jobs.every(j => j.done), error: S.error || null,
       warnings: S.warnings, jobs: S.jobs, nAds: S.base + S.ads.size,
+      // kontrola zniknięć: tylko gdy przejrzano KAŻDE wyszukiwanie działu; okno = część wspólna (najpóźniejsze „od”)
+      ...(mode === 'quick' && !S.stopped && S.kontrola.every(Boolean) ? { kontrola: {
+        od: S.kontrola.map(k => k.od).reduce((a, b) => (a == null ? b : b == null ? a : (a > b ? a : b)), null),
+        pelna_lista: S.kontrola.every(k => k.od == null), do: S.startedAt,
+        ids: [...new Set(S.kontrola.flatMap(k => k.ids))], promo: [...new Set(S.kontrola.flatMap(k => k.promo))] } } : {}),
       ads: opts.flush ? [] : [...S.ads.values()],
     };
   }

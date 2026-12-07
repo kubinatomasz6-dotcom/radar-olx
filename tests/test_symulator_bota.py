@@ -58,3 +58,12 @@ def test_synchronizacja_ma_pierwszenstwo_przed_pelnym_skanem():
     assert any("wznawiam skan" in l for l in dz)
     assert sum("full komplet" in p for p in w["paczki"]) >= 5                      # wszystkie pełne skany dokończone
     assert w["unikniete_bledy"] == [] and w["razem"]["pct_pominietych"] <= 1.0
+
+
+@pytest.mark.parametrize("scen", ["normalna", "zespol"])
+def test_kontrola_znikniec_bez_falszywych(scen):
+    """v3.30: „Tylko nowe” z kontrolą zniknięć – zniknięte oferty wypadają z bazy w ~1,5 h (nie po pełnym skanie co dobę),
+    a żadna oferta, która dalej jest na OLX, nie zostaje usunięta (wyróżnione i przestawki w kolejności)."""
+    k = _sym(scen)["kontrola"]
+    assert k["usuniete"] >= 30 and k["falszywe"] == 0 and k["bezpiecznik"] == 0
+    assert k["opoznienie_med_min"] <= 150

@@ -142,6 +142,118 @@ def _unikalny_ts(conn, run_ts: str, klucz: str) -> str:
         run_ts = t.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + f"{t.microsecond // 1000:03d}Z"
 
 
+KONTROLA_DOL_MIN = 10          # kontrola zniknięć: zapas przy dolnej granicy okna (mediana dat ostatniej strony)…
+KONTROLA_GORA_MIN = 5          # …i przy górnej (oferty odświeżone w chwili startu skanu mogą być w ruchu)
+KONTROLA_MAX_UDZIAL = 0.2      # bezpiecznik: brak więcej niż 20% ofert okna (i ponad 30 sztuk) = coś nie tak z listą, nic nie usuwamy
+KONTROLA_KANDYDAT_H = 48       # kandydat bez drugiego potwierdzenia przez tyle godzin – zapominamy
+PORZUCONE_DNI = 7              # oferta OLX niewidziana tyle dni (dział nieskanowany, np. laptopy) -> nieaktywna, bez zdarzenia
+
+KONTROLA_SCHEMA = """
+CREATE TABLE IF NOT EXISTS znikniecia_kandydaci (
+    offer_id   INTEGER PRIMARY KEY,
+    run_ts     TEXT NOT NULL,      -- kontrola, w której oferty zabrakło pierwszy raz
+    profile    TEXT
+);
+-- oferty widziane jako wyróżnione (promotion.top_ad): OLX pokazuje je rotacyjnie, nie na swoim miejscu w kolejności –
+-- kontrola zniknięć ich nie rusza (zniknięcie ustali pełny skan)
+CREATE TABLE IF NOT EXISTS wyroznione (
+    offer_id   INTEGER PRIMARY KEY,
+    seen_at    TEXT NOT NULL
+);
+"""
+
+
+def _wersja(w) -> tuple:
+    try:
+        return tuple(int(x) for x in str(w).split("."))
+    except ValueError:
+        return ()
+
+
+def zapisz_wyroznione(conn, dump: dict, run_ts: str) -> None:
+    conn.executescript(KONTROLA_SCHEMA)
+    ids = {int(ad["id"]) for ad in dump.get("ads") or [] if ((ad.get("promotion") or {}).get("top_ad"))}
+    ids |= {int(i) for i in ((dump.get("kontrola") or {}).get("promo") or [])}
+    conn.executemany("INSERT OR REPLACE INTO wyroznione (offer_id, seen_at) VALUES (?, ?)", [(i, run_ts) for i in ids])
+
+
+def _czas(t) -> datetime | None:
+    if not t:
+        return None
+    try:
+        d = datetime.fromisoformat(str(t).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
+
+
+def kontrola_znikniec(conn, profile: str, run_ts: str, kontrola: dict, widziane: set[int]) -> dict:
+    """v3.30: „Tylko nowe” przejrzało listę działu od najnowszych do kontrola["od"] (albo do końca listy) i podało id
+    wszystkich ofert z tych stron. Aktywna oferta działu odświeżona w tym oknie, której na liście nie było, zniknęła
+    z OLX (sprzedana/usunięta) – ale dopiero za DRUGIM razem z rzędu (przestawki w kolejności OLX w trakcie skanu
+    mogą zgubić pojedynczą ofertę). Zwraca {"kandydaci", "usuniete", "pominieto"}."""
+    conn.executescript(KONTROLA_SCHEMA)
+    # dopiero gdy dział ma pełny skan z v3.30+ (zna wszystkie wyróżnione) – inaczej wyróżnione wyglądałyby na zniknięte
+    if not any(_wersja(w) >= (3, 30) for (w,) in conn.execute(
+            "SELECT wersja FROM scrape_runs WHERE profile = ? AND complete = 1", (profile,))):
+        return {"kandydaci": 0, "usuniete": 0, "pominieto": "czeka na pełny skan v3.30"}
+    ids = {int(i) for i in kontrola.get("ids") or []} | widziane
+    do = _czas(kontrola.get("do"))
+    od = None if kontrola.get("pelna_lista") else _czas(kontrola.get("od"))
+    if do is None or (od is None and not kontrola.get("pelna_lista")):
+        return {"kandydaci": 0, "usuniete": 0, "pominieto": "brak okna"}
+    gora = do - timedelta(minutes=KONTROLA_GORA_MIN)
+    dol = od + timedelta(minutes=KONTROLA_DOL_MIN) if od else None
+    w_oknie, brak = 0, []
+    for oid, price, ref, cre in conn.execute(
+            "SELECT id, price, refreshed_at, created_at FROM offers WHERE zrodlo = 'olx' AND profile = ? AND active = 1 "
+            "AND id NOT IN (SELECT offer_id FROM wyroznione)", (profile,)):
+        t = max([x for x in (_czas(ref), _czas(cre)) if x], default=None)
+        if t is None or t > gora or (dol and t < dol):
+            continue
+        w_oknie += 1
+        if oid not in ids:
+            brak.append((oid, price))
+    # widziane / wyłączone gdzie indziej przestają być kandydatami
+    conn.execute("DELETE FROM znikniecia_kandydaci WHERE offer_id IN (SELECT id FROM offers WHERE active = 0)")
+    for chunk in range(0, len(ids), 500):
+        part = list(ids)[chunk:chunk + 500]
+        conn.execute(f"DELETE FROM znikniecia_kandydaci WHERE offer_id IN ({','.join('?' * len(part))})", part)
+    stare = (do - timedelta(hours=KONTROLA_KANDYDAT_H)).isoformat()
+    conn.execute("DELETE FROM znikniecia_kandydaci WHERE run_ts < ?", (stare,))
+    if len(brak) > 30 and len(brak) > KONTROLA_MAX_UDZIAL * w_oknie:
+        return {"kandydaci": 0, "usuniete": 0, "pominieto": f"bezpiecznik: brak {len(brak)} z {w_oknie}"}
+    byli = {r[0]: r[1] for r in conn.execute("SELECT offer_id, run_ts FROM znikniecia_kandydaci WHERE profile = ?", (profile,))}
+    usun = [(oid, price) for oid, price in brak if oid in byli and byli[oid] < run_ts]
+    nowi = [(oid, run_ts, profile) for oid, _ in brak if oid not in byli]
+    conn.executemany("INSERT OR IGNORE INTO znikniecia_kandydaci (offer_id, run_ts, profile) VALUES (?, ?, ?)", nowi)
+    if usun:
+        conn.executemany("UPDATE offers SET active = 0 WHERE id = ?", [(o,) for o, _ in usun])
+        conn.executemany("INSERT OR IGNORE INTO offer_events (run_ts, offer_id, event, old_price, new_price) "
+                         "VALUES (?, ?, 'zniknela', ?, NULL)", [(run_ts, o, pr) for o, pr in usun])
+        conn.executemany("DELETE FROM znikniecia_kandydaci WHERE offer_id = ?", [(o,) for o, _ in usun])
+    return {"kandydaci": len(nowi), "usuniete": len(usun), "w_oknie": w_oknie}
+
+
+def wylacz_porzucone(conn, teraz: datetime | None = None) -> int:
+    """Oferty OLX niewidziane od PORZUCONE_DNI dni w dziale, którego nikt nie skanuje od tylu dni (np. laptopy z listopada)
+    -> nieaktywne. Bez zdarzenia „zniknęła” (nie wiemy, kiedy zniknęły – nie fałszujemy rejestru sprzedaży)."""
+    if teraz is None:            # liczone od najświeższej oferty, nie od zegara: bot wyłączony na tydzień nie czyści bazy
+        teraz = _czas(conn.execute("SELECT MAX(last_seen) FROM offers WHERE zrodlo = 'olx'").fetchone()[0])
+        if teraz is None:
+            return 0
+    granica = (teraz - timedelta(days=PORZUCONE_DNI)).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S")
+    n = 0
+    for (profil,) in conn.execute("SELECT DISTINCT profile FROM offers WHERE zrodlo = 'olx' AND active = 1").fetchall():
+        ostatni = conn.execute("SELECT MAX(started_at) FROM scrape_runs WHERE profile = ?", (profil,)).fetchone()[0]
+        if ostatni and ostatni >= granica:                  # dział dalej skanowany – zniknięcia ustala skan/kontrola
+            continue
+        n += conn.execute("UPDATE offers SET active = 0 WHERE zrodlo = 'olx' AND profile = ? AND active = 1 AND last_seen < ?",
+                          (profil, granica)).rowcount
+    conn.commit()
+    return n
+
+
 def import_dump(conn, dump: dict, source: str) -> dict:
     """Import one download (dict) and record what changed. Returns a per-run summary."""
     profile = dump.get("profil") or "dyski"
@@ -173,10 +285,18 @@ def import_dump(conn, dump: dict, source: str) -> dict:
     conn.execute("UPDATE scrape_runs SET pokrycie_od = ?, pokrycie_do = ?, wersja = ?, diag = ? WHERE started_at = ?",
                  (pokr.get("od"), pokr.get("do"), dump.get("wersja"), json.dumps(diag, ensure_ascii=False) if diag else None, run_ts))
     events = zmiany.record_events(conn, before, run_ts, profile, {int(ad["id"]) for ad in dump["ads"]}, complete, zrodlo)
+    kontrola = None
+    if zrodlo == "olx":
+        zapisz_wyroznione(conn, dump, run_ts)
+    if zrodlo == "olx" and not complete and isinstance(dump.get("kontrola"), dict):
+        kontrola = kontrola_znikniec(conn, profile, run_ts, dump["kontrola"], {int(ad["id"]) for ad in dump["ads"]})
+        events["zniknela"] += kontrola["usuniete"]
+        diag = {**diag, "kontrola": kontrola}
+        conn.execute("UPDATE scrape_runs SET diag = ? WHERE started_at = ?", (json.dumps(diag, ensure_ascii=False), run_ts))
     conn.commit()
     return {"run_ts": run_ts, "profile": profile, "zrodlo": zrodlo, "mode": dump.get("mode", "full"), "complete": complete,
             "source": source, "n_ads": len(dump["ads"]), "events": events, "pokrycie": pokr.get("do"),
-            "wersja": dump.get("wersja"), "diag": diag}
+            "wersja": dump.get("wersja"), "diag": diag, "kontrola": kontrola}
 
 
 def _diag(dump: dict) -> dict:
@@ -197,6 +317,7 @@ def run_pipeline(conn, dumps: list[tuple[dict, str]], quiet: bool = False) -> li
         runs.append(import_dump(conn, dump, source))
         conn.commit()
     if runs:
+        wylacz_porzucone(conn)
         # klasyfikacja i cechy RAZ po wszystkich paczkach (06.12: wcześniej po każdej – ~45 s × liczba paczek,
         # a wtyczka na OLX czekała na oceny); import nie korzysta z klasyfikacji, statystyki liczone po niej
         classify_all(conn)
