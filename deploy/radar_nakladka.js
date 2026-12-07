@@ -197,13 +197,19 @@
       const karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length;
       RN_PO = { przed: rnIle, karty };
       Promise.resolve(RN_OPC.sync.start(rnSyncFiltry())).then(w => {
-        if (w === 'zajety') {
+        if (w === 'czeka') {                                // v3.29: trwający skan bota ustępuje – start za kilka sekund
+          RN_PO = null;
+          if (!RN_CZEKA_START) RN_CZEKA_START = now();
+          if (now() - RN_CZEKA_START > 3 * 60e3) { RN_CZEKA_START = 0; RN_OPL_PO_SKANIE = null; rnMsg('Bot nie oddał kolejki w 3 min – spróbuj jeszcze raz'); return; }
+          rnMsg('Wstrzymuję trwający skan bota – Twoja lista ma pierwszeństwo, start za chwilę');
+          setTimeout(rnStart, 3000);
+        } else if (w === 'zajety') {
           RN_PO = null;
           if (!RN_CZEKA_START) RN_CZEKA_START = now();
           if (now() - RN_CZEKA_START > 10 * 60e3) { RN_CZEKA_START = 0; rnMsg('Bot cały czas pobiera – spróbuj za kilka minut'); return; }
           rnMsg('Bot właśnie pobiera nowe oferty – synchronizacja ruszy sama, gdy skończy');
           setTimeout(rnStart, 20e3);
-        } else if (typeof w === 'string') { RN_PO = null; RN_CZEKA_START = 0; rnMsg('Nie da się teraz: ' + w); }
+        } else if (typeof w === 'string') { RN_PO = null; RN_CZEKA_START = 0; RN_OPL_PO_SKANIE = null; rnMsg('Nie da się teraz: ' + w); }
         else RN_CZEKA_START = 0;
       }).catch(e => { RN_PO = null; rnMsg('Błąd synchronizacji: ' + (e && e.message || e)); });
       setTimeout(() => rnPasek(rnIle), 300);
@@ -253,6 +259,15 @@
       Object.keys(S).sort((a, b) => S[b].t - S[a].t).slice(8).forEach(k => delete S[k]);   // 8 ostatnich list
       set('rn_skan', S);
     }
+    const RN_SKAN_MAX_MIN = 60;                         // „opłacalne” tylko ze skanu z ostatniej godziny – starsze oferty bywają już zdjęte z OLX
+    const rnSkanSwiezy = () => { const sk = rnSkan(); return !!sk && now() - sk.t < RN_SKAN_MAX_MIN * 60e3; };
+    let RN_OPL_PO_SKANIE = null;                        // klucz listy: po synchronizacji i ocenach od razu „Pokaż tylko opłacalne”
+    function rnOplOdswiez() {                           // stary albo brak skanu: najpierw synchronizacja (z pierwszeństwem), potem opłacalne
+      if (!RN_OPC.sync.mozna()) { rnMsg('Synchronizacja działa na liście kategorii OLX'); return; }
+      RN_OPL_PO_SKANIE = rnOplKlucz();
+      rnMsg('Odświeżam tę listę (25 stron) – opłacalne pokażę, gdy dojdą oceny');
+      const st = RN_OPC.sync.stan(); if (!(st && !st.koniec)) rnStart();
+    }
     const rnSkan = () => {                              // skan dokładnie tej listy, a jak go nie ma – skan samej kategorii (+ filtry OLX na nim)
       const job = RN_OPC.olx && RN_OPC.olx.lista && RN_OPC.olx.lista(); if (!job || !job.key) return null;
       const S = get('rn_skan', {}) || {}, kl = rnKluczNorm(job.key), baza = job.keyBase && rnKluczNorm(job.keyBase);
@@ -271,7 +286,11 @@
     async function rnPoSync() {                           // po wysłaniu: od razu „czeka na ocenę”, co 30 s nowe oceny, potem stan przed/po
       const st = RN_OPC.sync && RN_OPC.sync.stan();
       if (!st || !st.koniec || !RN_PO) return;
-      if (!st.wyslane) { if (!RN_PO.zapisane) { RN_PO.zapisane = true; rnZapiszSkan(st); rnDodajPoza(st.poza); rnPrzebuduj(); rnKarty(); } return; }
+      if (!st.wyslane) {                                   // nic nowego do oceny – oceny już są, opłacalne od razu
+        if (!RN_PO.zapisane) { RN_PO.zapisane = true; rnZapiszSkan(st); rnDodajPoza(st.poza); rnPrzebuduj(); rnKarty();
+          if (RN_OPL_PO_SKANIE && RN_OPL_PO_SKANIE === rnOplKlucz() && rnSkanSwiezy()) { RN_OPL_PO_SKANIE = null; rnOplWlacz(); } }
+        return;
+      }
       if (!RN_PO.zapisane) { RN_PO.zapisane = true; rnZapiszSkan(st); rnDodajCzekajace(st.oferty); rnDodajPoza(st.poza); rnPrzebuduj(); rnKarty(); }
       if (RN_PO.gotowe || RN_PO.timeout || RN_PO.trwa) return;
       const T = now(), od = st.koniecAt || T;
@@ -285,6 +304,7 @@
         if (RD && RD.t !== przed) {
           rnPrzebuduj(); rnKarty();
           RN_PO.teraz = rnIle - rnIleCzeka(); RN_PO.karty = document.querySelectorAll('[data-cy="l-card"],[data-testid="l-card"]').length; RN_PO.gotowe = true;
+          if (RN_OPL_PO_SKANIE && RN_OPL_PO_SKANIE === rnOplKlucz() && rnSkanSwiezy()) { RN_OPL_PO_SKANIE = null; rnOplWlacz(); }
         }
       } finally { RN_PO.trwa = false; }
     }
@@ -312,8 +332,9 @@
           ? `<div style="margin-top:8px;display:flex;align-items:center;gap:8px;padding:6px 6px 6px 10px;border-radius:4px;background:#22C55E;color:#052E16;font-weight:700">` +
             `<span style="flex:1">Tylko opłacalne: ${nOpl} ze skanu ${rnSkan() && rnSkan().dokladny ? 'tej listy' : 'kategorii'} (25 stron)${(d => d ? `<span style="display:block;font-weight:500;font-size:11px">${d}</span>` : '')(rnSkan() && rnSkan().dokladny ? '' : rnFiltryOpis(rnFiltryOlx()))}</span><button type="button" data-rnsync="opl-wyjdz" style="height:26px;padding:0 10px;border:0;border-radius:4px;cursor:pointer;background:#052E16;color:#FFFFFF;font:700 12px ${FONT}">Wróć do listy</button></div>`
           : `<button type="button" data-rnsync="opl" style="margin-top:8px;width:100%;height:32px;border-radius:4px;cursor:pointer;background:transparent;border:1px solid #22C55E;color:${RN_ZIEL};font:700 12.5px ${FONT}">` +
-            (rnSkan() ? `Pokaż tylko opłacalne <span style="font-weight:500;opacity:.85">· ${nOpl} ${rnSkan().dokladny ? 'w skanie tej listy' : 'w skanie kategorii + filtry OLX'} (${age(rnSkan().t)} temu)</span></button>`
-                      : `Pokaż tylko opłacalne <span style="font-weight:500;opacity:.85">· najpierw zsynchronizuj tę listę</span></button>`));
+            (rnSkanSwiezy() ? `Pokaż tylko opłacalne <span style="font-weight:500;opacity:.85">· ${nOpl} ${rnSkan().dokladny ? 'w skanie tej listy' : 'w skanie kategorii + filtry OLX'} (${age(rnSkan().t)} temu)</span></button>`
+              : RN_OPL_PO_SKANIE ? `Odświeżam listę… <span style="font-weight:500;opacity:.85">· opłacalne pokażę same</span></button>`
+              : `Odśwież listę i pokaż opłacalne <span style="font-weight:500;opacity:.85">· ${rnSkan() ? `skan sprzed ${age(rnSkan().t)} jest za stary` : 'brak skanu tej listy'}</span></button>`));
       const btn = (co, t, jasny, szer) => `<button type="button" data-rnsync="${co}" style="${szer ? 'width:100%;height:38px;' : 'height:30px;'}padding:0 12px;border-radius:4px;cursor:pointer;white-space:nowrap;` +
         `background:${jasny ? C.hi : 'transparent'};color:${jasny ? C.text : C.ink};font:700 ${szer ? 13 : 12}px ${FONT};border:${jasny ? '0' : `1px solid ${C.ink}66`}">${t}</button>`;
       const msg = RN_MSG ? `<div style="margin-top:8px;padding:7px 10px;border-radius:4px;background:${C.hi}24;color:${C.hi};font-weight:600;display:flex;gap:6px;align-items:center">${ic('check', 13, 2.6)}${esc(RN_MSG.t)}</div>` : '';
@@ -560,7 +581,7 @@
     }
     const rnOplAktywne = () => { const k = rnOplKlucz(); try { return !!k && sessionStorage.getItem('rn_opl') === k; } catch (e) { return false; } };
     function rnOplLista() {                             // -> [[id, ocena]] oferty „kupuj” tej listy, najnowsze najpierw
-      const job = RN_OPC.olx && RN_OPC.olx.lista && RN_OPC.olx.lista(), sk = rnSkan(); if (!job || !RD || !sk) return [];
+      const job = RN_OPC.olx && RN_OPC.olx.lista && RN_OPC.olx.lista(), sk = rnSkan(); if (!job || !RD || !sk || !rnSkanSwiezy()) return [];
       const zeSkanu = new Set(sk.ids), poz = new Map(sk.ids.map((id, i) => [id, i]));
       const kat = new Set(job.allowedCats || [job.categoryId]);
       const slowa = (job.query || '').toLowerCase().split(/\s+/).filter(Boolean), f = rnFiltryOlx();
@@ -587,7 +608,7 @@
     const KAT_PROFIL = { 2182: ['dyski'], 2184: ['karty_graficzne'], 2189: ['procesory'], 2187: ['ram'], 1197: ['komputery'], 1199: ['laptopy'] };
     function rnOplWlacz() {
       const k = rnOplKlucz(); if (!k) { rnMsg('Opłacalne działają na liście kategorii OLX'); return; }
-      if (!rnSkan()) { rnMsg('Najpierw „Synchronizuj tę kategorię” – opłacalne pokażę z jej 25 stron'); return; }
+      if (!rnSkanSwiezy()) { rnOplOdswiez(); return; }
       try { sessionStorage.setItem('rn_opl', k); } catch (e) { /* bez sessionStorage */ }
       const u = new URL(location.href);
       if (u.searchParams.has('page') && u.searchParams.get('page') !== '1') { u.searchParams.delete('page'); location.href = u.toString(); return; }

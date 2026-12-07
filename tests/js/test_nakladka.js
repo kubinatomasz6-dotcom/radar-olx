@@ -254,9 +254,16 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   opc.olx.lista = () => ({ categoryId: 2184, allowedCats: [2184], query: null, key: 'K', keyBase: 'K' });
   klik('pokaz:wszystkie');
   strona(2, 40, 41, 42, 43); ctx.T.rnKarty(); ctx.T.rnPasek(rnIleTeraz());
-  assert.ok(/najpierw zsynchronizuj tę listę/.test(pasek.html), 'bez skanu tej listy nie ma opłacalnych ze starej bazy: ' + pasek.html);
-  ctx.T.czyscMsg(); klik('opl');
-  assert.ok(/page=2/.test(ctx.location.href) && !lista.children.some(k => k.dataset.rnopl), 'bez skanu: tylko komunikat');
+  assert.ok(/Odśwież listę i pokaż opłacalne <span[^>]*>· brak skanu tej listy/.test(pasek.html), 'bez skanu tej listy nie ma opłacalnych ze starej bazy: ' + pasek.html);
+  // klik: najpierw synchronizacja tej listy; bot zajęty długim skanem -> „czeka” (skan ustępuje), po chwili ponowny start
+  const startOrg = opc.sync.start, stanOrg = opc.sync.stan; let starty = 0;
+  opc.sync.stan = () => null; opc.sync.start = () => (++starty === 1 ? 'czeka' : 'koniec testu');
+  ctx.T.czyscMsg(); klik('opl'); await new Promise(r => setTimeout(r, 30));
+  assert.ok(starty === 2 && /page=2/.test(ctx.location.href) && !lista.children.some(k => k.dataset.rnopl), 'bez skanu: synchronizacja z pierwszeństwem (ponowiona po „czeka”), bez starych ofert: ' + starty);
+  opc.sync.start = startOrg; opc.sync.stan = stanOrg; ctx.T.czyscMsg();
+  // skan sprzed 2 h jest za stary – oferty mogły zniknąć z OLX
+  gm.set('rn_skan', { K: { t: Date.now() - 2 * 3600e3, ids: ['9102', '9101'] } }); ctx.T.rnPasek(rnIleTeraz());
+  assert.ok(ctx.T.rnOplLista().length === 0 && /skan sprzed 2 h jest za stary/.test(pasek.html), 'stary skan: najpierw odświeżenie: ' + pasek.html);
   // skan 25 stron tej listy (kolejność OLX): tylko te oferty wchodzą do „opłacalnych”; 9107 jest w bazie, ale nie w skanie
   plik.o[9107] = { s: 'o', p: 'karty_graficzne', w: 'k', z: 500, v: 900, t: 'Stara RTX', cena: 400, m: 'Kielce', u: '/d/oferta/stara-CID99-IDk7.html', kat: 2184, ts: iso(0.5) };
   wersja = 'T3b'; gm.set('rn_oceny_spr', 0); await ctx.T.wczytajOceny();

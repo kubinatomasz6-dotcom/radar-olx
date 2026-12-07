@@ -46,3 +46,15 @@ def test_przycisk_synchronizuj_kategorie():
     assert st["koniec"] and st["strona"] == 25 and st["wynik"].startswith("wysłano")
     assert st["klucz"].startswith("strona:2184") and len(st["skan"]) >= 950       # skan listy dla „Pokaż tylko opłacalne”
     assert w["unikniete_bledy"] == [] and w["razem"]["pct_pominietych"] <= 1.0
+
+
+def test_synchronizacja_ma_pierwszenstwo_przed_pelnym_skanem():
+    """v3.29: klik „Synchronizuj tę kategorię” w trakcie pełnego skanu – trwający skan ustępuje (zapisuje postęp),
+    synchronizacja rusza w kilka sekund, pełny skan wznawia się potem i kończy kompletem; nic nie ginie."""
+    w = _sym("klik_w_pelnym")
+    assert w["sync"] and w["sync"][0]["profil"] == "karty_graficzne" and w["sync_start_po_s"] <= 30
+    dz = w["dziennik"][0]
+    assert any("przerwa na synchronizację listy z wtyczki" in l for l in dz)
+    assert any("wznawiam skan" in l for l in dz)
+    assert sum("full komplet" in p for p in w["paczki"]) >= 5                      # wszystkie pełne skany dokończone
+    assert w["unikniete_bledy"] == [] and w["razem"]["pct_pominietych"] <= 1.0

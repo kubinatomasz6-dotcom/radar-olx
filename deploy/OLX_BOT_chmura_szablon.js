@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.28
+// @version      3.29
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -53,7 +53,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.28';
+const WERSJA = '3.29';
 
 const PROFILE = {
   dyski: [
@@ -565,6 +565,9 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     }
     // v3.7: ktoś kliknął „Tylko nowe” w innej karcie – pełny skan tu robi przerwę (prośba ważna 3 min)
     const prosbaSzybki = () => now() - (+get('olx_prosba_szybki', 0) || 0) < 3 * 60e3;
+    // v3.29: „Synchronizuj tę kategorię” z wtyczki ma pierwszeństwo – trwający skan (w każdej karcie) robi przerwę
+    // przy najbliższym zapytaniu (pełny zapisuje postęp i potem wznawia), synchronizacja rusza od razu (prośba ważna 2 min)
+    const prosbaSync = () => now() - (+get('olx_prosba_sync', 0) || 0) < 2 * 60e3;
     const quickDue = () => now() - (Date.parse(get('olx_last_quick', '') || 0) || 0) >= AUTO.quickEveryMin * 60e3;
     async function fullScan(profil, onProgress, ustap) {
       let cp = checkpoint(profil);
@@ -585,7 +588,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const out = await OLX.run(profil, 'full', {
         resume: cp,
         // v3.6: pełny skan ustępuje „Tylko nowe” – gdy minął ich czas, zapisuje postęp i oddaje kolejkę; dokończy potem
-        shouldStop: () => get('olx_paused', false) || ((quickDue() || prosbaSzybki()) && (ustap.teraz = true)),
+        shouldStop: () => get('olx_paused', false) || ((prosbaSync() || quickDue() || prosbaSzybki()) && (ustap.teraz = true)),
         onProgress,
         flush: async ads => { postep(); takeLock(); return post('/scan-chunk', { scan_id: cp.scanId, profil, ads }, 3 * 60e3); },
         onCheckpoint: st => { cp = { ...cp, ...st }; set(cpKey(profil), cp); },
@@ -612,6 +615,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       if (mode === 'quick') set('olx_prosba_szybki', 0);
       const beat = setInterval(puls, 30e3);
       const summary = [];
+      let przerwanySzybki = false;
       try {
         let team = {};
         try { team = (await refreshReceiver()).ostatnia || {}; } catch (e) { team = {}; }
@@ -643,7 +647,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
             const since = sinceOf(profil);
             note(`${NAMES[profil] || profil}: ` + (since ? `tylko nowe od ${new Date(since).toLocaleString('pl-PL')}`
                                                         : `brak daty ostatniego skanu – biorę ${AUTO.quickMaxPages} najnowszych stron`));
-            out = await OLX.run(profil, mode, { since, shouldStop: () => get('olx_paused', false), onProgress });
+            out = await OLX.run(profil, mode, { since, shouldStop: () => get('olx_paused', false) || (prosbaSync() && (ustap.teraz = true)), onProgress });
             if (!out.error && since && out.jobs.every(j => j.granica)) out.pokrycie = { od: since, do: out.startedAt };
             res = out.error && out.nAds === 0 ? { error: out.error } : await send(out);
           }
@@ -653,8 +657,10 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
             const hard = /HTTP 403|HTTP 429|filtr/.test(res.error);
             const stop = /^STOP$/.test(res.error);
             if (stop && ustap.teraz) {
-              summary.push(`${profil}: przerwa na „Tylko nowe”`);
-              note(`${NAMES[profil] || profil}: pełny skan – przerwa na „Tylko nowe”, dokończę od tego miejsca`);
+              const naCo = prosbaSync() ? 'synchronizację listy z wtyczki' : '„Tylko nowe”';
+              if (mode === 'quick') przerwanySzybki = true;
+              summary.push(`${profil}: przerwa na ${naCo}`);
+              note(`${NAMES[profil] || profil}: ${mode === 'full' ? 'pełny skan' : 'tylko nowe'} – przerwa na ${naCo}, dokończę potem`);
               break;
             }
             summary.push(`${profil}: ${stop ? 'wstrzymano' : res.error}`);
@@ -690,7 +696,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
         clearInterval(beat);
         if (moje === pokolenie) {
           cur = null;
-          if (mode === 'quick') set('olx_last_quick', new Date(now()).toISOString());
+          if (mode === 'quick' && !przerwanySzybki) set('olx_last_quick', new Date(now()).toISOString());   // przerwane – powtórzy zaraz po synchronizacji
           releaseLock();
           busy = false;
         }
@@ -734,10 +740,12 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       const job = kategoriaStrony();
       if (job && opc && opc.api) { job.api = opc.api; job.sort = opc.sort || null; }
       if (!job) { note('Synchronizacja: ta strona nie jest listą kategorii, którą śledzi Radar', 'warn'); return 'to nie jest lista kategorii Radaru'; }
-      if (busy || cur) { note('Synchronizacja: bot właśnie pobiera – spróbuj za chwilę', 'warn'); return 'zajety'; }
+      if (busy || cur) { set('olx_prosba_sync', now()); return 'czeka'; }     // trwający skan zaraz ustąpi (prosbaSync)
       if (now() < (+get('olx_przerwa_do', 0) || 0)) { note('Synchronizacja: przerwa po odmowie OLX – spróbuj później', 'warn'); return 'przerwa po odmowie OLX – spróbuj później'; }
       busy = true;
-      if (!(await claimLock())) { busy = false; note('Synchronizacja: inna karta OLX właśnie pobiera', 'warn'); return 'zajety'; }
+      if (!(await claimLock())) { busy = false; set('olx_prosba_sync', now()); return 'czeka'; }   // skan w innej karcie – też ustąpi
+      set('olx_prosba_sync', 0);
+      note(`Synchronizacja listy ma pierwszeństwo – długie skany poczekają do końca`);
       const beat = setInterval(puls, 30e3);
       syncStan = { nazwa: job.name, klucz: job.key, start: now(), faza: 'pobieram', strona: 0, ofert: 0, z: 25, koniec: false, wynik: '', wyslane: 0, nowe: 0, blad: '' };
       cur = { profil: 'strona', mode: 'quick', ads: 0, requests: 0, total: null, startedAt: now(), lastAt: now(), queue: '' };
@@ -815,7 +823,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       while (batch && batch.ids && batch.ids.length && !stopped) {
         let results = [];
         for (const id of batch.ids) {
-          if (get('olx_paused', false)) { stopped = true; break; }
+          if (get('olx_paused', false) || prosbaSync()) { stopped = true; break; }
           const r = await checkOne(id);
           await OLX.pause();
           done++; if (r.status === 'gone') gone++;
@@ -848,6 +856,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       }
       if (busy) return;
       if (get('olx_paused', false)) { show('wstrzymany – wznowisz w menu'); return; }
+      if (prosbaSync()) { show('przerwa – najpierw synchronizacja listy z wtyczki'); return; }
       const przerwa = +get('olx_przerwa_do', 0) || 0;
       if (now() < przerwa) { show(`OLX odmówił – przerwa do ${new Date(przerwa).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' })}`); return; }
       busy = true;                          // na czas pytania odbiornika o stan

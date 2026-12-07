@@ -240,6 +240,8 @@ const SCENARIUSZE = {
   zawieszona_karta: { godzin: 12, osoby: [{ karty: [{ zawies: T => T > START + 2 * H }, {}] }] },
   // v3.10: o 09:00 ktoś na liście „Karty graficzne” klika „Synchronizuj tę kategorię” (do 25 stron)
   klik_sync: { godzin: 6, klik: { T: 3 * H, sciezka: '/elektronika/komputery/podzespoly-i-czesci/karty-graficzne/' } },
+  // v3.29: klik w trakcie pełnego skanu – synchronizacja od razu (pełny skan ustępuje), pełny skan kończy się potem
+  klik_w_pelnym: { godzin: 8, pelneTemu: 30, klik: { T: 20 * MIN, sciezka: '/elektronika/komputery/podzespoly-i-czesci/karty-graficzne/' } },
   // dwie osoby z botem, różne godziny pracy
   zespol: { godzin: 24, osoby: [{ sen: [[0, 8], [16, 24]] }, { sen: [[8, 16]] }] },
 };
@@ -280,9 +282,15 @@ async function symuluj(nazwa, { skrypt, model }) {
       bots.push(przegladarka({ Z, kod, chmura, swiaty, gm, awarie: sc.awarie, nazwa: kto, zawies: k.zawies }));
     });
   });
+  let klikProb = 0;
   if (sc.klik) Z.setTimeout(() => {
     const b = bots[0].ctx; b.location.pathname = sc.klik.sciezka;
-    if (b.__rnOpc && b.__rnOpc.sync.mozna()) b.__rnOpc.sync.start();
+    const proba = () => {                                      // jak wtyczka: „czeka” = trwający skan ustępuje, ponów za 3 s
+      klikProb++;
+      if (!(b.__rnOpc && b.__rnOpc.sync.mozna())) return;
+      Promise.resolve(b.__rnOpc.sync.start()).then(w => { if ((w === 'czeka' || w === 'zajety') && klikProb < 200) Z.setTimeout(proba, 3000, bots[0].nazwa); });
+    };
+    proba();
   }, sc.klik.T, bots[0].nazwa);
   await Z.biegnij(koniec);
   chmura.przetworz();
@@ -323,6 +331,8 @@ async function symuluj(nazwa, { skrypt, model }) {
   wynik.paczki = chmura.runs.filter(r => r.meta).map(r => `${new Date(r.run_ts).toISOString().slice(11, 16)} ${r.profil} ${r.mode}${r.complete ? ' komplet' : ''} n=${r.n}`);
   wynik.sync = chmura.runs.filter(r => r.meta && r.meta.zrodlo_strony).map(r => ({ profil: r.profil, n: r.n, zrodlo: r.meta.zrodlo_strony }));
   wynik.sync_stan = bots[0].ctx.__rnOpc ? bots[0].ctx.__rnOpc.sync.stan() : null;
+  if (sc.klik && wynik.sync_stan) wynik.sync_start_po_s = Math.round((wynik.sync_stan.start - (START + sc.klik.T)) / 1000);
+  wynik.klik_prob = klikProb;
   wynik.zapytania = bots.map(b => b.ctx.statystyka.zapytania);
   wynik.odmowy = bots.map(b => b.ctx.statystyka.odmowy);
   wynik.dziennik = bots.map(b => b.journal().map(j => `${new Date(j.t).toISOString().slice(11, 16)} ${j.kind ? '[' + j.kind + '] ' : ''}${j.msg}`));

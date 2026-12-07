@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 07.12 – ⏩ Bot OLX v3.29: „Synchronizuj tę kategorię” zawsze pierwsza, opłacalne tylko ze świeżego skanu – podmień skrypt
+Kliknięcie „Synchronizuj tę kategorię” ma teraz pierwszeństwo przed wszystkim. Trwający skan bota, nawet pełny i nawet w innej karcie OLX, robi przerwę przy najbliższym zapytaniu i zapisuje postęp. Synchronizacja rusza po kilku sekundach, a długi skan wznawia się od tego samego miejsca dopiero po niej. Wcześniej wtyczka czekała, aż bot skończy. „Pokaż tylko opłacalne” bierze oferty tylko ze skanu tej listy z ostatniej godziny, bo starsze ogłoszenia bywają już zdjęte z OLX. Jeśli skan jest starszy albo go nie ma, zielony przycisk „Odśwież listę i pokaż opłacalne” najpierw synchronizuje listę, a po ocenach sam pokazuje opłacalne. Podmień skrypt: Update danych → OLX v3.29.
+
 ## 06.12 – ✂️ Bot OLX v3.28: koniec z dopełnianiem strony – podmień skrypt
 Wtyczka nie dokłada już ofert z dalszych stron OLX. Strona pokazuje dokładnie to, co OLX, bez kopii kart i bez „Szukaj dalej”. „Śledzone” chowa tylko oferty z działów, których nie śledzimy, na bieżącej stronie. Wystarcza do tego jedno zapytanie o tę stronę, zapamiętane na 10 minut. „Pokaż tylko opłacalne” działa bez zmian, ze skanu 25 stron listy. Podmień skrypt: Update danych → OLX v3.28.
 
