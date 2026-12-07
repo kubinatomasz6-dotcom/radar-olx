@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.31
+// @version      3.32
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -56,7 +56,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.31';
+const WERSJA = '3.32';
 
 const PROFILE = {
   dyski: [

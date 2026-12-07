@@ -88,7 +88,7 @@
     // GM rn_neg_plan = {typ: 'neg'|'msg', tok, id, kwota, t} (zlecenie dla karty w tle, ważne 2 min, jednorazowe);
     // GM rn_neg / rn_msg = { id: {k?, t, ok: true|false, blad?} } – wynik, pokazywany na karcie (30 dni).
     const RN_NEG = { min: 0.7, waznoscMs: 120e3, limitMs: 60e3, tekst: 'Kupuję od ręki' };
-    const rnNegMin = cena => Math.ceil(cena * RN_NEG.min);
+    const rnNegMin = cena => Math.ceil(cena * RN_NEG.min - 1e-9);
     const rnNegKlucz = typ => (typ === 'msg' ? 'rn_msg' : 'rn_neg');
     function rnNegStan(typ = 'neg') {
       const m = get(rnNegKlucz(typ), {}) || {}, T = now(); let zm = false;
@@ -96,46 +96,69 @@
       if (zm) set(rnNegKlucz(typ), m);
       return m;
     }
-    const rnNegOpis = (v, typ = 'neg') => !v ? '' : v.ok === true ? (typ === 'msg' ? '✓ napisano „kupuję od ręki”' : `✓ zaproponowano ${zl(v.k)}`)
+    const rnNegOpis = (v, typ = 'neg') => !v ? '' : v.ok === true ? (typ === 'msg' ? '✓ napisano „kupuję od ręki”' : `✓ zaproponowano ${zl(v.k)}${v.p ? ` (−${v.p}%)` : ''}`)
       : v.ok === false ? `✗ ${esc(v.blad || 'nie wysłano')}` : (typ === 'msg' ? '⏳ wysyłam wiadomość…' : `⏳ wysyłam ${zl(v.k)}…`);
     const rnNegOpisy = id => [rnNegOpis(rnNegStan('neg')[id], 'neg'), rnNegOpis(rnNegStan('msg')[id], 'msg')].filter(Boolean).join(' · ');
-    const RN_IKONA_DYMEK = '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true">' +
+    const RN_IKONA_DYMEK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M4 4h16v12H9l-5 4z"/></svg>';
+    // v3.32: 5 przycisków −10…−30% zamiast pola kwoty. OLX łapie kliknięcie w całą kartę (link rozciągnięty na kartę)
+    // i od razu wchodził w ogłoszenie – dlatego blok leży NAD kartą (z-index) i kliknięcia przejmujemy jako pierwsi
+    // (window, faza przechwytywania), zanim dostanie je OLX.
+    const RN_NEG_PROC = [10, 15, 20, 25, 30];
+    const rnNegKwota = (cena, p) => Math.max(rnNegMin(cena), Math.ceil(cena * (100 - p) / 100 - 1e-9));   // zawsze w górę do pełnych zł
+    const RN_NEG_DANE = {};                             // id -> {o, href} dla przechwytywania kliknięć
+    function rnNegKlik(cel) {                            // przycisk z bloku -> akcja; true = nasz przycisk
+      const b = cel && cel.closest && cel.closest('[data-rnnegp],[data-rnmsg]');
+      const box = b && b.closest('[data-rnneg]');
+      if (!box) return false;
+      const id = box.dataset.rnneg, d = RN_NEG_DANE[id];
+      if (!d) return true;
+      const typ = b.dataset.rnmsg ? 'msg' : 'neg';
+      const v = rnNegStan(typ)[id];
+      if (v && v.ok == null && now() - v.t < RN_NEG.limitMs) return true;      // już się wysyła – drugi klik nic nie robi
+      rnNegWyslij(typ, id, d.href, typ === 'msg' ? null : rnNegKwota(d.o.cena, +b.dataset.rnnegp), typ === 'msg' ? null : +b.dataset.rnnegp);
+      const st = box.querySelector('[data-rnnegs]'); if (st) st.innerHTML = rnNegOpisy(id);
+      rnNegOdswiezKarty();
+      return true;
+    }
+    let rnNegSluchacz = false;
+    function rnNegSluchaj() {
+      if (rnNegSluchacz || typeof window === 'undefined' || !window.addEventListener) return;
+      rnNegSluchacz = true;
+      const zlap = e => {
+        const nasz = e.target && e.target.closest && e.target.closest('[data-rnneg]');
+        if (!nasz) return;
+        e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+        if (e.type === 'click') rnNegKlik(e.target);
+      };
+      for (const t of ['click', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick']) window.addEventListener(t, zlap, true);
+    }
     function rnNegBlok(id, o, href) {
+      rnNegSluchaj();
+      RN_NEG_DANE[id] = { o, href };
       const box = document.createElement('span');
       box.dataset.rnneg = id;
-      box.style.cssText = `display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap`;
-      const min = rnNegMin(o.cena);
+      box.style.cssText = `position:relative;z-index:5;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:default;margin:2px 0`;
       const el = (tag, css, txt) => { const x = document.createElement(tag); x.style.cssText = css; if (txt) x.textContent = txt; box.appendChild(x); return x; };
-      const inp = el('input', `width:84px;box-sizing:border-box;font:600 12.5px ${FONT};color:${C.text};background:#fff;border:1px solid ${C.line};border-radius:4px;padding:4px 6px`);
-      inp.setAttribute('type', 'number'); inp.setAttribute('inputmode', 'numeric'); inp.setAttribute('min', min);
-      inp.setAttribute('max', Math.max(min, Math.floor(o.cena) - 1)); inp.setAttribute('step', 1); inp.setAttribute('placeholder', `min ${nf(min)}`);
-      el('span', 'font-size:12px', 'zł');
-      const btn = el('button', `font:700 12.5px ${FONT};color:#fff;background:${C.text};border:0;border-radius:4px;padding:5px 11px;cursor:pointer`, 'Negocjuj');
-      btn.setAttribute('type', 'button'); btn.setAttribute('title', 'Wyślij sprzedającemu propozycję tej ceny (od razu, przez okienko OLX)');
-      const dym = el('button', `display:inline-flex;align-items:center;justify-content:center;width:28px;height:26px;color:${C.text};background:#fff;border:1px solid ${C.text};border-radius:4px;padding:0;cursor:pointer`);
-      dym.setAttribute('type', 'button'); dym.setAttribute('title', `Napisz sprzedającemu „${RN_NEG.tekst}” (od razu)`); dym.setAttribute('aria-label', `Napisz „${RN_NEG.tekst}”`);
+      for (const p of RN_NEG_PROC) {
+        const k = rnNegKwota(o.cena, p);
+        const b = el('button', `font:700 14px ${FONT};color:#fff;background:${C.text};border:0;border-radius:4px;padding:8px 14px;min-height:36px;cursor:pointer`, `−${p}%`);
+        b.setAttribute('type', 'button'); b.dataset.rnnegp = String(p);
+        b.setAttribute('title', `Zaproponuj od razu ${nf(k)} zł (−${p}% z ${nf(Math.round(o.cena))} zł)`);
+        b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); rnNegKlik(b); });
+      }
+      const dym = el('button', `display:inline-flex;align-items:center;justify-content:center;width:42px;height:36px;margin-left:4px;color:${C.text};background:#fff;border:2px solid ${C.text};border-radius:4px;padding:0;cursor:pointer`);
+      dym.setAttribute('type', 'button'); dym.dataset.rnmsg = '1';
+      dym.setAttribute('title', `Napisz sprzedającemu „${RN_NEG.tekst}” (od razu)`); dym.setAttribute('aria-label', `Napisz „${RN_NEG.tekst}”`);
       dym.innerHTML = RN_IKONA_DYMEK;
-      const st = el('span', 'font-size:12px');
+      dym.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); rnNegKlik(dym); });
+      const st = el('span', 'font-size:13px;margin-left:4px');
       st.dataset.rnnegs = '1';
       st.innerHTML = rnNegOpisy(id);
-      const stop = e => { e.stopPropagation(); };
-      for (const x of [inp, btn, dym]) for (const t of ['click', 'mousedown', 'mouseup', 'keydown', 'keyup']) x.addEventListener(t, stop);
-      const wyslij = e => {
-        if (e) { e.preventDefault(); e.stopPropagation(); }
-        const k = Math.round(+String(inp.value).replace(',', '.'));
-        if (!k || k < min) { st.textContent = `minimum ${nf(min)} zł (70% ceny)`; return; }
-        if (k >= o.cena) { st.textContent = `kwota musi być niższa niż ${zl(o.cena)}`; return; }
-        rnNegWyslij('neg', id, href, k);
-        st.innerHTML = rnNegOpisy(id);
-      };
-      btn.addEventListener('click', wyslij);
-      inp.addEventListener('keydown', e => { if (e.key === 'Enter') wyslij(e); });
-      dym.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); rnNegWyslij('msg', id, href, null); st.innerHTML = rnNegOpisy(id); });
       return box;
     }
-    function rnNegWyslij(typ, id, href, k) {
-      const m = rnNegStan(typ); m[id] = { k, t: now() }; set(rnNegKlucz(typ), m);
+    function rnNegWyslij(typ, id, href, k, proc) {
+      const m = rnNegStan(typ); m[id] = { k, t: now(), ...(proc ? { p: proc } : {}) }; set(rnNegKlucz(typ), m);
       set('rn_neg_plan', { typ, tok: tokenZ(href), id, kwota: k, t: now() });
       let tab = null;
       try { tab = typeof GM_openInTab === 'function' ? GM_openInTab(href, { active: false, insert: true, setParent: true }) : window.open(href, '_blank'); }
@@ -146,13 +169,13 @@
         const koniec = v && v.ok != null;
         if (!koniec && now() - start < RN_NEG.limitMs) return;
         clearInterval(iv);
-        if (!koniec) { const mm = rnNegStan(typ); mm[id] = { k, t: now(), ok: false, blad: 'OLX nie odpowiedział w 60 s – sprawdź na ogłoszeniu' }; set(rnNegKlucz(typ), mm); }
+        if (!koniec) { const mm = rnNegStan(typ); mm[id] = { k, t: now(), ...(proc ? { p: proc } : {}), ok: false, blad: 'OLX nie odpowiedział w 60 s – sprawdź na ogłoszeniu' }; set(rnNegKlucz(typ), mm); }
         try { if (tab && tab.close) tab.close(); } catch (e) { /* karta już zamknięta */ }
         rnNegOdswiezKarty();
       }, 1000);
     }
     function rnNegOdswiezKarty() {
-      for (const b of document.querySelectorAll('[data-rnneg]')) { const s = b.lastChild; if (s && s.dataset && s.dataset.rnnegs) s.innerHTML = rnNegOpisy(b.dataset.rnneg); }
+      for (const b of document.querySelectorAll('[data-rnneg]')) { const s = b.querySelector('[data-rnnegs]'); if (s) s.innerHTML = rnNegOpisy(b.dataset.rnneg); }
     }
     const rnCzekajNa = (fn, ms) => new Promise(res => {
       const t0 = Date.now();
@@ -175,7 +198,7 @@
       RN_NEG_TRWA = true;
       set('rn_neg_plan', null);                          // jednorazowe: F5 / druga karta nie wyśle drugi raz
       const typ = plan.typ === 'msg' ? 'msg' : 'neg';
-      const wynik = (ok, blad) => { const m = rnNegStan(typ); m[plan.id] = { k: plan.kwota, t: now(), ok, ...(blad ? { blad } : {}) }; set(rnNegKlucz(typ), m);
+      const wynik = (ok, blad) => { const m = rnNegStan(typ); m[plan.id] = { ...(m[plan.id] || {}), k: plan.kwota, t: now(), ok, ...(blad ? { blad } : {}) }; set(rnNegKlucz(typ), m);
         note(ok ? (typ === 'msg' ? `Radar: napisano „${RN_NEG.tekst}”` : `Radar: zaproponowano ${zl(plan.kwota)}`)
                 : `Radar: ${typ === 'msg' ? 'wiadomość' : 'negocjacja'} nie wysłana – ${blad}`, ok ? 'good' : 'bad'); };
       const tekstOkna = el => ((el && el.closest && (el.closest('[role="dialog"]') || el.closest('form')) || {}).textContent || '').replace(/\s+/g, ' ').trim();

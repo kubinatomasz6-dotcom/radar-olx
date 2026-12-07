@@ -44,6 +44,7 @@ function pasuje(e, s) {
   if ((m = s.match(/^#([\w-]+)$/))) return e.id === m[1];
   if (s.startsWith('[data-rn]:not')) return e.dataset.rn && e.dataset.rn !== '-' && e.dataset.rn !== 'rzad';
   if (s === '[data-rn]') return 'rn' in e.dataset;
+  if ((m = s.match(/^\[data-([\w-]+)\]$/))) return e.dataset[m[1]] != null || e.attrs['data-' + m[1]] != null;
   if (s === '[data-rnz]') return false;
   if (s === 'a[href]') return e.tag === 'a' && !!e.attrs.href;
   if (/^[a-z0-9]+$/.test(s)) return e.tag === s;
@@ -102,7 +103,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -345,17 +346,18 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   ctx.T.rnKarty();
   const neg = rzadRam.children.find(x => x.dataset.rnneg === String(RAM));
   assert.ok(neg, 'blok Negocjuj na karcie śledzonej oferty');
-  const [poleK, , btnNeg, btnDym, stNeg] = neg.children;
-  assert.strictEqual(poleK.attrs.placeholder, 'min 28', 'minimum 70% ceny (40 zł -> 28 zł)');
+  const btnyNeg = neg.children.filter(x => x.dataset.rnnegp), btnDym = neg.children.find(x => x.dataset.rnmsg), stNeg = neg.children.find(x => x.dataset.rnnegs);
+  assert.deepStrictEqual(btnyNeg.map(x => x.textContent), ['−10%', '−15%', '−20%', '−25%', '−30%'], '5 przycisków procentowych, bez pola kwoty');
+  assert.ok(/28 zł \(−30%/.test(btnyNeg[4].attrs.title), 'kwota −30% = minimum OLX 70%: ' + btnyNeg[4].attrs.title);
+  assert.strictEqual(JSON.stringify(ctx.T.rnNegKwoty(333)), '[300,284,267,250,234]', 'zaokrąglenie zawsze w górę do pełnych zł (−10% z 333 = 299,7 -> 300)');
+  assert.ok(/position:relative;z-index:5/.test(neg.style.cssText), 'blok nad linkiem karty OLX');
   const otwarte = []; ctx.GM_openInTab = (u, o) => { otwarte.push([u, o]); return { close() { otwarte.push('zamknieta'); } }; };
   const zdarzenie = { preventDefault() {}, stopPropagation() {} };
-  poleK.value = '20'; btnNeg.on.click(zdarzenie);
-  assert.ok(/minimum 28 zł/.test(stNeg.textContent) && !otwarte.length, 'za niska kwota – nic nie wysyła');
-  poleK.value = '40'; btnNeg.on.click(zdarzenie);
-  assert.ok(/niższa niż/.test(stNeg.textContent) && !otwarte.length, 'kwota ≥ cena – nic nie wysyła');
-  poleK.value = '30'; btnNeg.on.click(zdarzenie);
+  btnyNeg[3].on.click(zdarzenie);                                       // −25% z 40 zł = 30 zł
   assert.ok(otwarte.length === 1 && /IDabc123\.html$/.test(otwarte[0][0]) && otwarte[0][1].active === false, 'ogłoszenie w karcie w tle: ' + JSON.stringify(otwarte));
   assert.ok(/wysyłam 30 zł/.test(stNeg.textContent), stNeg.textContent);
+  btnyNeg[0].on.click(zdarzenie);
+  assert.strictEqual(otwarte.length, 1, 'drugi klik w trakcie wysyłania nic nie robi');
   // karta w tle = strona ogłoszenia z okienkiem OLX (DOM z prawdziwego OLX 07.12)
   ctx.location.href = 'https://www.olx.pl' + dane.o[RAM].u;
   const dlg = body.appendChild(El('div', { role: 'dialog' }));
@@ -371,7 +373,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   await ctx.T.rnNegWykonaj();
   assert.ok(wartosc === '30' && zdarzenia.includes('input'), 'kwota wpisana w pole OLX (React: input)');
-  assert.deepStrictEqual({ k: gm.get('rn_neg')[RAM].k, ok: gm.get('rn_neg')[RAM].ok }, { k: 30, ok: true }, 'wynik zapisany');
+  assert.deepStrictEqual({ k: gm.get('rn_neg')[RAM].k, p: gm.get('rn_neg')[RAM].p, ok: gm.get('rn_neg')[RAM].ok }, { k: 30, p: 25, ok: true }, 'wynik zapisany');
   assert.strictEqual(gm.get('rn_neg_plan'), null, 'zlecenie jednorazowe');
   await ctx.T.rnNegWykonaj();
   assert.strictEqual(zdarzenia.filter(x => x === 'input').length, 1, 'drugi raz nie wysyła');

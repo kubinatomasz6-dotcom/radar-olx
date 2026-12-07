@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 07.12 – 🖱️ Bot OLX v3.32: negocjacja jednym kliknięciem −10…−30%, przyciski działają – podmień skrypt
+Zamiast pola kwoty na śledzonej karcie jest teraz 5 dużych przycisków: **−10%, −15%, −20%, −25%, −30%**. Klik od razu wysyła sprzedającemu propozycję ceny niższej o tyle procent. Kwota jest zawsze zaokrąglona w górę do pełnych złotych, żeby nie wyszło za mało; widać ją po najechaniu. −30% to minimum OLX, czyli 70% ceny. Obok jest dymek „Kupuję od ręki”. W v3.31 kliknięcie w przycisk otwierało ogłoszenie, bo OLX łapał kliknięcie w całą kartę. Teraz przyciski są nad kartą i kliknięcie trafia do nich. Drugie kliknięcie w trakcie wysyłania nic nie robi. Podmień skrypt: Update danych → OLX v3.32.
+
 ## 07.12 – 💬 Bot OLX v3.31: „Negocjuj” i „Kupuję od ręki” prosto z listy ofert – podmień skrypt
 Na każdej śledzonej karcie na liście OLX, w wierszu Radaru, jest pole kwoty, przycisk **Negocjuj** i ikonka dymku. Wpisz kwotę i kliknij Negocjuj (albo Enter), a propozycja od razu idzie do sprzedającego. Dymek od razu wysyła wiadomość „Kupuję od ręki”. Nie trzeba niczego potwierdzać, ale jedno kliknięcie wysyła dokładnie jedną propozycję albo wiadomość. Wtyczka robi to przez zwykłe okienka OLX w ogłoszeniu otwartym w karcie w tle, którą potem sama zamyka. Na karcie widać wynik, np. „✓ zaproponowano 350 zł” albo powód, dla którego się nie udało. OLX przyjmuje najmniej 70% ceny, więc niższej kwoty wtyczka nie wyśle i podpowie minimum. Podmień skrypt: Update danych → OLX v3.31. Tampermonkey zapyta o zgodę na otwieranie kart – zaakceptuj.
 
