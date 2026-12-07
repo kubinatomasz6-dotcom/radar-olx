@@ -96,9 +96,19 @@
       if (zm) set(rnNegKlucz(typ), m);
       return m;
     }
-    const rnNegOpis = (v, typ = 'neg') => !v ? '' : v.ok === true ? (typ === 'msg' ? '✓ napisano „kupuję od ręki”' : `✓ zaproponowano ${zl(v.k)}${v.p ? ` (−${v.p}%)` : ''}`)
-      : v.ok === false ? `✗ ${esc(v.blad || 'nie wysłano')}` : (typ === 'msg' ? '⏳ wysyłam wiadomość…' : `⏳ wysyłam ${zl(v.k)}…`);
-    const rnNegOpisy = id => [rnNegOpis(rnNegStan('neg')[id], 'neg'), rnNegOpis(rnNegStan('msg')[id], 'msg')].filter(Boolean).join(' · ');
+    // v3.33: status krótki (karta nie zmienia kształtu), pełny opis w podpowiedzi po najechaniu
+    const rnNegDlugi = (v, typ) => !v ? '' : v.ok === true ? (typ === 'msg' ? 'Wysłano wiadomość „Kupuję od ręki”' : `Zaproponowano ${zl(v.k)}${v.p ? ` (−${v.p}%)` : ''}`)
+      : v.ok === false ? `Nie wysłano${typ === 'msg' ? ' wiadomości' : ` ${zl(v.k)}`}: ${v.blad || '?'}${v.krok ? ` (ostatni krok: ${v.krok})` : ''}`
+      : `Wysyłam${typ === 'msg' ? ' wiadomość' : ` ${zl(v.k)}`}…${v.krok ? ` (${v.krok})` : ''}`;
+    const rnNegKrotki = (v, typ) => !v ? '' : v.ok === true ? (typ === 'msg' ? '✓ 💬' : `✓ ${zl(v.k)}`) : v.ok === false ? (typ === 'msg' ? '✗ 💬' : '✗') : '⏳';
+    const rnNegOpis = (v, typ = 'neg') => rnNegKrotki(v, typ);
+    const rnNegOpisy = id => {
+      const w = [['neg', rnNegStan('neg')[id]], ['msg', rnNegStan('msg')[id]]].filter(([, v]) => v);
+      if (!w.length) return '';
+      const tyt = w.map(([t, v]) => rnNegDlugi(v, t)).join(' · ');
+      const zly = w.some(([, v]) => v.ok === false);
+      return `<span title="${esc(tyt)}" style="white-space:nowrap;font-weight:700;color:${zly ? C.bad : C.text}">${w.map(([t, v]) => rnNegKrotki(v, t)).join(' ')}</span>`;
+    };
     const RN_IKONA_DYMEK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M4 4h16v12H9l-5 4z"/></svg>';
     // v3.32: 5 przycisków −10…−30% zamiast pola kwoty. OLX łapie kliknięcie w całą kartę (link rozciągnięty na kartę)
@@ -152,7 +162,7 @@
       dym.setAttribute('title', `Napisz sprzedającemu „${RN_NEG.tekst}” (od razu)`); dym.setAttribute('aria-label', `Napisz „${RN_NEG.tekst}”`);
       dym.innerHTML = RN_IKONA_DYMEK;
       dym.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); rnNegKlik(dym); });
-      const st = el('span', 'font-size:13px;margin-left:4px');
+      const st = el('span', 'font-size:13px;margin-left:2px;display:inline-block;min-width:64px;white-space:nowrap;overflow:hidden');
       st.dataset.rnnegs = '1';
       st.innerHTML = rnNegOpisy(id);
       return box;
@@ -161,7 +171,7 @@
       const m = rnNegStan(typ); m[id] = { k, t: now(), ...(proc ? { p: proc } : {}) }; set(rnNegKlucz(typ), m);
       set('rn_neg_plan', { typ, tok: tokenZ(href), id, kwota: k, t: now() });
       let tab = null;
-      try { tab = typeof GM_openInTab === 'function' ? GM_openInTab(href, { active: false, insert: true, setParent: true }) : window.open(href, '_blank'); }
+      try { tab = typeof GM_openInTab === 'function' ? GM_openInTab(href, { active: false, loadInBackground: true, insert: true, setParent: true }) : window.open(href, '_blank'); }
       catch (e) { tab = null; }
       const start = now();
       const iv = setInterval(() => {                    // czekamy na wynik z karty w tle i ją zamykamy
@@ -169,7 +179,7 @@
         const koniec = v && v.ok != null;
         if (!koniec && now() - start < RN_NEG.limitMs) return;
         clearInterval(iv);
-        if (!koniec) { const mm = rnNegStan(typ); mm[id] = { k, t: now(), ...(proc ? { p: proc } : {}), ok: false, blad: 'OLX nie odpowiedział w 60 s – sprawdź na ogłoszeniu' }; set(rnNegKlucz(typ), mm); }
+        if (!koniec) { const mm = rnNegStan(typ); mm[id] = { ...(mm[id] || {}), k, t: now(), ...(proc ? { p: proc } : {}), ok: false, blad: (mm[id] && mm[id].krok) ? 'utknęło po 60 s' : 'karta ogłoszenia nic nie zrobiła w 60 s (skrypt nie ruszył w karcie w tle?)' }; set(rnNegKlucz(typ), mm); }
         try { if (tab && tab.close) tab.close(); } catch (e) { /* karta już zamknięta */ }
         rnNegOdswiezKarty();
       }, 1000);
@@ -198,10 +208,12 @@
       RN_NEG_TRWA = true;
       set('rn_neg_plan', null);                          // jednorazowe: F5 / druga karta nie wyśle drugi raz
       const typ = plan.typ === 'msg' ? 'msg' : 'neg';
+      const krok = txt => { const m = rnNegStan(typ); m[plan.id] = { ...(m[plan.id] || { k: plan.kwota, t: now() }), krok: txt }; set(rnNegKlucz(typ), m); };
       const wynik = (ok, blad) => { const m = rnNegStan(typ); m[plan.id] = { ...(m[plan.id] || {}), k: plan.kwota, t: now(), ok, ...(blad ? { blad } : {}) }; set(rnNegKlucz(typ), m);
         note(ok ? (typ === 'msg' ? `Radar: napisano „${RN_NEG.tekst}”` : `Radar: zaproponowano ${zl(plan.kwota)}`)
                 : `Radar: ${typ === 'msg' ? 'wiadomość' : 'negocjacja'} nie wysłana – ${blad}`, ok ? 'good' : 'bad'); };
       const tekstOkna = el => ((el && el.closest && (el.closest('[role="dialog"]') || el.closest('form')) || {}).textContent || '').replace(/\s+/g, ' ').trim();
+      krok('karta ogłoszenia otwarta');
       try {
         if (typ === 'msg') {
           const POLE = 'textarea[name="message.text"]';
@@ -209,25 +221,30 @@
           if (!pole) {
             const otworz = await rnCzekajNa(() => document.querySelector('[data-testid="ad-contact-message-button"],[data-cy="ad-contact-message-button"],[data-testid="chat-button"]') ||   // sprawdzone na OLX 07.12
                                                   rnPrzyciskTekst(/^(napisz|wyślij) wiadomość$/i), 20e3);
-            if (!otworz) return wynik(false, 'nie znalazłem „Napisz wiadomość” (ogłoszenie nieaktywne?)');
+            if (!otworz) return wynik(false, 'nie znalazłem „Wyślij wiadomość” (ogłoszenie nieaktywne?)');
+            krok('klik „Wyślij wiadomość”');
             otworz.click();
             pole = await rnCzekajNa(() => document.querySelector(POLE), 15e3);
             if (!pole) return wynik(false, 'nie otworzyło się pole wiadomości OLX (zalogowany?)');
           }
+          krok('wpisuję tekst');
           rnWpisz(pole, RN_NEG.tekst);
           const form = pole.closest('form');
           const wyslij = await rnCzekajNa(() => { const b = (form || document).querySelector('button[aria-label="Submit message"]');
             return b && !b.disabled ? b : null; }, 8e3);
-          if (!wyslij) return wynik(false, 'OLX nie pozwolił wysłać wiadomości');
+          if (!wyslij) return wynik(false, 'przycisk wysyłania OLX został nieaktywny');
+          krok('klik „wyślij”');
           wyslij.click();
           const poszlo = await rnCzekajNa(() => { const p = document.querySelector(POLE); return !p || !p.value; }, 15e3);
           return poszlo ? wynik(true) : wynik(false, tekstOkna(pole).slice(0, 120) || 'wiadomość nie wyszła');
         }
         const otworz = await rnCzekajNa(() => document.querySelector('[data-testid="negotiate-price-button"]'), 20e3);
         if (!otworz) return wynik(false, 'to ogłoszenie nie ma „Negocjuj cenę” (albo już nieaktywne)');
+        krok('klik „Negocjuj cenę”');
         otworz.click();
         const pole = await rnCzekajNa(() => document.querySelector('input[name="price proposal"]'), 15e3);
         if (!pole) return wynik(false, 'nie otworzyło się okienko negocjacji OLX');
+        krok('wpisuję kwotę');
         rnWpisz(pole, plan.kwota);
         const wyslij = await rnCzekajNa(() => { const b = document.querySelector('[data-testid="send-proposal-button"]');
           return b && !b.disabled && b.getAttribute('data-button-disabled') !== 'true' ? b : null; }, 8e3);
@@ -235,11 +252,20 @@
           const m = tekstOkna(pole).match(/(co najmniej|minimum|at least)[^.]*/i);
           return wynik(false, m ? m[0].trim() : 'OLX nie przyjął kwoty');
         }
+        krok('klik „Zaproponuj cenę”');
         wyslij.click();
         const poszlo = await rnCzekajNa(() => !document.querySelector('input[name="price proposal"]'), 15e3);
         if (!poszlo) return wynik(false, tekstOkna(document.querySelector('input[name="price proposal"]')).slice(0, 120) || 'okienko OLX nie zamknęło się');
         wynik(true);
-      } finally { RN_NEG_TRWA = false; }
+      } catch (e) { wynik(false, 'błąd wtyczki: ' + (e && e.message || e)); }
+      finally { RN_NEG_TRWA = false; }
+    }
+    // v3.33: zlecenie wykonuje się NIEZALEŻNIE od reszty nakładki (wcześniej szło po rnKarty/rnStrona – błąd w nich
+    // na stronie ogłoszenia = nic się nie działo) i od razu po starcie, co 1 s przez 3 min
+    function rnNegWykonawca() {
+      let n = 0;
+      const iv = setInterval(() => { if (++n > 180) clearInterval(iv); try { rnNegWykonaj(); } catch (e) { /* następna próba za 1 s */ } }, 1000);
+      try { rnNegWykonaj(); } catch (e) { /* jw. */ }
     }
 
     // ---------- lista ofert ----------
@@ -877,13 +903,14 @@
     function rnOdswiez() {
       if (rnCzeka) return;
       rnCzeka = true;
-      setTimeout(() => { rnCzeka = false; try { rnKarty(); rnStrona(); rnNegWykonaj(); } catch (e) { /* strona OLX zmieniła układ – nic nie psujemy */ } }, 400);
+      setTimeout(() => { rnCzeka = false; try { rnKarty(); rnStrona(); } catch (e) { /* strona OLX zmieniła układ – nic nie psujemy */ } }, 400);
     }
     async function radarNakladka(opc) {                 // błąd nakładki NIGDY nie zatrzymuje bota (pobieranie ofert)
       RN_OPC = opc || {};
       try { await radarNakladkaStart(); } catch (e) { note(`Radar na OLX: ${e && e.message || e}`, 'warn'); }
     }
     async function radarNakladkaStart() {
+      if (get('rn_neg_plan', null)) rnNegWykonawca();   // karta w tle z „Negocjuj” / „Kupuję od ręki” – najpierw to
       if (get('rn_wylaczona', false) || typeof MutationObserver === 'undefined' || typeof DecompressionStream === 'undefined') return;
       rnOdswiez();                                     // pasek z przyciskiem od razu, oceny dojdą
       await wczytajOceny();

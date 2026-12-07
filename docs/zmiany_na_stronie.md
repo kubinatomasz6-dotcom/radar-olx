@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 07.12 – 🔧 Bot OLX v3.33: poprawka negocjacji i „Kupuję od ręki” – podmień skrypt
+W v3.32 po kliknięciu −X% albo dymka otwierała się karta z ogłoszeniem, ale nic się w niej nie działo: propozycja i wiadomość nie wychodziły, a na karcie pojawiał się długi napis, który rozpychał ofertę. Teraz karta ogłoszenia w tle od razu wysyła propozycję albo wiadomość i sama się zamyka. Na liście widać tylko krótki znak: ⏳ (wysyła), ✓ 288 zł albo ✓ 💬 (wysłane), ✗ (nie wyszło). Po najechaniu widać pełny opis i krok, na którym coś stanęło. Karta w tle jest potrzebna: OLX przyjmuje propozycje tylko ze swojej strony ogłoszenia. Podmień skrypt: Update danych → OLX v3.33.
+
 ## 07.12 – 🖱️ Bot OLX v3.32: negocjacja jednym kliknięciem −10…−30%, przyciski działają – podmień skrypt
 Zamiast pola kwoty na śledzonej karcie jest teraz 5 dużych przycisków: **−10%, −15%, −20%, −25%, −30%**. Klik od razu wysyła sprzedającemu propozycję ceny niższej o tyle procent. Kwota jest zawsze zaokrąglona w górę do pełnych złotych, żeby nie wyszło za mało; widać ją po najechaniu. −30% to minimum OLX, czyli 70% ceny. Obok jest dymek „Kupuję od ręki”. W v3.31 kliknięcie w przycisk otwierało ogłoszenie, bo OLX łapał kliknięcie w całą kartę. Teraz przyciski są nad kartą i kliknięcie trafia do nich. Drugie kliknięcie w trakcie wysyłania nic nie robi. Podmień skrypt: Update danych → OLX v3.32.
 

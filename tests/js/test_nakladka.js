@@ -355,7 +355,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   const zdarzenie = { preventDefault() {}, stopPropagation() {} };
   btnyNeg[3].on.click(zdarzenie);                                       // −25% z 40 zł = 30 zł
   assert.ok(otwarte.length === 1 && /IDabc123\.html$/.test(otwarte[0][0]) && otwarte[0][1].active === false, 'ogłoszenie w karcie w tle: ' + JSON.stringify(otwarte));
-  assert.ok(/wysyłam 30 zł/.test(stNeg.textContent), stNeg.textContent);
+  assert.ok(/Wysyłam 30 zł/.test(stNeg.textContent) && /⏳/.test(stNeg.textContent), stNeg.textContent);
   btnyNeg[0].on.click(zdarzenie);
   assert.strictEqual(otwarte.length, 1, 'drugi klik w trakcie wysyłania nic nie robi');
   // karta w tle = strona ogłoszenia z okienkiem OLX (DOM z prawdziwego OLX 07.12)
