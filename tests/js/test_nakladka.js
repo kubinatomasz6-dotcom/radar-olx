@@ -112,7 +112,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { rnNegBlok, rnRejDodaj, rnRejSync, rnNegOpisy, rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnNegOdswiezKarty, rnNegRamka, rnNegBlok, rnRejDodaj, rnRejSync, rnNegOpisy, rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -432,11 +432,20 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(ileOtw() === przed + 1 && gm.get('rn_neg_plan').typ === 'msg', '„Wyślij mimo to” = jedna wysyłka');
   // oferta negocjowana przez kogoś z zespołu (rejestr) – status 👥 i pytanie przed wysłaniem
   await ctx.T.rnRejSync();
-  assert.ok(/👥 ✓ 400 zł/.test(ctx.T.rnNegOpisy(String(PC))) && /Ania · 3 h temu/.test(ctx.T.rnNegOpisy(String(PC))), ctx.T.rnNegOpisy(String(PC)));
+  assert.ok(/🤝 Ania: 400 zł/.test(ctx.T.rnNegOpisy(String(PC))) && /Ania · 3 h temu/.test(ctx.T.rnNegOpisy(String(PC))), 'na karcie kto i jaka cena: ' + ctx.T.rnNegOpisy(String(PC)));
+  assert.ok(/🤝 Kuba: 30 zł/.test(ctx.T.rnNegOpisy(String(RAM))) && /⏳/.test(ctx.T.rnNegOpisy(String(RAM))), ctx.T.rnNegOpisy(String(RAM)));
+  const kartaRam = rzadRam.parentElement ? rzadRam.closest('[data-cy="l-card"]') : null;
+  if (kartaRam) ctx.T.rnNegRamka(kartaRam, String(RAM));
+  if (kartaRam) assert.ok(/7C3AED/.test(kartaRam.style.boxShadow), 'negocjowana karta: fioletowa ramka: ' + kartaRam.style.boxShadow);
   const negPc = body.appendChild(ctx.T.rnNegBlok(String(PC), dane.o[PC], 'https://www.olx.pl' + dane.o[PC].u));
-  assert.ok(/👥 ✓ 400 zł/.test(negPc.children.find(x => x.dataset.rnnegs).textContent), 'status na karcie: 👥');
+  assert.ok(/Ania: 400 zł/.test(negPc.children.find(x => x.dataset.rnnegs).textContent), 'status na karcie: kto i cena');
   negPc.children.find(x => x.dataset.rnnegp === '15').on.click(zdarzenie);
   pyt = negPc.children.find(x => x.dataset.rnnegpyt);
   assert.ok(pyt && /400 zł \(−20%\) · Ania/.test(pyt.textContent) && ileOtw() === przed + 1, 'negocjacja kolegi blokuje: ' + (pyt && pyt.textContent));
+  const kartaTest = El('div', { 'data-cy': 'l-card' }); kartaTest.style.boxShadow = '0 0 0 3px green';
+  ctx.T.rnNegRamka(kartaTest, String(PC));
+  assert.ok(/^0 0 0 4px #7C3AED/.test(kartaTest.style.boxShadow), 'ramka negocjowanej: ' + kartaTest.style.boxShadow);
+  ctx.T.rnNegRamka(kartaTest, String(OBCA));
+  assert.strictEqual(kartaTest.style.boxShadow, '0 0 0 3px green', 'bez negocjacji: kolor werdyktu wraca');
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

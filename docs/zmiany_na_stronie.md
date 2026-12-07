@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 07.12 – 🟣 Bot OLX v3.35: na karcie widać, kto negocjował i za ile, fioletowa ramka – podmień skrypt
+Oferty, na które ktoś z zespołu już wysłał propozycję albo „Kupuję od ręki”, mają na liście OLX **fioletową ramkę**, inną niż kolory ocen. Na samej karcie, bez najeżdżania, jest napisane, kto złożył ofertę i jaką cenę zaproponował, np. **🤝 Ania: 400 zł (−20%)** albo **💬 Kuba: od ręki**. Gdy było kilka propozycji, widać ostatnią i „+1”, a pełną historię pokazuje podpowiedź po najechaniu. Podmień skrypt: Update danych → OLX v3.35.
+
 ## 07.12 – 👥 Bot OLX v3.34: wtyczka pamięta, które oferty już negocjowaliśmy (cały zespół) – podmień skrypt
 Każda wysłana propozycja ceny i każde „Kupuję od ręki” trafia do wspólnego rejestru. Widzą go wszystkie komputery i wszyscy z zespołu. Ponowne kliknięcie −X% albo dymka na takiej ofercie nic nie wysyła, tylko pokazuje okienko z historią, np. „300 zł (−10%) · Ania · 3 h temu”. Są w nim dwa przyciski: **Wyślij mimo to** i **Anuluj**. Na karcie oferty, którą negocjował ktoś inny, widać 👥 ✓ 300 zł, a po najechaniu: kto, ile i kiedy. Rejestr odświeża się co 2 minuty, więc dwie osoby klikające tę samą ofertę w tej samej chwili mogą się jeszcze minąć. Żeby zespół widział Twoje imię zamiast „urządzenie ab12”: ikonka Tampermonkey → „Radar: mój podpis przy negocjacjach”. Podmień skrypt: Update danych → OLX v3.34.
 

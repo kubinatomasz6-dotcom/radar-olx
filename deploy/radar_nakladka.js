@@ -170,20 +170,30 @@
       : `Wysyłam${typ === 'msg' ? ' wiadomość' : ` ${zl(v.k)}`}…${v.krok ? ` (${v.krok})` : ''}`;
     const rnNegKrotki = (v, typ) => !v ? '' : v.ok === true ? (typ === 'msg' ? '✓ 💬' : `✓ ${zl(v.k)}`) : v.ok === false ? (typ === 'msg' ? '✗ 💬' : '✗') : '⏳';
     const rnNegOpis = (v, typ = 'neg') => rnNegKrotki(v, typ);
+    // v3.35: na karcie WIDAĆ, kto złożył ofertę i jaką cenę zaproponował („Ania: 400 zł”), a cała karta ma fioletową ramkę
+    const RN_NEG_KOLOR = { ring: '#7C3AED', bg: '#EDE9FE', ink: '#4C1D95', glow: '0 0 16px 3px rgba(124,58,237,.40)' };
+    const rnNegZrobione = id => rnNegWczesniej(id, 'neg').length + rnNegWczesniej(id, 'msg').length > 0;
     const rnNegOpisy = id => {
       const w = [], tyt = [];
       for (const typ of ['neg', 'msg']) {
         const v = rnNegStan(typ)[id], wcz = rnNegWczesniej(id, typ);
-        if (v && v.ok !== true) { w.push([rnNegKrotki(v, typ), v.ok === false]); tyt.push(rnNegDlugi(v, typ)); }     // wysyła się / błąd
-        else if (wcz.length) {                                                                                     // już wysłane (gdziekolwiek)
-          const x = wcz[0], obcy = x.u !== rnUrz();
-          w.push([`${obcy ? '👥 ' : ''}${typ === 'msg' ? '✓ 💬' : `✓ ${zl(x.k)}`}`, false]);
-          tyt.push(`${typ === 'msg' ? 'Napisano' : 'Zaproponowano'}: ` + wcz.map(rnWpisOpis).join('; '));
+        if (v && v.ok !== true) { w.push(`<span style="white-space:nowrap;font-weight:700;color:${v.ok === false ? C.bad : C.text}">${rnNegKrotki(v, typ)}</span>`); tyt.push(rnNegDlugi(v, typ)); }   // wysyła się / błąd
+        if (wcz.length && !(v && v.ok == null)) {                                                                  // już wysłane (gdziekolwiek)
+          const x = wcz[0], kto = esc(x.kto || 'ktoś z zespołu');
+          w.push(`<span style="display:inline-flex;align-items:center;gap:4px;white-space:nowrap;background:${RN_NEG_KOLOR.bg};color:${RN_NEG_KOLOR.ink};` +
+            `border-radius:4px;padding:4px 9px;font:700 13px ${FONT}">${typ === 'msg' ? `💬 ${kto}: od ręki` : `🤝 ${kto}: ${zl(x.k)}${x.p ? ` <span style="font-weight:400">(−${x.p}%)</span>` : ''}`}` +
+            `${wcz.length > 1 ? ` <span style="font-weight:400">+${wcz.length - 1}</span>` : ''}</span>`);
+          tyt.push(`${typ === 'msg' ? 'Napisano „Kupuję od ręki”' : 'Zaproponowano'}: ` + wcz.map(rnWpisOpis).join('; '));
         }
       }
       if (!w.length) return '';
-      return `<span title="${esc(tyt.join(' · '))}" style="white-space:nowrap;font-weight:700;color:${w.some(x => x[1]) ? C.bad : C.text}">${w.map(x => x[0]).join(' ')}</span>`;
+      return `<span title="${esc(tyt.join(' · '))}" style="display:inline-flex;flex-wrap:wrap;align-items:center;gap:6px">${w.join('')}</span>`;
     };
+    function rnNegRamka(karta, id) {                     // ramka karty: fioletowa = już negocjowana, inaczej kolor werdyktu
+      if (!karta) return;
+      if (karta.dataset.rnramka == null) karta.dataset.rnramka = karta.style.boxShadow || '';
+      karta.style.boxShadow = rnNegZrobione(id) ? `0 0 0 4px ${RN_NEG_KOLOR.ring}, ${RN_NEG_KOLOR.glow}` : karta.dataset.rnramka;
+    }
     // v3.34: oferta już negocjowana / napisana -> zamiast wysyłać: okienko z historią i „Wyślij mimo to” (nad kartą)
     function rnNegPytaj(box, typ, proc, wcz) {
       for (const p of document.querySelectorAll('[data-rnnegpyt]')) p.remove();
@@ -271,7 +281,7 @@
       dym.setAttribute('title', `Napisz sprzedającemu „${RN_NEG.tekst}” (od razu)`); dym.setAttribute('aria-label', `Napisz „${RN_NEG.tekst}”`);
       dym.innerHTML = RN_IKONA_DYMEK;
       dym.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); rnNegKlik(dym); });
-      const st = el('span', 'font-size:13px;margin-left:2px;display:inline-block;min-width:64px;white-space:nowrap;overflow:hidden');
+      const st = el('span', 'font-size:13px;margin-left:2px;display:inline-flex;min-width:64px');
       st.dataset.rnnegs = '1';
       st.innerHTML = rnNegOpisy(id);
       return box;
@@ -295,7 +305,8 @@
       }, 1000);
     }
     function rnNegOdswiezKarty() {
-      for (const b of document.querySelectorAll('[data-rnneg]')) { const s = b.querySelector('[data-rnnegs]'); if (s) s.innerHTML = rnNegOpisy(b.dataset.rnneg); }
+      for (const b of document.querySelectorAll('[data-rnneg]')) { const s = b.querySelector('[data-rnnegs]'); if (s) s.innerHTML = rnNegOpisy(b.dataset.rnneg);
+        rnNegRamka(b.closest('[data-cy="l-card"],[data-testid="l-card"]'), b.dataset.rnneg); }
     }
     const rnCzekajNa = (fn, ms) => new Promise(res => {
       const t0 = Date.now();
@@ -401,6 +412,7 @@
         if (!f) continue;
         const o = f[1], w = RN_W[o.w] || RN_W.p;
         if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
+        delete karta.dataset.rnramka;
         karta.style.boxShadow = `0 0 0 ${o.w === 'p' ? 2 : 3}px ${w.ring}` + (w.glow ? `, ${w.glow}` : '');   // v3.17: grubsza ramka
         karta.style.borderRadius = '4px';
         karta.insertAdjacentHTML('beforeend', rnZnaczek());
@@ -410,6 +422,7 @@
         rzad.innerHTML = skin(rnWerdykt(o) + rnZysk(o) +
           `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>`);
         if (o.s !== 'v' && o.cena > 0) rzad.appendChild(rnNegBlok(f[0], o, a.href));
+        rnNegRamka(karta, f[0]);                       // v3.35: już negocjowana -> fioletowa ramka
         rnWstawRzad(karta, rzad);
       }
       rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
@@ -739,7 +752,7 @@
     function rnPrzebuduj() {                              // nowe oceny: karty od nowa
       RN_CZ = null; RN_PZ = null; rnCzekajace();                      // ocenione przez chmurę -> już nie „czeka”
       document.querySelectorAll('#radar-moduly,[data-rn="rzad"],[data-rnz]').forEach(e => e.remove());
-      document.querySelectorAll('[data-rn]').forEach(e => { delete e.dataset.rn; e.style.boxShadow = ''; });
+      document.querySelectorAll('[data-rn]').forEach(e => { delete e.dataset.rn; delete e.dataset.rnramka; e.style.boxShadow = ''; });
     }
 
     // ---------- „Śledzone”: działy ofert z bieżącej strony – jedno zapytanie (to samo co strona OLX), bez dociągania dalszych stron ----------
