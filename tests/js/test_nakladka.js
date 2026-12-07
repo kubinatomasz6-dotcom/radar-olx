@@ -39,6 +39,7 @@ const wszystkie = e => [e, ...e.children.flatMap(wszystkie)];
 function pasuje(e, s) {
   let m;
   if ((m = s.match(/^\[([\w-]+)="([^"]*)"\]$/))) return (m[1] === 'data-rn' ? e.dataset.rn : e.attrs[m[1]]) === m[2];
+  if ((m = s.match(/^([a-z]+)\[([\w-]+)="([^"]*)"\]$/))) return e.tag === m[1] && e.attrs[m[2]] === m[3];
   if ((m = s.match(/^a\[href\*="([^"]+)"\]$/))) return e.tag === 'a' && String(e.attrs.href || '').includes(m[1]);
   if ((m = s.match(/^#([\w-]+)$/))) return e.id === m[1];
   if (s.startsWith('[data-rn]:not')) return e.dataset.rn && e.dataset.rn !== '-' && e.dataset.rn !== 'rzad';
@@ -101,7 +102,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -339,5 +340,59 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(odmowy === 1 && zapytania.length === ileZap + 1, 'błąd OLX (503): jedna próba i przerwa, bez dobijania się');
   ctx.T.rnPasek(rnIleTeraz());
   assert.ok(/HTTP 503\) – przerwa 30 min/.test(pasek.html), 'komunikat o przerwie: ' + pasek.html);
+
+  // v3.31 „Negocjuj” na karcie: pole kwoty + przycisk; klik = od razu propozycja przez okienko OLX w karcie w tle
+  ctx.T.rnKarty();
+  const neg = rzadRam.children.find(x => x.dataset.rnneg === String(RAM));
+  assert.ok(neg, 'blok Negocjuj na karcie śledzonej oferty');
+  const [poleK, , btnNeg, btnDym, stNeg] = neg.children;
+  assert.strictEqual(poleK.attrs.placeholder, 'min 28', 'minimum 70% ceny (40 zł -> 28 zł)');
+  const otwarte = []; ctx.GM_openInTab = (u, o) => { otwarte.push([u, o]); return { close() { otwarte.push('zamknieta'); } }; };
+  const zdarzenie = { preventDefault() {}, stopPropagation() {} };
+  poleK.value = '20'; btnNeg.on.click(zdarzenie);
+  assert.ok(/minimum 28 zł/.test(stNeg.textContent) && !otwarte.length, 'za niska kwota – nic nie wysyła');
+  poleK.value = '40'; btnNeg.on.click(zdarzenie);
+  assert.ok(/niższa niż/.test(stNeg.textContent) && !otwarte.length, 'kwota ≥ cena – nic nie wysyła');
+  poleK.value = '30'; btnNeg.on.click(zdarzenie);
+  assert.ok(otwarte.length === 1 && /IDabc123\.html$/.test(otwarte[0][0]) && otwarte[0][1].active === false, 'ogłoszenie w karcie w tle: ' + JSON.stringify(otwarte));
+  assert.ok(/wysyłam 30 zł/.test(stNeg.textContent), stNeg.textContent);
+  // karta w tle = strona ogłoszenia z okienkiem OLX (DOM z prawdziwego OLX 07.12)
+  ctx.location.href = 'https://www.olx.pl' + dane.o[RAM].u;
+  const dlg = body.appendChild(El('div', { role: 'dialog' }));
+  const przyciskNeg = body.appendChild(El('button', { 'data-testid': 'negotiate-price-button' }));
+  let wartosc = null, zdarzenia = [];
+  class HTMLInputElement {} Object.defineProperty(HTMLInputElement.prototype, 'value', { set(v) { wartosc = v; }, get() { return wartosc; }, configurable: true });
+  ctx.HTMLInputElement = HTMLInputElement; ctx.Event = function (t) { this.type = t; };
+  przyciskNeg.click = () => {
+    const pole = dlg.appendChild(El('input', { name: 'price proposal', type: 'number' }));
+    pole.dispatchEvent = ev => { zdarzenia.push(ev.type); if (wartosc) wyslijB.attrs['data-button-disabled'] = 'false'; };
+    const wyslijB = dlg.appendChild(El('button', { 'data-testid': 'send-proposal-button', 'data-button-disabled': 'true' }));
+    wyslijB.click = () => { pole.remove(); };
+  };
+  await ctx.T.rnNegWykonaj();
+  assert.ok(wartosc === '30' && zdarzenia.includes('input'), 'kwota wpisana w pole OLX (React: input)');
+  assert.deepStrictEqual({ k: gm.get('rn_neg')[RAM].k, ok: gm.get('rn_neg')[RAM].ok }, { k: 30, ok: true }, 'wynik zapisany');
+  assert.strictEqual(gm.get('rn_neg_plan'), null, 'zlecenie jednorazowe');
+  await ctx.T.rnNegWykonaj();
+  assert.strictEqual(zdarzenia.filter(x => x === 'input').length, 1, 'drugi raz nie wysyła');
+
+  // dymek „Kupuję od ręki”: klik = od razu wiadomość przez formularz OLX (DOM z prawdziwego OLX 07.12)
+  ctx.location.href = 'https://www.olx.pl/elektronika/komputery/';
+  btnDym.on.click(zdarzenie);
+  assert.ok(otwarte.filter(x => Array.isArray(x)).length === 2 && gm.get('rn_neg_plan').typ === 'msg', 'wiadomość: karta w tle');
+  ctx.location.href = 'https://www.olx.pl' + dane.o[RAM].u;
+  let tekstMsg = null;
+  class HTMLTextAreaElement {} Object.defineProperty(HTMLTextAreaElement.prototype, 'value', { set(v) { tekstMsg = v; }, get() { return tekstMsg; }, configurable: true });
+  ctx.HTMLTextAreaElement = HTMLTextAreaElement;
+  const form = body.appendChild(El('form'));
+  const ta = form.appendChild(El('textarea', { name: 'message.text' }));
+  Object.defineProperty(ta, 'value', { get: () => tekstMsg });
+  const sub = form.appendChild(El('button', { 'aria-label': 'Submit message', type: 'submit' }));
+  sub.disabled = true;
+  ta.dispatchEvent = () => { sub.disabled = !tekstMsg; };
+  sub.click = () => { tekstMsg = ''; };
+  await ctx.T.rnNegWykonaj();
+  assert.ok(gm.get('rn_msg')[RAM].ok === true, 'wiadomość wysłana: ' + JSON.stringify(gm.get('rn_msg')));
+  assert.ok(notatki.some(([m]) => /napisano „Kupuję od ręki”/.test(m)));
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

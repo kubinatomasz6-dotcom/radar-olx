@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 07.12 – 💬 Bot OLX v3.31: „Negocjuj” i „Kupuję od ręki” prosto z listy ofert – podmień skrypt
+Na każdej śledzonej karcie na liście OLX, w wierszu Radaru, jest pole kwoty, przycisk **Negocjuj** i ikonka dymku. Wpisz kwotę i kliknij Negocjuj (albo Enter), a propozycja od razu idzie do sprzedającego. Dymek od razu wysyła wiadomość „Kupuję od ręki”. Nie trzeba niczego potwierdzać, ale jedno kliknięcie wysyła dokładnie jedną propozycję albo wiadomość. Wtyczka robi to przez zwykłe okienka OLX w ogłoszeniu otwartym w karcie w tle, którą potem sama zamyka. Na karcie widać wynik, np. „✓ zaproponowano 350 zł” albo powód, dla którego się nie udało. OLX przyjmuje najmniej 70% ceny, więc niższej kwoty wtyczka nie wyśle i podpowie minimum. Podmień skrypt: Update danych → OLX v3.31. Tampermonkey zapyta o zgodę na otwieranie kart – zaakceptuj.
+
 ## 07.12 – 🧹 Bot OLX v3.30: Radar sam sprząta oferty, których nie ma już na OLX – podmień skrypt
 Zdjęte i sprzedane ogłoszenia znikały z Radaru dopiero przy pełnym skanie, raz na dobę. Do tego czasu strona i wtyczka pokazywały oferty, których już nie ma. Teraz co godzinę, przy „Tylko nowe”, bot przegląda też listę z ostatniej doby. Oferta z tego okresu, której nie ma na liście dwa razy z rzędu, wypada z Radaru i trafia do rejestru jako zniknięta, zwykle po 1,5–2 h. Wyróżnionych ofert to nie dotyczy, bo OLX pokazuje je na zmianę; te dalej usuwa pełny skan. Jeśli lista wygląda podejrzanie (brakuje dużej części ofert), nic nie jest usuwane. Działy, których nikt nie skanuje od tygodnia (stare laptopy), też znikają ze strony. Kontrola rusza w każdym dziale po pierwszym pełnym skanie na v3.30 i kosztuje kilkanaście zapytań do OLX na godzinę. Podmień skrypt: Update danych → OLX v3.30.
 
