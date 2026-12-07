@@ -78,13 +78,13 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   sp: { 'ram|model|DDR4 8GB': [['DDR4 8GB', 42, '2026-12-01', 3]] } };
 
 (async () => {
-  const gm = new Map(), notatki = [];
+  const gm = new Map(), notatki = [], repoRej = { d: {}, sha: null, n: 0, msg: [] };
   let przesuniecie = 0, plik = dane, wersja = 'T1';
   const body = El('body'), lista = body.appendChild(El('main'));
   for (const [id, u] of [[PC, dane.o[PC].u], [RAM, dane.o[RAM].u], [OBCA, '/d/oferta/obca-CID99-IDzzz.html']])
     lista.appendChild(karta(id, 'https://www.olx.pl' + u));
   const ctx = {
-    console, Date, Math, JSON, Promise, Blob, Response, DecompressionStream, Uint8Array, URL, atob, btoa, String, Object,
+    console, Date, Math, JSON, Promise, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, Uint8Array, URL, atob, btoa, String, Object,
     setTimeout: f => setImmediate(f), setInterval: () => 1, clearInterval() {},
     getComputedStyle: () => ({ position: 'static' }),
     location: { href: 'https://www.olx.pl/elektronika/komputery/', origin: 'https://www.olx.pl' }, URLSearchParams,
@@ -96,14 +96,23 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     now: () => Date.now() + przesuniecie, get: (k, d) => (gm.has(k) ? gm.get(k) : d), set: (k, v) => gm.set(k, v),
     note: (m, k) => notatki.push([m, k]), PANEL_URL: 'https://radar.example',
     CHM: { repo: 'x/radar-dane', token: 't' }, GH_API: 'https://api.github.com',
-    gh: async (m, u) => (/releases\/tags\/oceny$/.test(u) ? { status: 200, text: JSON.stringify({ assets: [{ id: 7, name: 'oceny.json.gz', updated_at: wersja }] }) } : { status: 404, text: '' }),
+    gh: async (m, u, data) => {
+      if (/contents\/negocjacje\.json$/.test(u)) {                // wspólny rejestr negocjacji (repo z danymi)
+        if (m === 'GET') return repoRej.sha ? { status: 200, text: JSON.stringify({ sha: repoRej.sha, content: Buffer.from(JSON.stringify(repoRej.d)).toString('base64') }) } : { status: 404, text: '' };
+        const b = JSON.parse(data);
+        if ((b.sha || null) !== repoRej.sha) return { status: 409, text: '' };
+        repoRej.d = JSON.parse(Buffer.from(b.content, 'base64').toString('utf8')); repoRej.sha = 's' + (++repoRej.n); repoRej.msg.push(b.message);
+        return { status: 200, text: '{}' };
+      }
+      return /releases\/tags\/oceny$/.test(u) ? { status: 200, text: JSON.stringify({ assets: [{ id: 7, name: 'oceny.json.gz', updated_at: wersja }] }) } : { status: 404, text: '' };
+    },
     GM_xmlhttpRequest: req => { assert.ok(/releases\/assets\/7$/.test(req.url) && req.responseType === 'arraybuffer');
       const gz = zlib.gzipSync(Buffer.from(JSON.stringify(plik)));
       setImmediate(() => req.onload({ status: 200, response: gz.buffer.slice(gz.byteOffset, gz.byteOffset + gz.length) })); },
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnNegBlok, rnRejDodaj, rnRejSync, rnNegOpisy, rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -396,5 +405,38 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   await ctx.T.rnNegWykonaj();
   assert.ok(gm.get('rn_msg')[RAM].ok === true, 'wiadomość wysłana: ' + JSON.stringify(gm.get('rn_msg')));
   assert.ok(notatki.some(([m]) => /napisano „Kupuję od ręki”/.test(m)));
+
+  // v3.34: wspólny rejestr – udana wysyłka trafia do negocjacje.json w repo z danymi (inne urządzenia / zespół to widzą)
+  gm.set('rn_kto', 'Kuba');
+  await ctx.T.rnRejDodaj(String(RAM), 'neg', gm.get('rn_neg')[RAM]);
+  assert.ok(repoRej.d[RAM] && repoRej.d[RAM][0].k === 30 && repoRej.d[RAM][0].p === 25 && repoRej.d[RAM][0].kto === 'Kuba', 'rejestr w repo: ' + JSON.stringify(repoRej.d));
+  assert.strictEqual(JSON.stringify(gm.get('rn_rej_kolejka')), '[]', 'kolejka pusta po zapisie');
+  repoRej.d[PC] = [{ typ: 'neg', k: 400, p: 20, kto: 'Ania', u: 'innyKomp', t: Date.now() - 3 * 3600e3 }]; repoRej.sha = 'z-innego';   // kolega z innego komputera
+  await ctx.T.rnRejDodaj(String(RAM), 'msg', gm.get('rn_msg')[RAM]);                                   // konflikt sha -> wczytaj i ponów
+  assert.ok(repoRej.d[PC] && repoRej.d[RAM].length === 2 && repoRej.d[RAM][1].typ === 'msg', 'zapis po konflikcie nie gubi wpisu kolegi: ' + JSON.stringify(repoRej.d));
+  // ponowny klik na tej samej ofercie: nic nie wysyła, tylko okienko z historią i „Wyślij mimo to”
+  ctx.location.href = 'https://www.olx.pl/elektronika/komputery/';
+  const ileOtw = () => otwarte.filter(x => Array.isArray(x)).length, przed = ileOtw();
+  btnyNeg[0].on.click(zdarzenie);
+  assert.strictEqual(ileOtw(), przed, 'już negocjowana – bez wysyłki');
+  let pyt = neg.children.find(x => x.dataset.rnnegpyt);
+  assert.ok(pyt && /była już negocjowana/.test(pyt.textContent) && /30 zł \(−25%\) · to urządzenie/.test(pyt.textContent), 'okienko: ' + (pyt && pyt.textContent));
+  const [mimo, anuluj] = pyt.querySelectorAll('button');
+  assert.ok(/Wyślij mimo to 36 zł \(−10%\)/.test(mimo.textContent) && anuluj.textContent === 'Anuluj', mimo.textContent);
+  anuluj.on.click(zdarzenie);
+  assert.ok(!neg.children.find(x => x.dataset.rnnegpyt) && ileOtw() === przed, 'Anuluj zamyka, nic nie wysyła');
+  btnDym.on.click(zdarzenie);
+  pyt = neg.children.find(x => x.dataset.rnnegpyt);
+  assert.ok(pyt && /Już pisaliśmy „Kupuję od ręki”/.test(pyt.textContent) && ileOtw() === przed, 'wiadomość też pyta');
+  pyt.querySelectorAll('button')[0].on.click(zdarzenie);
+  assert.ok(ileOtw() === przed + 1 && gm.get('rn_neg_plan').typ === 'msg', '„Wyślij mimo to” = jedna wysyłka');
+  // oferta negocjowana przez kogoś z zespołu (rejestr) – status 👥 i pytanie przed wysłaniem
+  await ctx.T.rnRejSync();
+  assert.ok(/👥 ✓ 400 zł/.test(ctx.T.rnNegOpisy(String(PC))) && /Ania · 3 h temu/.test(ctx.T.rnNegOpisy(String(PC))), ctx.T.rnNegOpisy(String(PC)));
+  const negPc = body.appendChild(ctx.T.rnNegBlok(String(PC), dane.o[PC], 'https://www.olx.pl' + dane.o[PC].u));
+  assert.ok(/👥 ✓ 400 zł/.test(negPc.children.find(x => x.dataset.rnnegs).textContent), 'status na karcie: 👥');
+  negPc.children.find(x => x.dataset.rnnegp === '15').on.click(zdarzenie);
+  pyt = negPc.children.find(x => x.dataset.rnnegpyt);
+  assert.ok(pyt && /400 zł \(−20%\) · Ania/.test(pyt.textContent) && ileOtw() === przed + 1, 'negocjacja kolegi blokuje: ' + (pyt && pyt.textContent));
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

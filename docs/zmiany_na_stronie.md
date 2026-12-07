@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 07.12 – 👥 Bot OLX v3.34: wtyczka pamięta, które oferty już negocjowaliśmy (cały zespół) – podmień skrypt
+Każda wysłana propozycja ceny i każde „Kupuję od ręki” trafia do wspólnego rejestru. Widzą go wszystkie komputery i wszyscy z zespołu. Ponowne kliknięcie −X% albo dymka na takiej ofercie nic nie wysyła, tylko pokazuje okienko z historią, np. „300 zł (−10%) · Ania · 3 h temu”. Są w nim dwa przyciski: **Wyślij mimo to** i **Anuluj**. Na karcie oferty, którą negocjował ktoś inny, widać 👥 ✓ 300 zł, a po najechaniu: kto, ile i kiedy. Rejestr odświeża się co 2 minuty, więc dwie osoby klikające tę samą ofertę w tej samej chwili mogą się jeszcze minąć. Żeby zespół widział Twoje imię zamiast „urządzenie ab12”: ikonka Tampermonkey → „Radar: mój podpis przy negocjacjach”. Podmień skrypt: Update danych → OLX v3.34.
+
 ## 07.12 – 🔧 Bot OLX v3.33: poprawka negocjacji i „Kupuję od ręki” – podmień skrypt
 W v3.32 po kliknięciu −X% albo dymka otwierała się karta z ogłoszeniem, ale nic się w niej nie działo: propozycja i wiadomość nie wychodziły, a na karcie pojawiał się długi napis, który rozpychał ofertę. Teraz karta ogłoszenia w tle od razu wysyła propozycję albo wiadomość i sama się zamyka. Na liście widać tylko krótki znak: ⏳ (wysyła), ✓ 288 zł albo ✓ 💬 (wysłane), ✗ (nie wyszło). Po najechaniu widać pełny opis i krok, na którym coś stanęło. Karta w tle jest potrzebna: OLX przyjmuje propozycje tylko ze swojej strony ogłoszenia. Podmień skrypt: Update danych → OLX v3.33.
 

@@ -6,6 +6,7 @@
     //  Strona ogłoszenia: Opłacalność, Wycena części (komputery), Te same części na OLX.
     //  Do OLX wysyła TYLKO to, co kliknie człowiek: v3.31 „Negocjuj” / dymek na karcie = jedna propozycja ceny albo jedna
     //  wiadomość „Kupuję od ręki” przez stronę OLX (ogłoszenie w karcie w tle, karta się zamyka). Nigdy hurtem.
+    //  v3.34: wspólny rejestr negocjacji (negocjacje.json w repo z danymi) – powtórka na tej samej ofercie tylko po „Wyślij mimo to”.
     //  Wymaga w zasięgu: C, esc, skin, nf, ic, FONT, gh, GH_API, CHM, get, set, now, note, PANEL_URL.
     // =========================================================================
     const RN = { tag: 'oceny', asset: 'oceny.json.gz', coMin: 3, czekaH: 3 };   // v3.12: co 3 min (było 10); „czeka na ocenę” do 3 h
@@ -96,6 +97,73 @@
       if (zm) set(rnNegKlucz(typ), m);
       return m;
     }
+    // v3.34: WSPÓLNY rejestr wysłanych propozycji / wiadomości – plik negocjacje.json w prywatnym repo z danymi (to samo
+    // co bot: CHM.repo). Widzą go wszystkie urządzenia i cały zespół: drugi klik na tej samej ofercie (u kogokolwiek)
+    // nie wysyła od razu, tylko pokazuje „już negocjowano … · Wyślij mimo to”. Format: {id: [{typ, k, p, kto, u, t}]}.
+    // Odczyt co 2 min (1 lekkie zapytanie), zapis po udanej wysyłce (konflikt -> ponów; brak sieci -> kolejka).
+    const RN_REJ = { plik: 'negocjacje.json', coMs: 120e3, dni: 90 };
+    const rnLos = n => Math.random().toString(36).slice(2, 2 + n);
+    const rnUrz = () => { let u = get('rn_urz', ''); if (!u) { u = rnLos(8); set('rn_urz', u); } return u; };
+    const rnKto = () => { let k = get('rn_kto', ''); if (!k) { k = 'urządzenie ' + rnUrz().slice(0, 4); set('rn_kto', k); } return k; };
+    const rnRej = () => get('rn_rej', {}) || {};
+    const rnB64Txt = s => new TextDecoder().decode(unb64(String(s || '').replace(/\s/g, '')));
+    const rnTxtB64 = s => b64(new TextEncoder().encode(s));
+    const rnRejUrl = () => `${GH_API}/repos/${CHM.repo}/contents/${RN_REJ.plik}`;
+    async function rnRejWczytaj(sila) {               // -> {d, sha} albo null (bez sieci: zostaje kopia z pamięci)
+      if (!sila && now() - (+get('rn_rej_at', 0) || 0) < RN_REJ.coMs) return { d: rnRej(), sha: null };
+      set('rn_rej_at', now());
+      const r = await gh('GET', rnRejUrl(), null, null, 15000);
+      if (r.status === 404) { set('rn_rej', {}); return { d: {}, sha: null }; }
+      if (r.status !== 200) return null;
+      try { const j = JSON.parse(r.text); const d = JSON.parse(rnB64Txt(j.content)) || {}; set('rn_rej', d); return { d, sha: j.sha }; }
+      catch (e) { return null; }
+    }
+    async function rnRejZapisz(nowe) {                  // nowe = [{id, wpis}] -> true, gdy w repo
+      for (let proba = 0; proba < 4; proba++) {
+        const w = await rnRejWczytaj(true);
+        if (w) {
+          const d = { ...w.d }, T = now();
+          for (const [id, l] of Object.entries(d)) { const f = (l || []).filter(x => x && T - x.t < RN_REJ.dni * 864e5); if (f.length) d[id] = f; else delete d[id]; }
+          for (const { id, wpis } of nowe) if (!(d[id] || []).some(x => x.u === wpis.u && x.t === wpis.t && x.typ === wpis.typ)) d[id] = [...(d[id] || []), wpis].slice(-10);
+          const tresc = JSON.stringify({ message: `Radar: ${nowe.length === 1 ? `${nowe[0].wpis.typ === 'msg' ? 'wiadomość' : 'negocjacja'} ${nowe[0].id}` : `${nowe.length} negocjacji`} (${nowe[0].wpis.kto})`,
+                                         content: rnTxtB64(JSON.stringify(d)), ...(w.sha ? { sha: w.sha } : {}) });
+          const r = await gh('PUT', rnRejUrl(), tresc, { 'Content-Type': 'application/json' }, 20000);
+          if (r.status === 200 || r.status === 201) { set('rn_rej', d); return true; }
+          if (r.status === 401 || r.status === 403) break;
+        }
+        await new Promise(res => setTimeout(res, 800 + Math.random() * 2200));
+      }
+      return false;
+    }
+    async function rnRejDodaj(id, typ, v) {             // po udanej wysyłce: do rejestru (a gdy się nie da – do kolejki)
+      const wpis = { typ, ...(typ === 'neg' ? { k: v.k, ...(v.p ? { p: v.p } : {}) } : {}), kto: rnKto(), u: rnUrz(), t: v.t || now() };
+      const lok = rnRej(); lok[id] = [...(lok[id] || []), wpis]; set('rn_rej', lok);      // od razu widać u nas
+      const q = [...(get('rn_rej_kolejka', []) || []), { id, wpis }].slice(-50);
+      set('rn_rej_kolejka', q);
+      if (await rnRejZapisz(q)) set('rn_rej_kolejka', []);
+    }
+    let rnRejSyncT = 0;
+    async function rnRejSync() {                        // co 2 min: świeży rejestr + dosłanie kolejki
+      if (now() - rnRejSyncT < RN_REJ.coMs) return;
+      rnRejSyncT = now();
+      const q = get('rn_rej_kolejka', []) || [];
+      if (q.length) { if (await rnRejZapisz(q)) set('rn_rej_kolejka', []); }
+      else await rnRejWczytaj(true);
+      rnNegOdswiezKarty();
+    }
+    // wcześniejsze UDANE wysyłki tej oferty (tego typu): rejestr wspólny + lokalne, jeszcze nie w rejestrze
+    function rnNegWczesniej(id, typ) {
+      const l = (rnRej()[id] || []).filter(x => x && x.typ === typ);
+      const v = rnNegStan(typ)[id];
+      if (v && v.ok === true && !l.some(x => x.u === rnUrz() && Math.abs(x.t - v.t) < 5 * 60e3))
+        l.push({ typ, k: v.k, p: v.p, kto: rnKto(), u: rnUrz(), t: v.t });
+      return l.sort((a, b) => b.t - a.t);
+    }
+    const rnTemu = t => { const m = Math.max(0, Math.round((now() - t) / 60e3));
+      return m < 1 ? 'przed chwilą' : m < 60 ? `${m} min temu` : m < 48 * 60 ? `${Math.round(m / 60)} h temu` : `${Math.round(m / 1440)} dni temu`; };
+    const rnKtoOpis = x => (x.u === rnUrz() ? 'to urządzenie' : x.kto || 'ktoś z zespołu');
+    const rnWpisOpis = x => `${x.typ === 'msg' ? '„Kupuję od ręki”' : `${zl(x.k)}${x.p ? ` (−${x.p}%)` : ''}`} · ${rnKtoOpis(x)} · ${rnTemu(x.t)}`;
+
     // v3.33: status krótki (karta nie zmienia kształtu), pełny opis w podpowiedzi po najechaniu
     const rnNegDlugi = (v, typ) => !v ? '' : v.ok === true ? (typ === 'msg' ? 'Wysłano wiadomość „Kupuję od ręki”' : `Zaproponowano ${zl(v.k)}${v.p ? ` (−${v.p}%)` : ''}`)
       : v.ok === false ? `Nie wysłano${typ === 'msg' ? ' wiadomości' : ` ${zl(v.k)}`}: ${v.blad || '?'}${v.krok ? ` (ostatni krok: ${v.krok})` : ''}`
@@ -103,12 +171,45 @@
     const rnNegKrotki = (v, typ) => !v ? '' : v.ok === true ? (typ === 'msg' ? '✓ 💬' : `✓ ${zl(v.k)}`) : v.ok === false ? (typ === 'msg' ? '✗ 💬' : '✗') : '⏳';
     const rnNegOpis = (v, typ = 'neg') => rnNegKrotki(v, typ);
     const rnNegOpisy = id => {
-      const w = [['neg', rnNegStan('neg')[id]], ['msg', rnNegStan('msg')[id]]].filter(([, v]) => v);
+      const w = [], tyt = [];
+      for (const typ of ['neg', 'msg']) {
+        const v = rnNegStan(typ)[id], wcz = rnNegWczesniej(id, typ);
+        if (v && v.ok !== true) { w.push([rnNegKrotki(v, typ), v.ok === false]); tyt.push(rnNegDlugi(v, typ)); }     // wysyła się / błąd
+        else if (wcz.length) {                                                                                     // już wysłane (gdziekolwiek)
+          const x = wcz[0], obcy = x.u !== rnUrz();
+          w.push([`${obcy ? '👥 ' : ''}${typ === 'msg' ? '✓ 💬' : `✓ ${zl(x.k)}`}`, false]);
+          tyt.push(`${typ === 'msg' ? 'Napisano' : 'Zaproponowano'}: ` + wcz.map(rnWpisOpis).join('; '));
+        }
+      }
       if (!w.length) return '';
-      const tyt = w.map(([t, v]) => rnNegDlugi(v, t)).join(' · ');
-      const zly = w.some(([, v]) => v.ok === false);
-      return `<span title="${esc(tyt)}" style="white-space:nowrap;font-weight:700;color:${zly ? C.bad : C.text}">${w.map(([t, v]) => rnNegKrotki(v, t)).join(' ')}</span>`;
+      return `<span title="${esc(tyt.join(' · '))}" style="white-space:nowrap;font-weight:700;color:${w.some(x => x[1]) ? C.bad : C.text}">${w.map(x => x[0]).join(' ')}</span>`;
     };
+    // v3.34: oferta już negocjowana / napisana -> zamiast wysyłać: okienko z historią i „Wyślij mimo to” (nad kartą)
+    function rnNegPytaj(box, typ, proc, wcz) {
+      for (const p of document.querySelectorAll('[data-rnnegpyt]')) p.remove();
+      const pop = document.createElement('span');
+      pop.dataset.rnnegpyt = '1';
+      let poz = 'position:absolute;left:0;bottom:calc(100% + 6px)';
+      try { const r = box.getBoundingClientRect(); if (r && r.width) poz = `position:fixed;left:${Math.max(8, Math.round(r.left))}px;` +
+        (r.top > 190 ? `bottom:${Math.round(window.innerHeight - r.top + 6)}px` : `top:${Math.round(r.bottom + 6)}px`); } catch (e) { /* jak wyżej */ }
+      pop.style.cssText = `${poz};z-index:2147483640;display:flex;flex-direction:column;gap:8px;width:330px;max-width:90vw;box-sizing:border-box;` +
+        `background:#fff;color:${C.text};border:2px solid ${C.text};border-radius:6px;padding:10px 12px;box-shadow:0 6px 18px ${C.shadow};font:400 13px/1.4 ${FONT};white-space:normal;cursor:default`;
+      const k = typ === 'msg' ? null : rnNegKwota(RN_NEG_DANE[box.dataset.rnneg].o.cena, proc);
+      const naglowek = typ === 'msg' ? 'Już pisaliśmy „Kupuję od ręki” do tego sprzedającego:' : 'Ta oferta była już negocjowana:';
+      const el = (rodzic, tag, css, txt) => { const x = document.createElement(tag); x.style.cssText = css; if (txt) x.textContent = txt; rodzic.appendChild(x); return x; };
+      el(pop, 'b', `font:700 13.5px ${FONT}`, naglowek);
+      for (const x of wcz.slice(0, 4)) el(pop, 'span', '', '• ' + rnWpisOpis(x));
+      const rzad = el(pop, 'span', 'display:flex;gap:8px;flex-wrap:wrap;margin-top:2px');
+      const mimo = el(rzad, 'button', `font:700 13.5px ${FONT};color:#fff;background:${C.text};border:0;border-radius:4px;padding:8px 12px;cursor:pointer`,
+        `Wyślij mimo to${typ === 'msg' ? '' : ` ${zl(k)} (−${proc}%)`}`);
+      mimo.setAttribute('type', 'button'); mimo.dataset.rnmimo = typ === 'msg' ? 'msg' : 'neg:' + proc;
+      const nie = el(rzad, 'button', `font:700 13.5px ${FONT};color:${C.text};background:#fff;border:2px solid ${C.text};border-radius:4px;padding:6px 12px;cursor:pointer`, 'Anuluj');
+      nie.setAttribute('type', 'button'); nie.dataset.rnanuluj = '1';
+      for (const b of [mimo, nie]) b.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); rnNegKlik(b); });
+      box.appendChild(pop);
+      setTimeout(() => { try { pop.remove(); } catch (e) { /* już zamknięte */ } }, 20e3);
+      return pop;
+    }
     const RN_IKONA_DYMEK = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true">' +
       '<path d="M4 4h16v12H9l-5 4z"/></svg>';
     // v3.32: 5 przycisków −10…−30% zamiast pola kwoty. OLX łapie kliknięcie w całą kartę (link rozciągnięty na kartę)
@@ -118,15 +219,22 @@
     const rnNegKwota = (cena, p) => Math.max(rnNegMin(cena), Math.ceil(cena * (100 - p) / 100 - 1e-9));   // zawsze w górę do pełnych zł
     const RN_NEG_DANE = {};                             // id -> {o, href} dla przechwytywania kliknięć
     function rnNegKlik(cel) {                            // przycisk z bloku -> akcja; true = nasz przycisk
-      const b = cel && cel.closest && cel.closest('[data-rnnegp],[data-rnmsg]');
+      const b = cel && cel.closest && cel.closest('[data-rnnegp],[data-rnmsg],[data-rnmimo],[data-rnanuluj]');
       const box = b && b.closest('[data-rnneg]');
       if (!box) return false;
       const id = box.dataset.rnneg, d = RN_NEG_DANE[id];
       if (!d) return true;
-      const typ = b.dataset.rnmsg ? 'msg' : 'neg';
+      const pyt = b.closest('[data-rnnegpyt]');
+      if (b.dataset.rnanuluj) { if (pyt) pyt.remove(); return true; }
+      const mimo = b.dataset.rnmimo || '';                // „Wyślij mimo to” z okienka
+      const typ = mimo ? (mimo === 'msg' ? 'msg' : 'neg') : b.dataset.rnmsg ? 'msg' : 'neg';
+      const proc = typ === 'msg' ? null : +(mimo ? mimo.split(':')[1] : b.dataset.rnnegp);
+      if (pyt) pyt.remove();
       const v = rnNegStan(typ)[id];
       if (v && v.ok == null && now() - v.t < RN_NEG.limitMs) return true;      // już się wysyła – drugi klik nic nie robi
-      rnNegWyslij(typ, id, d.href, typ === 'msg' ? null : rnNegKwota(d.o.cena, +b.dataset.rnnegp), typ === 'msg' ? null : +b.dataset.rnnegp);
+      const wcz = mimo ? [] : rnNegWczesniej(id, typ);
+      if (wcz.length) { rnNegPytaj(box, typ, proc, wcz); return true; }        // v3.34: już było (tu / inne urządzenie / zespół)
+      rnNegWyslij(typ, id, d.href, typ === 'msg' ? null : rnNegKwota(d.o.cena, proc), proc);
       const st = box.querySelector('[data-rnnegs]'); if (st) st.innerHTML = rnNegOpisy(id);
       rnNegOdswiezKarty();
       return true;
@@ -142,6 +250,7 @@
         if (e.type === 'click') rnNegKlik(e.target);
       };
       for (const t of ['click', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick']) window.addEventListener(t, zlap, true);
+      window.addEventListener('scroll', () => { for (const p of document.querySelectorAll('[data-rnnegpyt]')) p.remove(); }, { passive: true });   // okienko „mimo to” nie wisi w powietrzu
     }
     function rnNegBlok(id, o, href) {
       rnNegSluchaj();
@@ -181,6 +290,7 @@
         clearInterval(iv);
         if (!koniec) { const mm = rnNegStan(typ); mm[id] = { ...(mm[id] || {}), k, t: now(), ...(proc ? { p: proc } : {}), ok: false, blad: (mm[id] && mm[id].krok) ? 'utknęło po 60 s' : 'karta ogłoszenia nic nie zrobiła w 60 s (skrypt nie ruszył w karcie w tle?)' }; set(rnNegKlucz(typ), mm); }
         try { if (tab && tab.close) tab.close(); } catch (e) { /* karta już zamknięta */ }
+        if (koniec && v.ok === true) rnRejDodaj(id, typ, v).then(rnNegOdswiezKarty, () => {});   // v3.34: wspólny rejestr
         rnNegOdswiezKarty();
       }, 1000);
     }
@@ -913,8 +1023,13 @@
       if (get('rn_neg_plan', null)) rnNegWykonawca();   // karta w tle z „Negocjuj” / „Kupuję od ręki” – najpierw to
       if (get('rn_wylaczona', false) || typeof MutationObserver === 'undefined' || typeof DecompressionStream === 'undefined') return;
       rnOdswiez();                                     // pasek z przyciskiem od razu, oceny dojdą
+      try { if (typeof GM_registerMenuCommand === 'function') GM_registerMenuCommand('Radar: mój podpis przy negocjacjach', () => {
+        const n = prompt('Jak podpisywać Twoje negocjacje (widzi to zespół)?', get('rn_kto', '') || '');
+        if (n != null && n.trim()) { set('rn_kto', n.trim().slice(0, 30)); note(`Radar: podpis „${n.trim().slice(0, 30)}”`, 'good'); } }); } catch (e) { /* bez menu */ }
       await wczytajOceny();
       rnOdswiez();
+      rnRejSync().catch(() => {});                     // v3.34: kto już negocjował (wszystkie urządzenia, zespół)
+      setInterval(() => { rnRejSync().catch(() => {}); }, 30e3);
       setInterval(() => { if (RN_PO) { rnPoSync(); rnPasek(rnIle); } else if (RN_MSG) rnPasek(rnIle); }, 1000);   // karta postępu / komunikat
       new MutationObserver(rnOdswiez).observe(document.body, { childList: true, subtree: true });
       setInterval(async () => { const przed = RD && RD.t; await wczytajOceny(); if (RD && RD.t !== przed) {
