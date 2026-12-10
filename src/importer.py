@@ -22,7 +22,7 @@ from .extract import extract_all
 RAW_DIR = Path(__file__).resolve().parent.parent / "data" / "raw"
 
 # An offer belongs to the profile of its OLX category (a GPU found by the "ssd" search stays a GPU).
-CATEGORY_PROFILE = {2182: "dyski", 2184: "karty_graficzne", 2189: "procesory", 2187: "ram", 1197: "komputery"}
+CATEGORY_PROFILE = {2182: "dyski", 2184: "karty_graficzne", 2189: "procesory", 2187: "ram", 1197: "komputery", 2188: "plyty_glowne"}
 LAPTOP_CATEGORIES = {1199, 3100, 3101, 3102, 3103, 3104, 3105, 3106, 3107, 3108, 3109, 3110, 3111, 3112, 3113, 3114, 5447}
 
 

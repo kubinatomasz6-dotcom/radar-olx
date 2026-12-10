@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 10.12 – 🧩 Bot OLX v3.35.1: zbieramy płyty główne – podmień skrypt
+Radar zaczyna zbierać ogłoszenia z kategorii **Płyty główne**. Na razie tylko ręcznie: wejdź na OLX w Elektronika → Komputery → Podzespoły → Płyty główne i kliknij „Synchronizuj tę kategorię”. Radar rozpoznaje chipset i gniazdo (np. B450 AM4, Z790 LGA1700) oraz zestawy płyta + procesor + RAM. Wycen płyt i działu na stronie jeszcze nie ma. Pojawią się, kiedy zbierzemy dość ogłoszeń. Automat płyt jeszcze nie skanuje. Podmień skrypt: Update danych → OLX v3.35.1.
+
 ## 07.12 – 🟣 Bot OLX v3.35: na karcie widać, kto negocjował i za ile, fioletowa ramka – podmień skrypt
 Oferty, na które ktoś z zespołu już wysłał propozycję albo „Kupuję od ręki”, mają na liście OLX **fioletową ramkę**, inną niż kolory ocen. Na samej karcie, bez najeżdżania, jest napisane, kto złożył ofertę i jaką cenę zaproponował, np. **🤝 Ania: 400 zł (−20%)** albo **💬 Kuba: od ręki**. Gdy było kilka propozycji, widać ostatnią i „+1”, a pełną historię pokazuje podpowiedź po najechaniu. Podmień skrypt: Update danych → OLX v3.35.
 

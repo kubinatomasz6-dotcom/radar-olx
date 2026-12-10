@@ -8,7 +8,7 @@ New component = new modules here + an entry in PROFILES (+ the profile in pobier
 """
 from types import SimpleNamespace
 
-from . import dyski, dyski_cechy, karty, komputery, procesory, ram
+from . import dyski, dyski_cechy, karty, komputery, plyty, procesory, ram
 
 PROFILES = {
     "dyski": SimpleNamespace(classify=dyski.classify, extract=dyski_cechy.extract,
@@ -16,5 +16,6 @@ PROFILES = {
     "karty_graficzne": SimpleNamespace(classify=karty.classify, extract=karty.extract, target="karta"),
     "procesory": SimpleNamespace(classify=procesory.classify, extract=procesory.extract, target="procesor"),
     "ram": SimpleNamespace(classify=ram.classify, extract=ram.extract, target="ram"),
+    "plyty_glowne": SimpleNamespace(classify=plyty.classify, extract=plyty.extract, target="plyta"),
     "komputery": SimpleNamespace(classify=komputery.classify, extract=komputery.extract, target="komputer"),
 }

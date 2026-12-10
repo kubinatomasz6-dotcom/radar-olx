@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.35
+// @version      3.35.1
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -57,7 +57,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.35';
+const WERSJA = '3.35.1';
 
 const PROFILE = {
   dyski: [
@@ -390,7 +390,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     const now = () => Date.now();
     const get = (k, d) => GM_getValue(k, d), set = (k, v) => GM_setValue(k, v);
     const ALL_PROFILES = ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery', 'laptopy'];
-    const NAMES = { dyski: 'Dyski', karty_graficzne: 'Karty graficzne', procesory: 'Procesory', ram: 'RAM', komputery: 'Komputery', laptopy: 'Laptopy', strona: 'Ta kategoria' };
+    const NAMES = { dyski: 'Dyski', karty_graficzne: 'Karty graficzne', procesory: 'Procesory', ram: 'RAM', komputery: 'Komputery', laptopy: 'Laptopy', plyty_glowne: 'Płyty główne', strona: 'Ta kategoria' };
     const PANEL_URL = '__PANEL_URL__';
 
     // ---------- ustawienia z menu (Ustaw.), zapisane w Tampermonkey ----------
@@ -736,7 +736,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     const SLUG_KAT = { 'podzespoly-i-czesci': 1845, 'dyski': 2182, 'karty-graficzne': 2184, 'napedy': 2185, 'obudowy': 2186,
                        'pamieci-ram': 2187, 'plyty-glowne': 2188, 'procesory': 2189, 'zasilacze': 2190, 'pozostale': 2191,
                        'chlodzenie-do-komputerow': 3096, 'komputery-stacjonarne': 1197, 'laptopy': 1199 };
-    const KAT_DZIAL = { 2182: 'dyski', 2184: 'karty_graficzne', 2189: 'procesory', 2187: 'ram', 1197: 'komputery', 1199: 'laptopy' };
+    const KAT_DZIAL = { 2182: 'dyski', 2184: 'karty_graficzne', 2189: 'procesory', 2187: 'ram', 1197: 'komputery', 1199: 'laptopy', 2188: 'plyty_glowne' };   // płyty: tylko ręcznie („Synchronizuj tę kategorię”), bez automatu
     (PODKATEGORIE[1199] || []).forEach(k => { KAT_DZIAL[k] = 'laptopy'; });
     function kategoriaStrony() {
       if (/\/d\/oferta\//.test(location.pathname)) return null;
