@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 10.12 – 🧹 Bot OLX v3.36: bez reklam na OLX, negocjacja przy każdej ofercie – podmień skrypt
+Wtyczka chowa reklamy na stronach OLX: bannery, boksy reklamowe, reklamy między ofertami i na stronie ogłoszenia. Dzieje się to tylko w Twojej przeglądarce, a oferty wyróżnione zostają, bo to prawdziwe ogłoszenia. Wyłączysz to w menu wtyczki: Ustaw. → „Pokazuj reklamy na OLX”. Przyciski **−10…−30%** i dymek „Kupuję od ręki” są teraz na **każdej** karcie na liście OLX, także przy ofertach spoza Radaru i z działów, których nie śledzimy. Kwoty liczą się od ceny widocznej na karcie. Przy „Zamienię”, „Za darmo” albo braku ceny jest sam dymek. Ten sam blok jest też na stronie ogłoszenia, pod ceną. Zasady się nie zmieniły: jedno kliknięcie wysyła jedną propozycję, a wspólny rejestr pyta „Wyślij mimo to”, gdy ktoś już negocjował. Podmień skrypt: Update danych → OLX v3.36.
+
 ## 10.12 – 🧩 Bot OLX v3.35.1: zbieramy płyty główne – podmień skrypt
 Radar zaczyna zbierać ogłoszenia z kategorii **Płyty główne**. Na razie tylko ręcznie: wejdź na OLX w Elektronika → Komputery → Podzespoły → Płyty główne i kliknij „Synchronizuj tę kategorię”. Radar rozpoznaje chipset i gniazdo (np. B450 AM4, Z790 LGA1700) oraz zestawy płyta + procesor + RAM. Wycen płyt i działu na stronie jeszcze nie ma. Pojawią się, kiedy zbierzemy dość ogłoszeń. Automat płyt jeszcze nie skanuje. Podmień skrypt: Update danych → OLX v3.35.1.
 

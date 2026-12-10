@@ -7,6 +7,8 @@
     //  Do OLX wysyła TYLKO to, co kliknie człowiek: v3.31 „Negocjuj” / dymek na karcie = jedna propozycja ceny albo jedna
     //  wiadomość „Kupuję od ręki” przez stronę OLX (ogłoszenie w karcie w tle, karta się zamyka). Nigdy hurtem.
     //  v3.34: wspólny rejestr negocjacji (negocjacje.json w repo z danymi) – powtórka na tej samej ofercie tylko po „Wyślij mimo to”.
+    //  v3.36: negocjacja na KAŻDEJ karcie listy (też spoza bazy – cena z karty OLX) i na stronie ogłoszenia; ukrywanie reklam
+    //         OLX (tylko wygląd: CSS + oznaczanie węzłów, żadnych blokad sieci; GM rn_adblock, domyślnie włączone).
     //  Wymaga w zasięgu: C, esc, skin, nf, ic, FONT, gh, GH_API, CHM, get, set, now, note, PANEL_URL.
     // =========================================================================
     const RN = { tag: 'oceny', asset: 'oceny.json.gz', coMin: 3, czekaH: 3 };   // v3.12: co 3 min (było 10); „czeka na ocenę” do 3 h
@@ -269,7 +271,7 @@
       box.dataset.rnneg = id;
       box.style.cssText = `position:relative;z-index:5;display:inline-flex;align-items:center;gap:6px;flex-wrap:wrap;cursor:default;margin:2px 0`;
       const el = (tag, css, txt) => { const x = document.createElement(tag); x.style.cssText = css; if (txt) x.textContent = txt; box.appendChild(x); return x; };
-      for (const p of RN_NEG_PROC) {
+      for (const p of (o.cena > 0 ? RN_NEG_PROC : [])) {   // v3.36: bez ceny (zamiana, za darmo, brak) – tylko dymek
         const k = rnNegKwota(o.cena, p);
         const b = el('button', `font:700 14px ${FONT};color:#fff;background:${C.text};border:0;border-radius:4px;padding:8px 14px;min-height:36px;cursor:pointer`, `−${p}%`);
         b.setAttribute('type', 'button'); b.dataset.rnnegp = String(p);
@@ -396,20 +398,46 @@
       if (loc && loc.parentElement) { loc.parentElement.insertBefore(rzad, loc); return; }
       karta.appendChild(rzad);
     }
-    let rnKartyOplTrwa = false;
+    // v3.36: negocjacja na KAŻDEJ karcie – oferty spoza bazy (nieskanowane, nieśledzone) biorą cenę z karty OLX
+    const rnCenaTekst = t => {                          // „1 200 zł”, „350,50 zł do negocjacji” -> liczba; „Za darmo” -> 0; „Zamienię” / brak -> null
+      const x = String(t || '').replace(/[  ]/g, ' ');
+      if (/za darmo/i.test(x)) return 0;
+      const m = x.match(/(\d[\d ]*(?:[.,]\d{1,2})?)\s*zł/i);
+      const v = m ? parseFloat(m[1].replace(/ /g, '').replace(',', '.')) : NaN;
+      return isFinite(v) ? v : null;
+    };
+    const RN_CENA_KARTY = '[data-testid="ad-price"]';
+    const rnCenaKarty = karta => { const p = karta && karta.querySelector(RN_CENA_KARTY); return p ? rnCenaTekst(p.textContent) : null; };
+    const rnIdKarty = (karta, a) => (/^\d+$/.test(karta.id || '') ? karta.id : tokenZ(a && a.href) || karta.id || '');   // to samo id co w Radarze / rejestrze
+    function rnNegNaKarcie(karta, a, id, oBaza, rzad) {  // blok −10…−30% + dymek; rzad = wiersz Radaru (albo nowy, tylko z negocjacją)
+      if (!id || !a || !a.href || (oBaza && oBaza.s === 'v')) return;
+      const zKarty = rnCenaKarty(karta);
+      const cena = zKarty > 0 ? zKarty : oBaza && oBaza.cena > 0 ? oBaza.cena : 0;   // cena z karty = aktualna na OLX
+      if (!rzad) {
+        rzad = document.createElement('div');
+        rzad.dataset.rn = 'rzad';
+        rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
+        rnWstawRzad(karta, rzad);
+      }
+      if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
+      rzad.appendChild(rnNegBlok(id, { ...(oBaza || {}), cena }, a.href));
+      rnNegRamka(karta, id);
+    }
+    let rnKartyOplTrwa = false, RN_BEZ_RD = false;
     function rnKarty() {
-      if (!RD) { rnPasek(0); return; }
+      if (RD && RN_BEZ_RD) { RN_BEZ_RD = false; rnPrzebuduj(); }   // oceny doszły: karty z samą negocjacją od nowa, już z ocenami
       for (const a of document.querySelectorAll('a[href*="/d/oferta/"]')) {
         const karta = a.closest('[data-cy="l-card"],[data-testid="l-card"]');
         if (!karta || karta.dataset.rn) continue;
+        if (!RD) { RN_BEZ_RD = true; karta.dataset.rn = '-'; rnNegNaKarcie(karta, a, rnIdKarty(karta, a)); continue; }
         const f = ocena(karta.id && RD.o[karta.id] ? karta : a);
         const cz = !f && rnCzekaId(karta, a);
         const pz = !f && !cz && rnPozaId(karta, a);
         karta.dataset.rn = f ? f[0] : cz ? 'c' + cz : '-';
-        if (pz) { rnKartaPoza(karta); continue; }
+        if (pz) { rnKartaPoza(karta, a, pz); continue; }
         karta.dataset.rnpoza = '';
-        if (cz) { rnKartaCzeka(karta, a); continue; }
-        if (!f) continue;
+        if (cz) { rnKartaCzeka(karta, a, cz); continue; }
+        if (!f) { rnNegNaKarcie(karta, a, rnIdKarty(karta, a)); continue; }
         const o = f[1], w = RN_W[o.w] || RN_W.p;
         if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
         delete karta.dataset.rnramka;
@@ -421,10 +449,10 @@
         rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
         rzad.innerHTML = skin(rnWerdykt(o) + rnZysk(o) +
           `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>`);
-        if (o.s !== 'v' && o.cena > 0) rzad.appendChild(rnNegBlok(f[0], o, a.href));
-        rnNegRamka(karta, f[0]);                       // v3.35: już negocjowana -> fioletowa ramka
         rnWstawRzad(karta, rzad);
+        rnNegNaKarcie(karta, a, f[0], o, rzad);        // v3.35: już negocjowana -> fioletowa ramka; v3.36: cena z karty, gdy jest
       }
+      if (!RD) { rnPasek(0); return; }
       rnIle = document.querySelectorAll('[data-rn]:not([data-rn="-"]):not([data-rn="rzad"])').length;
       if (rnOplAktywne() && !rnKartyOplTrwa) { rnKartyOplTrwa = true; try { rnOplPokaz(); } finally { rnKartyOplTrwa = false; } }
       rnFiltruj();
@@ -469,13 +497,14 @@
         if (k.style.display !== v) k.style.display = v;
       }
     }
-    function rnKartaPoza(karta) {
+    function rnKartaPoza(karta, a, id) {
       karta.dataset.rnpoza = '1';
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';
-      rzad.style.cssText = `margin:6px 0;font:12px/1.35 ${FONT};color:${C.muted}`;
-      rzad.innerHTML = 'Radar: dział, którego nie śledzimy (np. chłodzenie, obudowy, napędy) – bez oceny';
+      rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
+      rzad.innerHTML = '<span style="flex:1 1 100%">Radar: dział, którego nie śledzimy (np. chłodzenie, obudowy, napędy) – bez oceny</span>';
       rnWstawRzad(karta, rzad);
+      rnNegNaKarcie(karta, a, id || rnIdKarty(karta, a), null, rzad);   // v3.36: negocjować można każdą ofertę
     }
     function rnDodajPoza(oferty) {
       const m = get('rn_poza', {}) || {}, T = now();
@@ -488,16 +517,18 @@
       for (const [id, url] of oferty || []) if (!(RD && RD.o[id])) m[id] = [T, tokenZ(url) || ''];
       set('rn_czeka', m); RN_CZ = null;
     }
-    function rnKartaCzeka(karta, a) {
+    function rnKartaCzeka(karta, a, id) {
       if (getComputedStyle(karta).position === 'static') karta.style.position = 'relative';
+      delete karta.dataset.rnramka;
       karta.style.boxShadow = `0 0 0 2px ${C.hi}`; karta.style.borderRadius = '4px';
       karta.insertAdjacentHTML('beforeend', rnZnaczek());
       const rzad = document.createElement('div');
       rzad.dataset.rn = 'rzad';
-      rzad.style.cssText = `display:flex;align-items:center;gap:8px;margin:6px 0;font:12px/1.35 ${FONT};color:${C.muted}`;
+      rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;min-width:0;box-sizing:border-box;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
       rzad.innerHTML = skin(`<span style="width:12px;height:12px;border-radius:50%;box-sizing:border-box;border:2px solid ${C.line};border-top-color:${C.text};animation:rnKrec .9s linear infinite"></span>` +
         `<span>w Radarze · <b style="color:${C.text}">ocena za chwilę</b> (chmura liczy zysk)</span>`);
       rnWstawRzad(karta, rzad);
+      rnNegNaKarcie(karta, a, id || rnIdKarty(karta, a), null, rzad);   // v3.36
       rnCss();
     }
 
@@ -1022,17 +1053,148 @@
       }
     }
 
+    // v3.36: negocjacja także na stronie ogłoszenia (każdego – z bazy i spoza): cena ze strony, ten sam blok i rejestr co na liście
+    const RN_CENA_STRONY = '[data-testid="ad-price-container"]';
+    function rnIdStrony(tok) {                          // id ogłoszenia jak na liście (karta OLX ma id = numer ogłoszenia)
+      const f = RD && ocena(location.href); if (f) return f[0];
+      const stopka = document.querySelector('[data-testid="ad-footer-bar-section"],[data-cy="ad-footer-bar-section"]');
+      const m = stopka && String(stopka.textContent || '').match(/\bID:?\s*(\d{5,})/);
+      return m ? m[1] : tok;
+    }
+    function rnStronaNeg() {
+      const tok = /\/d\/oferta\//.test(location.href) ? tokenZ(location.href) : null;
+      const stary = document.getElementById('radar-neg-strona');
+      if (!tok) { if (stary) stary.remove(); return; }
+      const cenaEl = document.querySelector(RN_CENA_STRONY);
+      const id = rnIdStrony(tok), f = RD && ocena(location.href);
+      const zeStrony = cenaEl ? rnCenaTekst(cenaEl.textContent) : null;
+      const cena = zeStrony > 0 ? zeStrony : f && f[1].cena > 0 ? f[1].cena : 0;
+      if (stary && stary.dataset.tok === tok && stary.dataset.id === id && +stary.dataset.cena === cena) return;
+      if (stary) stary.remove();
+      const box = document.createElement('div');
+      box.id = 'radar-neg-strona'; box.dataset.tok = tok; box.dataset.id = id; box.dataset.cena = String(cena);
+      box.style.cssText = `display:flex;flex-direction:column;gap:8px;margin:12px 0;padding:12px 14px;box-sizing:border-box;max-width:100%;background:${C.bg};color:${C.text};` +
+        `border-radius:4px;box-shadow:inset 0 3px 0 ${C.hi},0 1px 3px ${C.shadow};font:13px/1.45 ${FONT}`;
+      const nagl = document.createElement('b');
+      nagl.style.cssText = `font:700 14px ${FONT}`;
+      nagl.textContent = cena > 0 ? `Radar: negocjuj (od ${nf(Math.round(cena))} zł)` : 'Radar: napisz do sprzedającego';
+      box.appendChild(nagl);
+      box.appendChild(rnNegBlok(id, { ...(f ? f[1] : {}), cena }, location.href.split('#')[0]));
+      const cel = cenaEl && cenaEl.parentElement ? cenaEl : null;
+      if (cel) cel.parentElement.insertBefore(box, cel.nextSibling || null);
+      else {
+        const opis = document.querySelector('[data-cy="ad_description"],[data-testid="ad_description"]');
+        if (opis && opis.parentElement) opis.parentElement.insertBefore(box, opis);
+        else { box.style.cssText += ';position:fixed;left:72px;bottom:16px;z-index:2147483644;width:460px;max-width:calc(100vw - 96px)'; document.body.appendChild(box); }
+      }
+    }
+
+    // ---------- v3.36: ukrywanie reklam na stronach OLX ----------
+    // Tylko wygląd strony u użytkownika: CSS (raz) + oznaczanie węzłów data-rnad (MutationObserver). Żadnych blokad sieci.
+    // Na OLX „ad” = OGŁOSZENIE (ad-price, ad-card-title, ad_description) – dlatego NIE ma tu selektorów w stylu *="ad-".
+    // Nigdy nie ukrywamy: kart ofert (też wyróżnionych), linków do ofert, cen, kontaktu, formularzy, okienek ani nakładki Radaru.
+    const RN_AD = {
+      css: [                                            // pewne: ramki i sloty sieci reklamowych (nie mogą zawierać ofert)
+        'iframe[src*="doubleclick.net"]', 'iframe[src*="googlesyndication.com"]', 'iframe[src*="googleadservices.com"]',
+        'iframe[src*="adform.net"]', 'iframe[src*="criteo."]', 'iframe[src*="adnxs.com"]', 'iframe[src*="amazon-adsystem.com"]',
+        'iframe[src*="smartadserver.com"]', 'iframe[src*="rubiconproject.com"]', 'iframe[src*="pubmatic.com"]', 'iframe[src*="teads.tv"]',
+        'iframe[src*="taboola.com"]', 'iframe[src*="outbrain.com"]', 'iframe[src*="adocean.pl"]', 'iframe[src*="gemius.pl"]',
+        'iframe[id^="google_ads_iframe"]', 'div[id^="google_ads_iframe"]', 'div[id^="div-gpt-ad"]', 'ins.adsbygoogle',
+        'div[id^="adocean"]', 'div[id^="criteo"]'],
+      sel: [                                            // OLX: kontenery reklam – ukrywane w JS, dopiero po sprawdzeniu, że nie ma w nich ofert
+        '[id^="baxter-"]', '[class*="baxter-"]', '[data-testid*="baxter"]',
+        '[data-testid*="advert-slot"]', '[data-cy*="advert-slot"]', '[data-testid*="advertisement"]', '[data-cy*="advertisement"]',
+        '[id*="advertisement"]', '[class*="advertisement"]', '[data-testid*="ad-slot"]', '[data-cy*="ad-slot"]', '[id*="adslot"]', '[id*="ad-slot"]',
+        '[data-testid*="adv-banner"]', '[data-testid*="ad-banner"]', '[id*="ad-banner"]', '[class*="ad-banner"]', '[id^="adv-"]', '[class*="adv-slot"]',
+        '[data-testid*="baner"]', '[id*="baner"]', '[class*="baner"]', '[data-testid*="sponsored-ad"]'],
+      etykieta: /^(reklama|reklamy|advertisement)$/i,   // napis nad reklamą: ukrywamy jej (bez tekstu) pudełko
+      chron: '[data-cy="l-card"],[data-testid="l-card"],a[href*="/d/oferta/"],[data-testid="ad-price"],[data-testid="ad-price-container"],' +
+        '[data-rn],[data-rnneg],#radar-pasek,#radar-moduly,#radar-neg-strona,[data-testid*="contact"],[data-cy*="contact"],' +
+        '[data-testid="negotiate-price-button"],[data-testid="chat-button"],[data-cy="ad_description"],[data-testid="ad_description"],' +
+        'textarea,input,form,[role="dialog"],header,nav,main,h1,aside',
+      wewnatrz: '[data-cy="l-card"],[data-testid="l-card"],[data-rnneg],[data-rn="rzad"],#radar-pasek,#radar-moduly,#radar-neg-strona,' +
+        '[data-cy="ad_description"],[data-testid="ad_description"],[role="dialog"],form' };
+    let RN_AD_ON = false, RN_AD_MO = null;
+    const rnTag = el => String((el && (el.tagName || el.tag)) || '').toLowerCase();
+    const rnAdTekst = el => String((el && (el.innerText != null ? el.innerText : el.textContent)) || '').replace(/\s+/g, ' ').trim();
+    function rnAdChroniony(el) {                        // true = tego nie ruszamy
+      if (!el || el === document.body || el === document.documentElement || /^(html|body)$/.test(rnTag(el))) return true;
+      try { return !!(el.matches(RN_AD.chron) || el.querySelector(RN_AD.chron) || (el.parentElement && el.parentElement.closest(RN_AD.wewnatrz))); }
+      catch (e) { return true; }
+    }
+    const rnAdUkryte = el => el.getAttribute('data-rnad') != null;
+    function rnAdUkryj(el) {
+      if (!el || rnAdUkryte(el) || rnAdChroniony(el)) return false;
+      el.setAttribute('data-rnad', '1');
+      rnAdPuste(el.parentElement);
+      return true;
+    }
+    function rnAdPuste(p) {                             // puste pudełko po reklamie (same ukryte dzieci, bez tekstu) – też chowamy (≤ 3 poziomy)
+      for (let i = 0; i < 3 && p; i++, p = p.parentElement) {
+        const dzieci = [...(p.children || [])];
+        if (!dzieci.length || rnAdUkryte(p) || rnAdChroniony(p)) return;
+        if (!dzieci.every(c => rnAdUkryte(c) || /^(script|style|noscript|link)$/.test(rnTag(c)))) return;
+        const t = rnAdTekst(p); if (t && !RN_AD.etykieta.test(t)) return;
+        p.setAttribute('data-rnad', '1');
+      }
+    }
+    function rnAdSkan() {                               // -> ile nowych ukrytych
+      if (!RN_AD_ON || !document.querySelectorAll) return 0;
+      let n = 0;
+      for (const s of [...RN_AD.css, ...RN_AD.sel]) {
+        let l = []; try { l = document.querySelectorAll(s); } catch (e) { continue; }
+        for (const el of l) if (rnAdUkryj(el)) n++;
+      }
+      for (const el of document.querySelectorAll('span,p,small,div,label,strong')) {   // napis „Reklama” -> jego pudełko bez innego tekstu
+        if ((el.children || []).length || rnAdUkryte(el)) continue;
+        const t = String(el.textContent || ''); if (t.length > 20 || !RN_AD.etykieta.test(t.trim())) continue;
+        let cel = el;
+        for (let i = 0, x = el.parentElement; i < 4 && x && !rnAdChroniony(x); i++, x = x.parentElement) {
+          if (!RN_AD.etykieta.test(rnAdTekst(x))) break;
+          cel = x;
+        }
+        if (rnAdUkryj(cel)) n++;
+      }
+      return n;
+    }
+    // włącz / wyłącz (z ustawień wtyczki: GM rn_adblock, domyślnie włączone); wyłączenie od razu przywraca wszystko
+    function rnAdblock(wl) {
+      const on = wl == null ? get('rn_adblock', true) !== false : !!wl;
+      RN_AD_ON = on;
+      let st = document.getElementById('radar-adblock-css');
+      if (!on) {
+        if (st) st.remove();
+        if (RN_AD_MO) { try { RN_AD_MO.disconnect(); } catch (e) { /* już odłączony */ } RN_AD_MO = null; }
+        for (const el of document.querySelectorAll('[data-rnad]')) el.removeAttribute('data-rnad');
+        return false;
+      }
+      if (!st) {
+        st = document.createElement('style'); st.id = 'radar-adblock-css';
+        st.textContent = [...RN_AD.css, '[data-rnad]'].map(s => `${s}{display:none!important}`).join('\n');   // osobne reguły: zły selektor nie psuje reszty
+        (document.head || document.documentElement || document.body).appendChild(st);
+      }
+      rnAdSkan();
+      if (!RN_AD_MO && typeof MutationObserver !== 'undefined') {
+        let t = null;
+        RN_AD_MO = new MutationObserver(() => { if (t) return; t = setTimeout(() => { t = null; try { rnAdSkan(); } catch (e) { /* strona OLX zmieniła układ */ } }, 250); });
+        RN_AD_MO.observe(document.documentElement || document.body, { childList: true, subtree: true });
+      }
+      return true;
+    }
+
     let rnCzeka = false;
     function rnOdswiez() {
       if (rnCzeka) return;
       rnCzeka = true;
-      setTimeout(() => { rnCzeka = false; try { rnKarty(); rnStrona(); } catch (e) { /* strona OLX zmieniła układ – nic nie psujemy */ } }, 400);
+      setTimeout(() => { rnCzeka = false; try { rnKarty(); rnStrona(); } catch (e) { /* strona OLX zmieniła układ – nic nie psujemy */ }
+        try { rnStronaNeg(); } catch (e) { /* jw. */ } }, 400);
     }
     async function radarNakladka(opc) {                 // błąd nakładki NIGDY nie zatrzymuje bota (pobieranie ofert)
       RN_OPC = opc || {};
       try { await radarNakladkaStart(); } catch (e) { note(`Radar na OLX: ${e && e.message || e}`, 'warn'); }
     }
     async function radarNakladkaStart() {
+      try { rnAdblock(); } catch (e) { /* v3.36: reklamy – nigdy nie blokuje reszty */ }
       if (get('rn_neg_plan', null)) rnNegWykonawca();   // karta w tle z „Negocjuj” / „Kupuję od ręki” – najpierw to
       if (get('rn_wylaczona', false) || typeof MutationObserver === 'undefined' || typeof DecompressionStream === 'undefined') return;
       rnOdswiez();                                     // pasek z przyciskiem od razu, oceny dojdą

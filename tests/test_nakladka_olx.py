@@ -23,6 +23,7 @@ def test_bot_olx_w_palecie_olx_vinted_bez_zmian(monkeypatch):
     olx, vt = chmura.skrypt(), chmura.skrypt(plik="VINTED_BOT_chmura_szablon.js")
     assert olx.index("const RADAR_MOTYW = 'olx'") < olx.index("const MOTYWY = {")      # motyw ustawiony przed menu
     assert "radarNakladka({ sync: { start: syncStrona" in olx and "@connect      githubusercontent.com" in olx
+    assert "act === 'rnadblock'" in olx and "rnAdblock(v)" in olx and "get('rn_adblock', true)" in olx   # v3.36: przełącznik reklam w Ustaw.
     assert "const RADAR_MOTYW = 'olx';" not in vt and "radarNakladka" not in vt                     # Vinted: na razie bez zmian
     menu = (ROOT / "deploy" / "radar_menu.js").read_text(encoding="utf-8")
     assert menu in olx and menu in vt                                                   # ten sam układ panelu
