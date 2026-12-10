@@ -26,7 +26,8 @@ MXM = re.compile(r"\bmxm\b|\bdo\s+laptopa\b|\blaptopow\w*\s+kart|\bz\s+laptopa\b
 
 
 # Ręczne decyzje z panelu (⚙️ Administracja → 🧹 Klasyfikacja) – wygrywają z regułami, zostają po przeliczeniu.
-TARGET_KIND = {"karty_graficzne": "karta", "procesory": "procesor", "ram": "ram", "komputery": "komputer"}
+TARGET_KIND = {"karty_graficzne": "karta", "procesory": "procesor", "ram": "ram", "komputery": "komputer",
+               "plyty_glowne": "plyta"}
 SSD_WORDS = re.compile(r"ssd|nvme|m\.2|msata")
 SELECT = "SELECT id, profile, title, description, category_id, condition, active, raw_json FROM offers"
 

@@ -85,7 +85,7 @@ def load() -> tuple[pd.DataFrame, str | None, pd.DataFrame]:
     # karty i procesory: bez pozycji ogólnych ("… (wszystkie wersje)", "(rodzina)") – w widoku grupuje generacja;
     # wycena nadal ich używa (oferty bez podanej pamięci karty / dokładnego modelu procesora)
     kind = df.klucz.str.split("|").str[1]
-    df = df[~kind.isin(["chip", "rodzina"])].copy()
+    df = df[~(kind.isin(["chip", "rodzina"]) & df.profile.isin(["karty_graficzne", "procesory"]))].copy()
     flat = df.profile.isin(GROUPED)
     df.loc[flat, "pozycja"] = df.loc[flat, "nazwa"]
     lay = [katalog.layout(k) for k in df.klucz]

@@ -91,3 +91,16 @@ def test_rodzaj_retro_i_desktop():
     e = plyty.extract("Płyta główna Asus P4P800 SE Socket 478 AGP", "", "plyta", [])
     assert e["extra"]["rodzaj"] == "retro"
     assert plyty.extract("MSI B650 Tomahawk WiFi", "", "plyta", [])["extra"]["rodzaj"] == "desktop"
+
+
+def test_poziomy_wyceny_plyt():
+    from src import wycena
+    o = {"profile": "plyty_glowne", "model_key": "Z790 (LGA1700)", "disk_type": "LGA1700",
+         "extra_d": {"rodzaj": "desktop", "socket": "LGA1700", "series": "AORUS Elite", "format": "ATX"}}
+    lv = wycena.levels(o)
+    assert [x[1] for x in lv] == [("plyty_glowne", "gniazdo", "LGA1700"), ("plyty_glowne", "chip", "Z790 (LGA1700)"),
+                                  ("plyty_glowne", "model", "Z790 (LGA1700) AORUS Elite")]
+    o["extra_d"] = {"rodzaj": "oem", "socket": "LGA1151"}
+    o["model_key"] = "H110 (LGA1151)"
+    assert [x[1][2] for x in wycena.levels(o)] == ["LGA1151 · OEM", "H110 (LGA1151) · OEM"]   # OEM osobno od desktopu
+    assert wycena.key_name(("plyty_glowne", "gniazdo", "AM4")) == "gniazdo AM4"

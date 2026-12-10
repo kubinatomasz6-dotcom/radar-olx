@@ -15,7 +15,7 @@ import re
 
 from .wycena import SSD_TYPES, cpu_family, gpu_chip, pc_parts
 
-LEVEL = {"chip": 0, "rodzina": 0, "typ_poj": 0, "klasa": 0, "model": 1, "pelna": 2}
+LEVEL = {"chip": 0, "rodzina": 0, "typ_poj": 0, "klasa": 0, "gniazdo": 0, "model": 1, "pelna": 2}
 DISK_ORDER = ["nvme_gen5", "nvme_gen4", "nvme_gen3", "nvme", "m2_sata", "sata_25", "ssd", "sas_ssd", "zewnetrzny_ssd",
               "hdd_35", "hdd_25", "sas_hdd", "zewnetrzny_hdd", "hdd"]
 N = 8                                                       # długość klucza sortowania (same liczby całkowite)

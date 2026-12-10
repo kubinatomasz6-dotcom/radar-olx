@@ -226,9 +226,26 @@ def levels(o: dict) -> list[tuple]:
             out.append(("konfiguracja", (p, "model", key), None, None))
             if ex.get("ram_gb"):
                 out.append(("konfiguracja+RAM", (p, "pelna", key, int(ex["ram_gb"])), None, None))
+    elif p == "plyty_glowne":
+        # Płyty (badanie 10.12, 1017 ofert): samo gniazdo za grube (LGA1700: 190–1400 zł), chipset dzieli ceny ~2×,
+        # seria/format dalej (Z790 UD ~400, Aorus Elite ~600, Hero ~1400; ITX +40–60%). Rodzaje nie-desktopowe
+        # (OEM, serwer, retro, chińskie, HEDT) mają osobne koszyki – inaczej zaniżają / zawyżają ceny desktopu.
+        ex = o["extra_d"]
+        rodz, sock = ex.get("rodzaj") or "desktop", ex.get("socket") or o["disk_type"]
+        dop = "" if rodz == "desktop" else f" · {RODZAJ_PLYTY.get(rodz, rodz)}"
+        if sock:
+            out.append(("gniazdo", (p, "gniazdo", f"{sock}{dop}"), None, None))
+        if key:
+            out.append(("chipset", (p, "chip", f"{key}{dop}"), None, None))
+            det = " ".join(x for x in (ex.get("series"), ex.get("format") if ex.get("format") not in (None, "ATX") else None) if x)
+            if det:
+                out.append(("model", (p, "model", f"{key} {det}{dop}"), None, None))
     elif key:
         out.append(("konfiguracja", (p, "model", key), None, None))
     return out
+
+
+RODZAJ_PLYTY = {"oem": "OEM", "serwer": "serwerowa", "retro": "retro", "chinska": "chińska", "hedt_workstation": "HEDT"}
 
 
 PC_NOT_COMPARABLE = {"niekompletny"}
@@ -341,10 +358,12 @@ def key_str(key: tuple) -> str:
 
 
 LEVEL_NAMES = {"model": "model", "chip": "układ", "rodzina": "rodzina", "typ_poj": "typ+pojemność", "typ": "typ",
-               "klasa": "klasa", "pelna": "konfiguracja+RAM"}
+               "klasa": "klasa", "pelna": "konfiguracja+RAM", "gniazdo": "gniazdo"}
 
 
 def level_name(key: tuple) -> str:
+    if key[0] == "plyty_glowne" and key[1] in ("chip", "model"):
+        return "chipset" if key[1] == "chip" else "chipset+seria"
     if key[1] == "model" and key[0] in ("ram", "komputery"):
         return "konfiguracja"
     return LEVEL_NAMES.get(key[1], key[1])
@@ -363,6 +382,10 @@ def key_name(key: tuple) -> str:
         return f"{key[2]} {key[3]} {key[4]} GB"
     if kind == "typ" and p == "ram" and len(key) > 3:          # Z-4.8: „DDR3L SO-DIMM”, nie samo „DDR3L”
         return f"{key[2]} {key[3]}"
+    if kind == "chip" and p == "plyty_glowne":
+        return str(key[2])
+    if kind == "gniazdo":
+        return f"gniazdo {key[2]}"
     if kind == "chip":
         return f"{key[2]} (wszystkie wersje)"
     if kind == "rodzina":
@@ -377,7 +400,7 @@ def key_units(key: tuple) -> float:
     return 1.0
 
 
-PRICED_KINDS = ("model", "chip", "rodzina", "typ_poj", "klasa", "pelna")   # pozycje cennika ("typ" = tylko krzywe)
+PRICED_KINDS = ("model", "chip", "rodzina", "typ_poj", "klasa", "pelna", "gniazdo")   # pozycje cennika ("typ" = tylko krzywe)
 
 
 class Engine:
@@ -570,9 +593,9 @@ class Engine:
             if est is None:
                 return None
             value = math.exp(est)
-            n_model = next((d["ofert"] for d in detail if d["poziom"] in ("model", "konfiguracja")), 0)
+            n_model = next((d["ofert"] for d in detail if d["poziom"] in ("model", "konfiguracja", "chipset+seria")), 0)
             n_mid = next((d["ofert"] for d in detail if d["poziom"] in ("typ+pojemność", "typ+format+pojemność",
-                                                                        "układ", "rodzina", "klasa")), 0)
+                                                                        "układ", "rodzina", "klasa", "chipset")), 0)
             conf = ("niska" if src == "oferty" else
                     "wysoka" if n_model >= 8 or n_mid >= 20 else "srednia")
             conf_dane = conf                                            # pewność danych poziomu (reguła „podejrzana”)
