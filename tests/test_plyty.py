@@ -66,3 +66,28 @@ def test_flagi():
 def test_w_profilach():
     from src.profiles import PROFILES
     assert PROFILES["plyty_glowne"].target == "plyta"
+
+
+# 10.12: przypadki z 1017 ogłoszeń płyt zebranych w chmurze (sprawdzone ręcznie)
+@pytest.mark.parametrize("title,kind", [
+    ("Zestaw AFOX AFB250-ETH12EX + Celeron G3900 + 8GB DDR4 + chłodzenie", "zestaw"),
+    ("Asus p6t deluxe + i7 930 + 12gb ram + chłodzenie noctua", "zestaw"),
+    ("Gigabyte AM2 + AMD Athlon 64 X2 5200+ + 2GB RAM DDR2 | Retro PC", "zestaw"),
+    ("Zestaw retro PC: ASUS P5L-MX + Intel Pentium E2220 + 2GB RAM DDR2 | Sprawny", "zestaw"),
+    ("Maskownica portów płyty głównej ASUS PRIME B460-PLUS", "akcesorium"),
+    ("Radiator M.2 płyty głównej MSI MAG Z790 TOMAHAWK WIFI", "akcesorium"),
+    ("Komputer Retro Win. XP | Gigabyte GA-G41M-Combo / Pentium 4 / 7300GT", "sprzet"),
+    ("Płyta główna Vestel 17MB82S", "inne"),
+    ("Płyta główna Canon", "inne"),
+    ("Biostar NF325-A7", "plyta"),
+    ("MSI Claw 8 AI+  32Gb/1Tb ssd, stan jak now Gwarancja producenta.", "inne"),
+    ("Płyta główna ThinkPad L520 Sprawna/testowana bez hasła", "plyta_laptop"),
+])
+def test_chmura_10_12(title, kind):
+    assert plyty.classify(title, "", 2188)["kind"] == kind
+
+
+def test_rodzaj_retro_i_desktop():
+    e = plyty.extract("Płyta główna Asus P4P800 SE Socket 478 AGP", "", "plyta", [])
+    assert e["extra"]["rodzaj"] == "retro"
+    assert plyty.extract("MSI B650 Tomahawk WiFi", "", "plyta", [])["extra"]["rodzaj"] == "desktop"
