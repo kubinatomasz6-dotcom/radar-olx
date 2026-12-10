@@ -212,7 +212,10 @@ def ceny_al(conn: sqlite3.Connection, klucze: dict) -> tuple[dict, str | None]:
         else:
             repr_ = min(items, key=lambda it: (abs(it[0] - med), -_epoka(it[1]["kiedy"]), it[1]["is_business"] or 0,
                                                -(it[1]["olx_delivery"] or 0)))
-        out[k] = [_liczba(med), _liczba(tania[1]["price"]) if tania else None, repr_[1]["url"], len(items)]
+        najt = tania[1]["price"] if tania else None
+        if najt is not None and najt > med:            # „najtaniej” to cena nowej sztuki (mediana jest sprowadzona do
+            najt = None                                # używanych) – nie pokazujemy „najtaniej” wyżej niż mediana
+        out[k] = [_liczba(med), _liczba(najt), repr_[1]["url"], len(items)]
     return out, al_t
 
 

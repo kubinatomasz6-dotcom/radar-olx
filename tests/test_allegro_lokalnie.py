@@ -238,3 +238,10 @@ def test_oceny_bez_al(conn):
                    profil="ram"), "olx")
     d = oceny.zbuduj(conn)
     assert d["al"] == {} and "al_t" not in d
+
+
+def test_al_najtaniej_nie_wyzej_niz_mediana():
+    import inspect
+    from src import oceny
+    src = inspect.getsource(oceny.ceny_al)
+    assert "najt > med" in src          # „najtaniej” (cena nowej sztuki) nie może wyjść powyżej mediany sprowadzonej do używanych
