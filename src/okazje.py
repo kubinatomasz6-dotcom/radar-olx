@@ -34,8 +34,9 @@ CONF_W = {"wysoka": 1.0, "srednia": 0.8, "niska": 0.5}
 
 
 def serwis(url) -> str:
-    """Skąd ogłoszenie (Etap 3): „Vinted” albo „OLX” – po linku, działa wszędzie, gdzie jest url."""
-    return "Vinted" if "vinted." in str(url or "") else "OLX"
+    """Skąd ogłoszenie (Etap 3): „Vinted”, „Allegro Lokalnie” albo „OLX” – po linku, działa wszędzie, gdzie jest url."""
+    u = str(url or "")
+    return "Vinted" if "vinted." in u else "Allegro Lokalnie" if "allegrolokalnie." in u else "OLX"
 
 def zarobek(wartosc, koszt, profil=None, zysk_pc=None):
     """Jeden „Zarobek” całego panelu (D-1 = A, 29.11): ostrożny – wartość × (1 − RABAT) × (1 − PROWIZJA) − koszt
@@ -96,7 +97,8 @@ def lista(conn, profile: str | None = None, budzet: float | None = None, max_neg
                   COALESCE(f.flags, '[]'), COALESCE(c.flags, '[]'), f.score, f.vs_market_pct, f.market_median,
                   f.extra, f.wycena, f.total_cost, f.target_price, f.model_key, f.capacity_gb
            FROM offers o JOIN features f ON f.offer_id = o.id JOIN classification c ON c.offer_id = o.id
-           WHERE o.active = 1 AND c.is_target = 1 AND f.score IS NOT NULL AND COALESCE(o.price, 0) >= ?"""
+           WHERE o.active = 1 AND c.is_target = 1 AND f.score IS NOT NULL AND COALESCE(o.price, 0) >= ?
+             AND COALESCE(o.zrodlo, 'olx') != 'allegro_lokalnie'"""        # AL na razie tylko jako cena odniesienia
     args: list = [hot_min_price()]
     if profile:
         q, args = q + " AND o.profile = ?", [*args, profile]

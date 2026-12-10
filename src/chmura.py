@@ -3,6 +3,7 @@
 Prywatne repo z danymi (GITHUB_REPO_DANE) ma „szuflady” (release):
   skrzynka  – paczki od skryptów Tampermonkey v3.0 (gzip JSON):
                 dump_<profil>_<tryb>_<ms>_<x>.json.gz        szybka aktualizacja – gotowa paczka (meta + ads)
+                                                             (Vinted / Allegro Lokalnie: dump_vinted_… / dump_allegro_lokalnie_…)
                 skan_<scan_id>_cz<ms>_<x>.json.gz            kawałek pełnego skanu ({"ads": [...]})
                 skan_<scan_id>_koniec.json.gz                koniec skanu ({"meta": {...}}) – dopiero wtedy składamy
   pelna     – olx_pelna.db.gz: pełna baza (430 MB / 65 MB gz) – źródło prawdy, tylko dla automatu
@@ -33,6 +34,7 @@ from pathlib import Path
 SKRZYNKA, PELNA, PELNA_ASSET = "skrzynka", "pelna", "olx_pelna.db.gz"
 STAN = "stan.json"
 STARY_SKAN_H = 48
+ZRODLO_LOG = {"vinted": "Vinted ", "allegro_lokalnie": "Allegro Lokalnie "}     # przedrostek w logach automatu
 RE_DUMP = re.compile(r"^dump_(?P<profil>[a-z_]+)_(?P<tryb>[a-z]+)_(?P<ms>\d+)_\w+\.json\.gz$")
 RE_SKAN = re.compile(r"^skan_(?P<scan>[A-Za-z0-9_\-]+?)_(?P<cz>cz\d{13}_[a-z0-9]{1,8}|koniec)\.json\.gz$")
 
@@ -132,7 +134,7 @@ def przetworz(praca: Path | None = None, now: datetime | None = None) -> dict:
     etap("import paczek")
     for r in runs:
         ev = r["events"]
-        log(f"{'Vinted ' if r.get('zrodlo') == 'vinted' else ''}{r['profile']} ({'pełny' if r['complete'] else 'szybki'}): {r['n_ads']} ofert, +{ev.get('nowa', 0)} nowych, "
+        log(f"{ZRODLO_LOG.get(r.get('zrodlo'), '')}{r['profile']} ({'pełny' if r['complete'] else 'szybki'}): {r['n_ads']} ofert, +{ev.get('nowa', 0)} nowych, "
             f"-{ev.get('zniknela', 0)} zniknęło, {ev.get('obnizka', 0)} obniżek")
         d = r.get("diag") or {}
         if d:                                            # pomiar „Tylko nowe” (bot v3.6+)
@@ -205,6 +207,13 @@ def stan(baza: Path) -> dict:
         bz_vinted = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
             """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
                FROM offers WHERE zrodlo = 'vinted' GROUP BY profile""")}
+        # wtyczka Allegro Lokalnie (v1.0, 10.12): to samo co Vinted – pełne skany zespołu i liczby ofert AL
+        pelne_al = {p.split(":", 1)[1]: t for p, t in c.execute(
+            "SELECT profile, MAX(started_at) FROM scrape_runs WHERE complete = 1 AND profile LIKE 'allegro_lokalnie:%' "
+            "GROUP BY profile")}
+        bz_al = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
+            """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
+               FROM offers WHERE zrodlo = 'allegro_lokalnie' GROUP BY profile""")}
         bz = {p: {"aktywne": a, "nowe_24h": n} for p, a, n in c.execute(
             """SELECT profile, SUM(active), SUM(first_seen >= strftime('%Y-%m-%dT%H:%M:%S', 'now', '-1 day'))
                FROM offers WHERE zrodlo = 'olx' GROUP BY profile""")}
@@ -227,7 +236,8 @@ def stan(baza: Path) -> dict:
     finally:
         c.close()
     return {"zaktualizowano": datetime.now(timezone.utc).isoformat(timespec="seconds"), "pelne": pelne,
-            "ostatnia": ostatnia, "baza": bz, "pelne_vinted": pelne_vinted, "baza_vinted": bz_vinted, **extra}
+            "ostatnia": ostatnia, "baza": bz, "pelne_vinted": pelne_vinted, "baza_vinted": bz_vinted,
+            "pelne_al": pelne_al, "baza_al": bz_al, **extra}
 
 
 def zapisz_stan(baza: Path) -> None:
@@ -265,7 +275,7 @@ def wyslij_baze_lokalna() -> dict:
 
 def skrypt(token: str | None = None, plik: str = "OLX_BOT_chmura_szablon.js") -> str | None:
     """Gotowy skrypt Tampermonkey dla zespołu (z kluczem) – albo None, gdy chmura nie jest skonfigurowana.
-    plik: szablon z deploy/ (bot OLX albo VINTED_BOT_chmura_szablon.js)."""
+    plik: szablon z deploy/ (bot OLX, VINTED_BOT_chmura_szablon.js albo ALLEGRO_LOKALNIE_BOT_chmura_szablon.js)."""
     import os
     repo = os.getenv("GITHUB_REPO_DANE", "").strip()
     kod = os.getenv("GITHUB_REPO_KOD", "").strip()
@@ -274,7 +284,7 @@ def skrypt(token: str | None = None, plik: str = "OLX_BOT_chmura_szablon.js") ->
         return None
     deploy = Path(__file__).resolve().parent.parent / "deploy"
     s = (deploy / plik).read_text(encoding="utf-8")
-    # wspólne menu obu wtyczek (bot OLX i Vinted wyglądają identycznie): deploy/radar_menu.js w miejsce znacznika
+    # wspólne menu wtyczek (bot OLX, Vinted i Allegro Lokalnie wyglądają identycznie): deploy/radar_menu.js w miejsce znacznika
     s = s.replace("/*__RADAR_MENU__*/", (deploy / "radar_menu.js").read_text(encoding="utf-8"))
     # nakładka Radaru na stronach OLX (v3.9): oceny ofert na liście i moduły na stronie ogłoszenia
     s = s.replace("/*__RADAR_NAKLADKA__*/", (deploy / "radar_nakladka.js").read_text(encoding="utf-8"))

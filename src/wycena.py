@@ -180,6 +180,11 @@ def gpu_chip(model_key: str | None) -> str | None:
 # poziom: (nazwa, klucz grupy, jednostki) – jednostki = None (cena wprost) albo liczba TB / GB (cena za jednostkę).
 # Kolejność: od NAJOGÓLNIEJSZEGO do najbardziej konkretnego (tak liczymy przyciąganie).
 
+def rynek_olx(o: dict) -> bool:
+    """Oferta z rynku OLX (cennik, sprzedaże, statystyki). Vinted i Allegro Lokalnie są tylko wyceniane względem OLX."""
+    return (o.get("zrodlo") or "olx") == "olx"
+
+
 def levels(o: dict) -> list[tuple]:
     p, key = o["profile"], o["model_key"]
     out = []
@@ -443,7 +448,7 @@ class Engine:
         by = collections.defaultdict(lambda: ([], []))
         for o in offers:
             if (o["active"] and o["model_key"] and o["price"] and o["price"] > 1 and not o["flags"] & set(EXCLUDE)
-                    and o.get("zrodlo") != "vinted"):
+                    and rynek_olx(o)):
                 c = o["condition"] or ""
                 if c.startswith("Now"):
                     by[(o["profile"], o["model_key"])][0].append(o["price"])
@@ -456,7 +461,7 @@ class Engine:
         return {p: min(1.6, max(1.0, statistics.median(r))) for p, r in ratios.items() if len(r) >= 3}
 
     def _add(self, o: dict) -> None:
-        if o.get("zrodlo") == "vinted" or not self.ok(o):      # Etap 3: rynek = OLX; Vinted tylko wyceniane względem niego
+        if not rynek_olx(o) or not self.ok(o):      # Etap 3: rynek = OLX; Vinted / Allegro Lokalnie tylko wyceniane względem niego
             return
         price = self._used_price(o)
         if o["active"]:
@@ -644,6 +649,10 @@ def total_cost(o: dict, s: dict, loc: dict) -> tuple[float, str]:
         z_oplata = _liczba(o.get("vt_total")) or round(price * 1.05 + 0.70, 2)
         wys = _liczba(o.get("vt_wysylka")) or s["ship"]
         return z_oplata + wys, f"Vinted: ochrona kupującego +{z_oplata - price:.0f} zł, wysyłka +{wys:.0f} zł"
+    if o.get("zrodlo") == "allegro_lokalnie":                  # lista nie podaje ceny wysyłki – odbiór albo typowa wysyłka
+        if (o["city"] or "").strip().lower() == loc["miasto"].lower():
+            return price, "Allegro Lokalnie: odbiór w moim mieście"
+        return price + s["ship"], f"Allegro Lokalnie: wysyłka ~{s['ship']:.0f} zł"
     if (o["city"] or "").strip().lower() == loc["miasto"].lower():
         return price, "odbiór w moim mieście"
     if o["olx_delivery"]:
@@ -714,7 +723,7 @@ def sync_sales(conn: sqlite3.Connection, offers: list[dict], eng: "Engine") -> i
     liczy Engine), reszta z powodem. Historia zostaje (bez okna czasu); oferta, która wróciła na OLX, wypada z rejestru."""
     rows = {}
     for o in offers:
-        if o["active"] or not o.get("gone_ts") or o.get("zrodlo") == "vinted":     # rejestr sprzedaży = rynek OLX
+        if o["active"] or not o.get("gone_ts") or not rynek_olx(o):     # rejestr sprzedaży = rynek OLX
             continue
         sold = likely_sold(o, eng.now, eng.s, window=False)
         lv = [x for x in levels(o) if x[3] is None and x[1][1] in PRICED_KINDS]

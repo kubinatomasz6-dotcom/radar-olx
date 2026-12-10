@@ -9,6 +9,7 @@ The automatic hourly updates go through the same run_pipeline() via src/odbiorni
 """
 import argparse
 from datetime import datetime, timedelta, timezone
+import hashlib
 import html
 import json
 import re
@@ -127,6 +128,96 @@ def to_offer_vinted(item: dict, profile: str, run_ts: str, pelny: bool = False) 
         "created_at": dodane,
         "refreshed_at": dodane,
         "zrodlo": "vinted",
+    }
+
+
+# ------------------------------------------------------------------------------------------------- Allegro Lokalnie
+# Wtyczka deploy/ALLEGRO_LOKALNIE_BOT_chmura_szablon.js czyta strony listy kategorii allegrolokalnie.pl (HTML z serwera,
+# 56–60 kart na stronę, tylko zrodlo=lokalnie) i wysyła karty: uuid, slug, tytuł, cena, typ (kup_teraz / licytacja /
+# ogloszenie), stan (z ld+json strony: nowy / uzywany / uszkodzony), miasto, osoba prywatna / firma, parametry karty.
+# Opisu nie ma (v1.0 nie wchodzi w ogłoszenia) – klasyfikacja z samego tytułu. Parametrów Allegro („Seria”, „Model”)
+# NIE używamy do klucza (bywają błędne) – leżą tylko w raw_json.
+AL = "allegro_lokalnie"
+AL_URL = "https://allegrolokalnie.pl"
+# id w naszej bazie: OLX ma id do ~1,2 mld, Vinted ~11 mld, numeryczne id Allegro (gdy jest) ~1–20 mld – kolizje
+# kluczy głównych realne, więc AL ma osobną przestrzeń: 9 bln + numeryczne id Allegro (< 100 mld). Na liście Lokalnie
+# numerycznego id NIE ma (data-experiment-analytics: offer_id = null), więc w praktyce id = stabilny hash UUID oferty
+# (lokalnie_offer_id; bez UUID – sluga) w zakresie od 9,1 bln. Wszystko < 2^53, więc bezpieczne w JS (nakładka).
+AL_ID_BAZA = 9_000_000_000_000
+AL_NUM_MAX = 100_000_000_000
+AL_HASH_BAZA = AL_ID_BAZA + AL_NUM_MAX
+AL_HASH_ZAKRES = 900_000_000_000_000
+AL_KATEGORIA_PROFIL = {260019: "karty_graficzne", 257226: "ram", 257222: "procesory", 4228: "plyty_glowne",
+                       257335: "dyski", 486: "komputery"}
+# odpowiednik kategorii na OLX – klasyfikatory działów mają reguły zależne od kategorii OLX (np. płyty 2188)
+AL_KATEGORIA_OLX = {260019: 2184, 257226: 2187, 257222: 2189, 4228: 2188, 257335: 2182, 486: 1197}
+AL_DYSK = {257335: "ssd"}                 # jak parametr OLX disktype_components_and_parts (classify.py bez zmian)
+AL_STAN = {"nowy": "Nowe", "uzywany": "Używane", "uszkodzony": "Uszkodzone"}
+AL_WYGASA_DNI = 14             # bez pełnego skanu AL: oferta niewidziana tyle dni -> nieaktywna (jak Vinted)
+OBCE = {"vinted": VINTED_WYGASA_DNI, AL: AL_WYGASA_DNI}     # źródła inne niż OLX -> dni do wygaśnięcia
+
+
+def al_id(ad: dict) -> int:
+    """Id oferty Allegro Lokalnie w naszej bazie (patrz AL_ID_BAZA)."""
+    num = str(ad.get("allegro_id") or "")
+    if num.isdigit() and 0 < int(num) < AL_NUM_MAX:
+        return AL_ID_BAZA + int(num)
+    klucz = str(ad.get("uuid") or ad.get("slug") or "").strip().lower()
+    if not klucz:
+        raise ValueError("oferta Allegro Lokalnie bez uuid i sluga")
+    return AL_HASH_BAZA + int(hashlib.sha1(klucz.encode("utf-8")).hexdigest()[:16], 16) % AL_HASH_ZAKRES
+
+
+def _al_kat(ad: dict) -> int | None:
+    k = str(ad.get("kategoria") or "")
+    return int(k) if k.isdigit() else None
+
+
+def al_raw(ad: dict) -> dict:
+    """Surowy JSON oferty AL do bazy: karta z wtyczki + to, czego potrzebuje klasyfikacja (kategoria OLX, typ dysku)."""
+    kat = _al_kat(ad)
+    raw = {**ad, "zrodlo": AL}
+    if kat in AL_KATEGORIA_OLX:
+        raw["kategoria_olx"] = AL_KATEGORIA_OLX[kat]
+    if kat in AL_DYSK:
+        raw["params"] = [{"key": "disktype_components_and_parts", "value": AL_DYSK[kat]}]
+    return raw
+
+
+def to_offer_allegro_lokalnie(ad: dict, profile: str, run_ts: str, pelny: bool = False) -> dict:
+    """Karta z listy Allegro Lokalnie -> wiersz tabeli offers. Data dodania: na liście jej nie ma – „teraz” tylko dla
+    ofert, które wtyczka uznała za nowe w „Tylko nowe” (lista od najnowszych); inaczej NULL."""
+    kat = _al_kat(ad)
+    url = ad.get("url") or (f"/oferta/{ad['slug']}" if ad.get("slug") else "")
+    if url.startswith("/"):
+        url = AL_URL + url
+    url = url.split("?")[0]
+    miasto = (ad.get("miasto") or "").strip()
+    dodane = run_ts if (ad.get("nowa") and not pelny) else None
+    try:
+        cena = float(ad["cena"]) if ad.get("cena") is not None else None
+    except (TypeError, ValueError):
+        cena = None
+    return {
+        "id": al_id(ad),
+        "profile": AL_KATEGORIA_PROFIL.get(kat, profile),
+        "url": url,
+        "title": (ad.get("tytul") or "").strip(),
+        "description": "",
+        "price": cena,
+        "currency": "PLN",
+        "city": miasto.split(",")[0].strip() or None,
+        "category_id": kat,
+        "condition": AL_STAN.get(str(ad.get("stan") or "").lower()),
+        "olx_delivery": int(bool(ad.get("smart") or ad.get("darmowa_dostawa"))),
+        "region": None,
+        "seller_id": None,                      # lista nie pokazuje sprzedawcy (tylko osoba prywatna / firma)
+        "seller_name": None,
+        "is_business": int(bool(ad.get("firma"))),
+        "seller_since": None,
+        "created_at": dodane,
+        "refreshed_at": dodane,
+        "zrodlo": AL,
     }
 
 
@@ -260,10 +351,11 @@ def import_dump(conn, dump: dict, source: str) -> dict:
     zrodlo = dump.get("zrodlo") or "olx"
     run_ts = dump.get("finishedAt") or db.now_iso()
     complete = bool(dump.get("complete"))
-    klucz = profile if zrodlo == "olx" else f"{zrodlo}:{profile}"          # przebiegi Vinted osobno od OLX
+    klucz = profile if zrodlo == "olx" else f"{zrodlo}:{profile}"          # przebiegi Vinted / AL osobno od OLX
     run_ts = _unikalny_ts(conn, run_ts, klucz)
     before = zmiany.snapshot(conn, profile, zrodlo)
     db.start_run(conn, run_ts, klucz, source)
+    ids: set[int] = set()
     for ad in dump["ads"]:
         if zrodlo == "vinted":
             o = to_offer_vinted(ad, profile, run_ts, pelny=dump.get("mode") == "full")
@@ -271,20 +363,31 @@ def import_dump(conn, dump: dict, source: str) -> dict:
             if stary and not ad.get("szczegoly"):          # sama lista (bez wejścia w ogłoszenie) nie kasuje opisu
                 o.update(description=stary[0], created_at=stary[1], refreshed_at=stary[1])
             db.upsert_offer(conn, o, ad, run_ts)
+        elif zrodlo == AL:
+            try:
+                o = to_offer_allegro_lokalnie(ad, profile, run_ts, pelny=dump.get("mode") == "full")
+            except ValueError:
+                continue                                    # karta bez uuid i sluga – nie da się jej zidentyfikować
+            stary = conn.execute("SELECT condition, created_at FROM offers WHERE id = ?", (o["id"],)).fetchone()
+            if stary:                                       # znana oferta: data pierwszego zobaczenia i stan zostają
+                o.update(created_at=stary[1], refreshed_at=stary[1], condition=o["condition"] or stary[0])
+            db.upsert_offer(conn, o, al_raw(ad), run_ts)
         else:
-            db.upsert_offer(conn, to_offer(ad, profile), ad, run_ts)
+            o = to_offer(ad, profile)
+            db.upsert_offer(conn, o, ad, run_ts)
+        ids.add(int(o["id"]))
     db.backfill_offer_columns(conn)            # wiersze dodane przez starszą wersję bota
     db.finish_run(conn, run_ts, profile, complete, zrodlo)
-    if zrodlo == "vinted" and not complete:
-        granica = (datetime.fromisoformat(run_ts.replace("Z", "+00:00")) - timedelta(days=VINTED_WYGASA_DNI)).isoformat()
-        conn.execute("UPDATE offers SET active = 0 WHERE zrodlo = 'vinted' AND profile = ? AND active = 1 AND last_seen < ?",
-                     (profile, granica))
+    if zrodlo in OBCE and not complete:        # Vinted / Allegro Lokalnie: bez pełnego skanu wygasa po N dniach
+        granica = (datetime.fromisoformat(run_ts.replace("Z", "+00:00")) - timedelta(days=OBCE[zrodlo])).isoformat()
+        conn.execute("UPDATE offers SET active = 0 WHERE zrodlo = ? AND profile = ? AND active = 1 AND last_seen < ?",
+                     (zrodlo, profile, granica))
     conn.execute("UPDATE scrape_runs SET profile = ? WHERE started_at = ?", (klucz, run_ts))
     pokr = dump.get("pokrycie") or {}
     diag = _diag(dump)
     conn.execute("UPDATE scrape_runs SET pokrycie_od = ?, pokrycie_do = ?, wersja = ?, diag = ? WHERE started_at = ?",
                  (pokr.get("od"), pokr.get("do"), dump.get("wersja"), json.dumps(diag, ensure_ascii=False) if diag else None, run_ts))
-    events = zmiany.record_events(conn, before, run_ts, profile, {int(ad["id"]) for ad in dump["ads"]}, complete, zrodlo)
+    events = zmiany.record_events(conn, before, run_ts, profile, ids, complete, zrodlo)
     kontrola = None
     if zrodlo == "olx":
         zapisz_wyroznione(conn, dump, run_ts)
@@ -332,7 +435,7 @@ def run_pipeline(conn, dumps: list[tuple[dict, str]], quiet: bool = False) -> li
             f"taniej {ev.get('obnizka', 0)}, drożej {ev.get('podwyzka', 0)} · aktywnych {r['stats']['n_active']}")
     if runs:
         from .powiadomienia import notify_runs
-        # Vinted na Discord dopiero po Etapie 3 (oznaczenie źródła na stronie)
+        # Vinted / Allegro Lokalnie na Discord – nie (powiadomienia = okazje z OLX)
         notify_runs(conn, [r for r in runs if r["zrodlo"] == "olx"])              # publikuj.py (git push na hosting) usunięty 27.11 – strona działa na serwerze
     return runs
 

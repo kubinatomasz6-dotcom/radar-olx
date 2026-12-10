@@ -146,6 +146,27 @@ Oferty z Vinted trafiają do bazy, ale w tabelach strony pokażą się dopiero p
                            mime="text/javascript", key="dl_vinted")
         st.code(SKRYPT_VINTED, language="javascript", height=140)
 
+try:
+    SKRYPT_AL = chmura.skrypt(plik="ALLEGRO_LOKALNIE_BOT_chmura_szablon.js")
+except TypeError:                     # jw. – stara kopia src.chmura w pamięci
+    import importlib
+    SKRYPT_AL = importlib.reload(chmura).skrypt(plik="ALLEGRO_LOKALNIE_BOT_chmura_szablon.js")
+with st.expander("🟠 **Allegro Lokalnie – wtyczka** (ceny z Allegro Lokalnie dla nakładki OLX; ofert nie widać w tabelach)",
+                 expanded=False):
+    st.markdown("""
+Osobny skrypt dla **allegrolokalnie.pl** – instalacja jak wyżej (Tampermonkey → *Create a new script* → Ctrl+A, Ctrl+V,
+Ctrl+S), potem otwórz allegrolokalnie.pl. Panel jest **taki sam jak w bocie OLX** (uchwyt „Lokalnie” przy lewej
+krawędzi strony). Działy: karty graficzne, RAM, procesory, płyty główne, dyski SSD, komputery – tylko oferty z Allegro
+Lokalnie (bez allegro.pl). **„Tylko nowe”** co godzinę, **pełny skan** raz na dobę (zespół dzieli się działami;
+wykrywa oferty, których już nie ma). Przerwy 2–4 s między stronami; gdy serwis pokaże captcha albo odmówi – bot staje
+na 30 min i nic nie obchodzi. Oferty trafiają do bazy jako osobne źródło i służą jako cena odniesienia („ile to kosztuje
+na Allegro Lokalnie”) – w tabelach strony ich nie ma.
+""")
+    if SKRYPT_AL:
+        st.download_button("⬇️ pobierz wtyczkę Allegro Lokalnie", SKRYPT_AL.encode("utf-8"),
+                           file_name="ALLEGRO_LOKALNIE_BOT_v1.0.user.js", mime="text/javascript", key="dl_allegro_lokalnie")
+        st.code(SKRYPT_AL, language="javascript", height=140)
+
 with st.expander("**Krok 2 – otwórz OLX i zaktualizuj oferty**", expanded=True):
     st.markdown("""
 1. Wejdź na **www.olx.pl** w tej samej przeglądarce.

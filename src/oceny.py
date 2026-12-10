@@ -4,12 +4,16 @@ i zarobek, a na stronie ogłoszenia: opłacalność, wycenę części (komputery
 
 Zarobek i werdykt – DOKŁADNIE jak na stronie (src/werdykt.py). Tylko aktywne, właściwe oferty z wyceną (bez „brak wyceny”).
 Format (klucze skrócone – plik idzie do przeglądarki):
-  {"v": 1, "t": ISO, "o": {"<id>": {s, p, w, z, v, c, vs, pw, k, n, d, t, cena, m, u, fl, pc?}}, "sp": {klucz: [...]}}
-  s = źródło ("o" OLX / "v" Vinted), p = dział, w = werdykt (k/na/n/x/p/b, src/werdykt.KOD), z = zarobek, v = sprzedamy
+  {"v": 1, "t": ISO, "o": {"<id>": {s, p, w, z, v, c, vs, pw, k, n, d, t, cena, m, u, fl, pc?}}, "sp": {klucz: [...]},
+   "al": {klucz: [al_med, al_min, url, n]}, "al_t": ISO}
+  s = źródło ("o" OLX / "v" Vinted; oferty Allegro Lokalnie nie trafiają do „o”), p = dział, w = werdykt (k/na/n/x/p/b, src/werdykt.KOD), z = zarobek, v = sprzedamy
   za (komputery: suma części), c = koszt z dostawą, vs = % względem rynku, pw = pewność, k = pozycja cennika (te same
   części), n = sprzedanych w oknie, d = dni do sprzedaży, t = tytuł, cena, m = miasto, u = link (bez https://www.olx.pl),
   fl = flagi ryzyka; tylko „kupuj”: kat = dział OLX, f = zdjęcie, ts = data wystawienia/odświeżenia, st = stan; pc = komputer: części {cpu, gpu, ram_gb, dyski, czesci, wartosc_czesci, brakuje, rentownosc}.
   sp = ostatnie sprzedaże pozycji (do 3): [nazwa, cena, data, dni wystawienia]; fl (główny) = etykiety flag jak na stronie.
+  al = cena na Allegro Lokalnie dla pozycji k ofert z „o” (ceny_al niżej): al_med = mediana cen ofert AL (zł, „nowe”
+  sprowadzone do używanych), al_min = najtańsza sensowna oferta (zł), url = pełny link do reprezentatywnego ogłoszenia
+  AL, n = liczba ofert AL na użytym poziomie (n < 3 = mało danych); al_t = ostatnio widziana oferta AL.
 
     python -m src.oceny            -> data/online/oceny.json.gz (+ rozmiar, liczba ofert)
 """
@@ -17,7 +21,9 @@ from __future__ import annotations
 
 import gzip
 import json
+import math
 import sqlite3
+import statistics
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -26,6 +32,8 @@ import pandas as pd
 from . import db, jakosc, werdykt
 
 TAG, ASSET = "oceny", "oceny.json.gz"
+AL = "allegro_lokalnie"
+ZRODLO_KOD = {"olx": "o", "vinted": "v", AL: "a"}
 OLX = "https://www.olx.pl"
 FLAGI = sorted(jakosc.HOT_BAD | {"sa_tansze"})        # do opisu na stronie oferty; reszta flag zbędna w przeglądarce
 
@@ -68,7 +76,9 @@ def zbuduj(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
     for r, e in zip(df.itertuples(index=False), ex):
         if r.w == "b":                                   # bez wyceny = bez wglądu statystycznego -> bez plakietki
             continue
-        o = {"s": "v" if r.zrodlo == "vinted" else "o", "p": r.profile, "w": r.w, "z": _liczba(r.zysk),
+        if r.zrodlo == AL:                               # nakładka działa na olx.pl – id ofert AL nic tam nie znaczy
+            continue
+        o = {"s": ZRODLO_KOD.get(r.zrodlo, "o"), "p": r.profile, "w": r.w, "z": _liczba(r.zysk),
              "v": _liczba(r.wartosc), "c": _liczba(r.total_cost), "vs": _liczba(r.vs_market_pct),
              "pw": r.fair_conf or None, "k": r.klucz or (r.model_key or None), "n": _liczba(r.n_sprz),
              "d": _liczba(r.dni), "t": (r.title or "")[:90], "cena": _liczba(r.price, 2), "m": r.city or None,
@@ -89,7 +99,121 @@ def zbuduj(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
             sp[kl].append([nazwa, _liczba(cena), (kiedy or "")[:10], _liczba(dni)])
     now = now or datetime.now(timezone.utc)
     etykiety = {f: werdykt.FLAG_LABELS.get(f, f) for f in FLAGI}
-    return {"v": 1, "t": now.isoformat(timespec="seconds"), "o": oferty, "sp": sp, "fl": etykiety}
+    olx_cena: dict[str, list] = {}                     # cena OLX pozycji (wartość rynkowa) – do progu al_min
+    for r in df.itertuples(index=False):
+        k = r.klucz or r.model_key
+        if k in klucze and r.zrodlo == "olx" and str(r.id) in oferty and _liczba(r.market_median):
+            olx_cena.setdefault(k, []).append(float(r.market_median))
+    al, al_t = ceny_al(conn, {k: (statistics.median(olx_cena[k]) if k in olx_cena else None) for k in klucze})
+    out = {"v": 1, "t": now.isoformat(timespec="seconds"), "o": oferty, "sp": sp, "fl": etykiety, "al": al}
+    if al_t:
+        out["al_t"] = al_t
+    return out
+
+
+# ------------------------------------------------------------------------------- cena na Allegro Lokalnie (10.12)
+AL_MIN_N = 3                     # poziom (model -> układ / rodzina / typ+pojemność) brany od n ofert AL
+AL_SENSOWNA = 0.6                # al_min: najtańsza oferta ≥ 0,6 × max(mediana AL, cena OLX pozycji) – bez przynęt „1 zł”
+AL_TYPY = ("kup_teraz", "ogloszenie")      # licytacje: bieżąca oferta to nie cena – poza ceną AL
+AL_QUERY = """
+SELECT o.id, o.profile, o.price, o.condition, o.title, o.url, o.is_business, o.olx_delivery, o.last_seen,
+       COALESCE(o.created_at, o.first_seen) AS kiedy, COALESCE(o.zrodlo, 'olx') AS zrodlo, 1 AS active,
+       CASE WHEN o.zrodlo = 'allegro_lokalnie' THEN json_extract(o.raw_json, '$.typ') END AS al_typ,
+       f.model_key, f.capacity_gb, f.disk_type, f.is_ssd, f.extra,
+       COALESCE(f.flags, '[]') AS fflags, COALESCE(c.flags, '[]') AS cflags
+FROM offers o JOIN classification c ON c.offer_id = o.id JOIN features f ON f.offer_id = o.id
+WHERE o.active = 1 AND c.is_target = 1
+"""
+
+
+def _epoka(ts) -> float:
+    try:
+        d = datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+    except (TypeError, ValueError):
+        return 0.0
+    return (d if d.tzinfo else d.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def ceny_al(conn: sqlite3.Connection, klucze: dict) -> tuple[dict, str | None]:
+    """Cena Allegro Lokalnie dla pozycji cennika OLX. klucze: {klucz pozycji: cena OLX (wartość rynkowa) albo None}.
+    -> ({klucz: [al_med, al_min, url, n]}, czas ostatnio widzianej oferty AL).
+
+    Pula (jak cennik OLX, ale osobno – AL nie miesza się z wyceną OLX): aktywne właściwe oferty AL, typ Kup teraz /
+    Ogłoszenie (bez licytacji), bez flag wykluczających z ceny (wycena.EXCLUDE: uszkodzone, koparkowe, podróbki…) i bez
+    stanu „Uszkodzone”; „Nowe” dzielone mnożnikiem nowe/używane działu (jak w wycenie), żeby porównywać z ceną używanego;
+    przy ≥ 5 ofertach odstające ponad odrzuc_odstajace_x (2,5×) od mediany precz (jak Engine._trim).
+    Poziom: najbardziej szczegółowy z łańcucha pozycji (model -> układ / rodzina / typ+pojemność) z n ≥ AL_MIN_N;
+    gdy żaden nie ma 3 ofert – najbardziej szczegółowy z jakąkolwiek ofertą (n mówi, że to mało danych).
+    al_min = cena (faktyczna, zł) najtańszej oferty, której cena „jak używany” ≥ 0,6 × max(al_med, cena OLX).
+    Reprezentatywne ogłoszenie: najbliższe mediany (remis: najnowsze, osoba prywatna, z wysyłką); przy n < 3 – najtańsze
+    sensowne."""
+    from . import wycena
+    if not klucze:
+        return {}, None
+    s = wycena.settings()
+    cols = [d[0] for d in conn.execute(AL_QUERY + " LIMIT 0").description]
+    rows = []
+    for r in conn.execute(AL_QUERY):
+        o = dict(zip(cols, r))
+        o["flags"] = set(json.loads(o.pop("fflags"))) | set(json.loads(o.pop("cflags")))
+        try:
+            o["extra_d"] = json.loads(o["extra"] or "{}") or {}
+        except ValueError:
+            o["extra_d"] = {}
+        rows.append(o)
+    aly = [o for o in rows if o["zrodlo"] == AL]
+    if not aly:
+        return {}, None
+    al_t = max((o["last_seen"] for o in aly if o["last_seen"]), default=None)
+
+    def poz(o):                                       # klucze poziomów z ceną wprost (bez krzywych zł/TB), od ogólnego
+        return [wycena.key_str(key) for _, key, _, curve in wycena.levels(o) if curve is None]
+
+    lancuch: dict[str, list[str]] = {}                # pozycja OLX -> [ogólniejsze…, ona]
+    for o in rows:
+        if o["zrodlo"] == AL:
+            continue
+        ch = poz(o)
+        for i, k in enumerate(ch):
+            if k in klucze and k not in lancuch:
+                lancuch[k] = ch[:i + 1]
+    new_x = wycena.Engine._new_factor(None, rows)     # ten sam mnożnik nowe/używane co wycena (z ofert OLX)
+    excl = set(wycena.EXCLUDE)
+    pula: dict[str, list] = {}
+    for o in aly:
+        low = s.get("pc_min", 300) if o["profile"] == "komputery" else 1
+        if (o["al_typ"] not in AL_TYPY or not o["price"] or o["price"] <= low or o["flags"] & excl
+                or (o["condition"] or "").startswith("Usz")):
+            continue
+        x = new_x.get(o["profile"], s["new_default"]) if (o["condition"] or "").startswith("Now") else 1.0
+        for k in poz(o):
+            pula.setdefault(k, []).append((o["price"] / x, o))
+    lim = math.log(s["outlier_x"])
+    grupy: dict[str, list] = {}
+    for k, items in pula.items():
+        if len(items) >= 5:
+            m = math.log(statistics.median(v for v, _ in items))
+            items = [it for it in items if abs(math.log(it[0]) - m) <= lim]
+        if items:
+            grupy[k] = sorted(items, key=lambda it: it[0])
+    out = {}
+    for k, cena_olx in klucze.items():
+        ch = [x for x in lancuch.get(k, [k]) if x in grupy]
+        if not ch:
+            continue
+        poziom = next((x for x in reversed(ch) if len(grupy[x]) >= AL_MIN_N), ch[-1])
+        items = grupy[poziom]
+        med = statistics.median(v for v, _ in items)
+        prog = AL_SENSOWNA * max(med, cena_olx or 0)
+        sensowne = [it for it in items if it[0] >= prog]
+        tania = min(sensowne, key=lambda it: (it[1]["price"], -_epoka(it[1]["kiedy"]))) if sensowne else None
+        if len(items) < AL_MIN_N and tania:
+            repr_ = tania
+        else:
+            repr_ = min(items, key=lambda it: (abs(it[0] - med), -_epoka(it[1]["kiedy"]), it[1]["is_business"] or 0,
+                                               -(it[1]["olx_delivery"] or 0)))
+        out[k] = [_liczba(med), _liczba(tania[1]["price"]) if tania else None, repr_[1]["url"], len(items)]
+    return out, al_t
 
 
 def zapisz(dest: Path, src: Path | None = None) -> dict:
