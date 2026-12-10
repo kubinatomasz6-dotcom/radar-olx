@@ -32,7 +32,10 @@ def test_przelacznik_zrodla(df):
     assert set(C.filtr_zrodla(df, "Mix").id) == {1, 11109429213}
     assert set(C.filtr_zrodla(df, "OLX").id) == {1}
     assert set(C.filtr_zrodla(df, "Vinted").id) == {11109429213}
-    assert C.ZRODLA == ["Mix", "OLX", "Vinted"]
+    assert C.ZRODLA == ["Mix", "OLX", "Vinted", "Allegro Lokalnie"]
+    al = df.assign(zrodlo="allegro_lokalnie")
+    assert set(C.filtr_zrodla(al, "Allegro Lokalnie").id) == set(df.id) and C.filtr_zrodla(al, "OLX").empty
+    assert set(C.znak_zrodla(al)) == {"AL"} and C.serwis("https://allegrolokalnie.pl/oferta/x") == "Allegro Lokalnie"
 
 
 def test_vinted_subtelnie_w_tabeli(df):
