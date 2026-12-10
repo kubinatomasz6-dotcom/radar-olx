@@ -2,7 +2,7 @@
     //  NAKŁADKA RADARU NA STRONIE OLX (v3.9) – deploy/radar_nakladka.js, wklejana w miejsce __RADAR_NAKLADKA__.
     //  Projekt: Claude Design „Radar na OLX – podgląd ofert i Zaproponuj” (ekrany 1–2). Dane: plik ocen z chmury
     //  (src/oceny.py, szuflada „oceny”) – zarobek i werdykt DOKŁADNIE jak na stronie Radaru (src/werdykt.py).
-    //  Lista ofert: oferta z bazy -> „Zsynchronizowane”, ramka w kolorze werdyktu, zarobek, „sprzedamy za”.
+    //  Lista ofert: oferta z bazy -> „Zsynchronizowane”, ramka w kolorze werdyktu, zarobek, „Cena OLX” i „Allegro Lokalnie”.
     //  Strona ogłoszenia: Opłacalność, Wycena części (komputery), Te same części na OLX.
     //  Do OLX wysyła TYLKO to, co kliknie człowiek: v3.31 „Negocjuj” / dymek na karcie = jedna propozycja ceny albo jedna
     //  wiadomość „Kupuję od ręki” przez stronę OLX (ogłoszenie w karcie w tle, karta się zamyka). Nigdy hurtem.
@@ -275,13 +275,14 @@
       const a = k && RD && RD.al && RD.al[k];
       return a && a[0] && /^https:\/\/allegrolokalnie\.pl\//.test(a[2] || '') ? { med: a[0], min: a[1], url: a[2], n: a[3] || 0 } : null;
     }
-    function rnAlPill(k) {
+    const rnAlJest = () => !!(RD && RD.al && Object.keys(RD.al).length);   // plik ocen ma ceny AL (inaczej nie pokazujemy „–”)
+    function rnAlPill(k) {                              // v3.37: osobna kategoria ceny obok „Cena OLX” – zawsze widoczna, gdy są dane AL
       const a = rnAl(k);
-      if (!a) return '';
+      if (!a) return rnAlJest() ? `<span title="Brak ofert tej pozycji na Allegro Lokalnie" style="white-space:nowrap">Allegro Lokalnie <b>–</b></span>` : '';
       rnNegSluchaj();
       const tip = `Allegro Lokalnie: mediana ${zl(a.med)} z ${nf(a.n)} ofert${a.min ? ` · najtaniej ${zl(a.min)}` : ''}${a.n < 3 ? ' (mało danych)' : ''} – kliknij, żeby otworzyć reprezentatywne ogłoszenie`;
       return `<span data-rnal="${esc(a.url)}" title="${esc(tip)}" style="cursor:pointer;border:1px solid #FF5A00;color:#B33F00;border-radius:4px;padding:1px 6px;white-space:nowrap">` +
-        `AL ~${zl(a.med)}${a.n < 3 ? '?' : ''} ↗</span>`;
+        `Allegro Lokalnie <b>~${zl(a.med)}</b>${a.n < 3 ? '?' : ''} ↗</span>`;
     }
     function rnNegBlok(id, o, href) {
       rnNegSluchaj();
@@ -467,7 +468,7 @@
         rzad.dataset.rn = 'rzad';
         rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
         rzad.innerHTML = skin(rnWerdykt(o) + rnZysk(o) +
-          `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>` + rnAlPill(o.k));
+          `<span title="Za ile sprzedamy na OLX (wycena Radaru)">Cena OLX <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>` + rnAlPill(o.k));
         rnWstawRzad(karta, rzad);
         rnNegNaKarcie(karta, a, f[0], o, rzad);        // v3.35: już negocjowana -> fioletowa ramka; v3.36: cena z karty, gdy jest
       }
@@ -1014,6 +1015,13 @@
       `<span style="font:600 10.5px ${FONT};color:${C.muted};background:${C.chip};border-radius:4px;padding:2px 6px">Radar · moduł ${nr}</span></div>${inner}</section>`;
     const kafel = (l, v, kol) => `<div style="display:flex;flex-direction:column;gap:2px;background:${C.chip};border-radius:4px;padding:10px 12px;min-width:0">` +
       `<span style="font-size:11.5px;color:${C.muted}">${l}</span><b style="font:700 18px ${FONT};color:${kol || C.text};white-space:nowrap">${v}</b></div>`;
+    const kafelAl = k => { const a = rnAl(k);          // v3.37: cena Allegro Lokalnie obok ceny OLX (osobna kategoria)
+      return a ? `<a href="${esc(a.url)}" target="_blank" rel="noopener" title="Mediana z ${nf(a.n)} ofert${a.min ? ` · najtaniej ${zl(a.min)}` : ''} – otwórz reprezentatywne ogłoszenie" style="text-decoration:none;display:contents">${kafel('Allegro Lokalnie ↗', '~' + zl(a.med) + (a.n < 3 ? '?' : ''), '#B33F00')}</a>`
+        : rnAlJest() ? kafel('Allegro Lokalnie', '–', C.muted) : ''; };
+    const KLUCZ_CZ = { procesor: pc => pc.cpu_key && 'procesory|model|' + pc.cpu_key, karta: pc => pc.gpu_key && 'karty_graficzne|model|' + pc.gpu_key };
+    const alCzesc = (k, pc) => { const a = KLUCZ_CZ[k] && rnAl(KLUCZ_CZ[k](pc));
+      return a ? `<a href="${esc(a.url)}" target="_blank" rel="noopener" title="Allegro Lokalnie: mediana z ${nf(a.n)} ofert" style="color:#B33F00;font-size:12px;white-space:nowrap;text-decoration:none">AL ~${zl(a.med)}${a.n < 3 ? '?' : ''} ↗</a>`
+        : `<span style="color:${C.muted};font-size:12px">${KLUCZ_CZ[k] && rnAlJest() ? 'AL –' : ''}</span>`; };
     const wiersz = (id, o) => { const w = RN_W[o.w] || RN_W.p;
       return `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:8px 0;border-top:1px solid ${C.line2}">` +
         `<a href="https://www.olx.pl${esc(o.u)}" style="font-size:13px;color:${C.text};text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap" title="${esc(o.t)}">${o.s === 'v' ? 'V · ' : ''}${esc(o.t)}</a>` +
@@ -1032,15 +1040,16 @@
       const fl = (o.fl || []).map(x => (RD.fl || {})[x] || x);
       let h = modul('Opłacalność', 2,
         `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">${rnWerdykt(o)}<span style="font-size:12.5px;color:${C.muted}">pewność wyceny: <b style="color:${C.text}">${o.pc ? 'z części' : o.pw === 'srednia' ? 'średnia' : (o.pw || '–')}</b>${o.n ? ` · ${nf(o.n)} sprzedaży` : ''}</span></div>` +
-        `<div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px">${kafel('Zysk', zlz(o.z), o.z > 0 ? C.good : o.z < 0 ? C.bad : C.text)}${kafel('Sprzedamy za', '~' + zl(o.v))}${kafel('Vs rynek', o.vs == null ? '–' : `${o.vs > 0 ? '+' : ''}${o.vs}%`)}</div>` +
+        `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px">${kafel('Zysk', zlz(o.z), o.z > 0 ? C.good : o.z < 0 ? C.bad : C.text)}${kafel('Cena OLX', '~' + zl(o.v))}${kafelAl(o.k)}${kafel('Vs rynek', o.vs == null ? '–' : `${o.vs > 0 ? '+' : ''}${o.vs}%`)}</div>` +
         `<div style="font-size:12.5px;color:${C.soft};line-height:1.55">Koszt z dostawą ${zl(o.c || o.cena)}${o.d != null ? ` · podobne sprzedają się średnio w <b>${nf(Math.round(o.d))} dni</b>` : ''}` +
         `${fl.length ? `<br>Uwaga: ${fl.map(esc).join(', ')}` : ''}</div>`);
       // moduł 3: wycena części (komputery)
       if (o.pc && o.pc.czesci) {
         const cz = Object.entries(o.pc.czesci);
         h += modul('Wycena części zestawu', 3,
-          `<div>${cz.map(([k, v]) => `<div style="display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;padding:7px 0;border-top:1px solid ${C.line2};font-size:13px">` +
-            `<span style="color:${C.muted};font-size:12px">${esc(NAZWA_CZ[k] || k)}</span><span>${esc(opisCzesci(k, o.pc))}</span><b>${zl(v)}</b></div>`).join('')}` +
+          `<div><div style="display:grid;grid-template-columns:96px minmax(0,1fr) auto auto;gap:10px;font-size:11px;color:${C.muted}"><span></span><span></span><span>Cena OLX</span><span>Allegro Lokalnie</span></div>` +
+          `${cz.map(([k, v]) => `<div style="display:grid;grid-template-columns:96px minmax(0,1fr) auto auto;gap:10px;align-items:baseline;padding:7px 0;border-top:1px solid ${C.line2};font-size:13px">` +
+            `<span style="color:${C.muted};font-size:12px">${esc(NAZWA_CZ[k] || k)}</span><span>${esc(opisCzesci(k, o.pc))}</span><b>${zl(v)}</b>${alCzesc(k, o.pc)}</div>`).join('')}` +
           `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;padding:10px 0 0;border-top:2px solid ${C.text};font-size:13.5px"><b>Suma części osobno</b><b>${zl(o.pc.wartosc_czesci)}</b></div></div>` +
           `<div style="font-size:12.5px;background:${C.chip};border-radius:4px;padding:9px 12px;line-height:1.5">Koszt ${zl(o.c || o.cena)} → zysk z części <b style="color:${o.z > 0 ? C.good : C.bad}">${zlz(o.z)}</b>` +
           `${(o.pc.brakuje || []).length ? ` · brakuje: ${esc(o.pc.brakuje.join(', '))}` : ''}</div>`);

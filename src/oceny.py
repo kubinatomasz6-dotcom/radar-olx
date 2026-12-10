@@ -91,6 +91,13 @@ def zbuduj(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
             o["pc"] = {k: e.get(k) for k in PC_POLA if e.get(k) not in (None, [], {})}
         oferty[str(r.id)] = {k: v for k, v in o.items() if v is not None}
     klucze = {o["k"] for o in oferty.values() if o.get("k")}
+    czesci_pc = set()                                  # v3.37: procesor i karta z zestawów – cena AL obok wyceny części
+    for o in oferty.values():
+        pc = o.get("pc") or {}
+        if pc.get("cpu_key"):
+            czesci_pc.add("procesory|model|" + pc["cpu_key"])
+        if pc.get("gpu_key"):
+            czesci_pc.add("karty_graficzne|model|" + pc["gpu_key"])
     sp: dict[str, list] = {}
     for kl, nazwa, cena, kiedy, dni in conn.execute(
             """SELECT klucz, nazwa, price, sold_at, dni_na_olx FROM sprzedaze
@@ -104,7 +111,7 @@ def zbuduj(conn: sqlite3.Connection, now: datetime | None = None) -> dict:
         k = r.klucz or r.model_key
         if k in klucze and r.zrodlo == "olx" and str(r.id) in oferty and _liczba(r.market_median):
             olx_cena.setdefault(k, []).append(float(r.market_median))
-    al, al_t = ceny_al(conn, {k: (statistics.median(olx_cena[k]) if k in olx_cena else None) for k in klucze})
+    al, al_t = ceny_al(conn, {k: (statistics.median(olx_cena[k]) if k in olx_cena else None) for k in klucze | czesci_pc})
     out = {"v": 1, "t": now.isoformat(timespec="seconds"), "o": oferty, "sp": sp, "fl": etykiety, "al": al}
     if al_t:
         out["al_t"] = al_t

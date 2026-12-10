@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 11.12 – 🟠 Allegro Lokalnie na stronie jako źródło ofert; bot OLX v3.37: cena OLX i cena Allegro Lokalnie obok siebie – podmień skrypt
+Oferty z **Allegro Lokalnie** są teraz na stronie jak oferty z Vinted. W przełączniku źródła są cztery opcje: **Mix, OLX, Vinted, Allegro Lokalnie**. W trybie Mix oferty z Allegro mają znak „AL” i tytuł w kolorze Allegro. Zarobek liczymy jak dla Vinted: kupujesz na Allegro Lokalnie, sprzedajesz na OLX. Ceny z Allegro nadal nie zmieniają wyceny OLX. We **wtyczce OLX v3.37**, wszędzie gdzie jest podgląd ceny podzespołu, obok stoją dwie osobne ceny. **Cena OLX** to za ile sprzedamy na OLX, a **Allegro Lokalnie** to mediana z Allegro Lokalnie z linkiem do typowego ogłoszenia; „–” oznacza brak ofert. Na liście OLX są pod tytułem karty. Na stronie ogłoszenia są w module Opłacalność jako osobny kafelek. W „Wycenie części zestawu” każda część (procesor, karta) ma cenę OLX i cenę Allegro Lokalnie. Podmień skrypt: Update danych → OLX v3.37.
+
 ## 10.12 – 💰 Cennik: osobno cena OLX i cena Allegro Lokalnie; płyty główne w całym Radarze
 W **Cenniku** są teraz dwie osobne ceny. **Cena OLX** to ta sama co dotąd: za ile sprzedamy na OLX. Nowa kolumna **Allegro Lokalnie** to mediana cen ofert z Allegro Lokalnie dla tej samej pozycji, z liczbą ofert w nawiasie, np. „1 650 zł (20)”. „?” oznacza mało ofert, a „—” brak ofert. Kolumna „AL ↗” otwiera typowe ogłoszenie. Ceny z Allegro Lokalnie nie zmieniają wyceny OLX, służą tylko do porównania; zwykle są wyższe, bo to ceny wystawienia, a nie sprzedaży. Płyty główne są też wszędzie tam, gdzie inne podzespoły: cennik zwijany po platformach (AM4, LGA1700…), kolumna gniazda w ofertach, pytania do sprzedawcy (piny, BIOS, zaślepka), podpowiedzi do zdjęć i znacznik „stary i tani” dla płyt na starych gniazdach.
 

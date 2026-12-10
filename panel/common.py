@@ -126,8 +126,8 @@ def dark() -> bool:
 def colors() -> dict:
     """Kolory dla tabel (pandas Styler nie zna zmiennych CSS) – te same co w config.toml."""
     if dark():
-        return {"good": "#34D399", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF", "muted": "#A9B2C1", "vinted": "#5FD4C9"}
-    return {"good": "#047857", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8", "muted": "#4B5363", "vinted": "#08746E"}
+        return {"good": "#34D399", "warn": "#FF9A52", "bad": "#FF6B6B", "blue": "#7DB4FF", "muted": "#A9B2C1", "vinted": "#5FD4C9", "allegro": "#FF8A4C"}
+    return {"good": "#047857", "warn": "#B4470B", "bad": "#B42318", "blue": "#1D4ED8", "muted": "#4B5363", "vinted": "#08746E", "allegro": "#B33F00"}
 
 
 # ---------------- MOTYW (jeden dla całej strony, projekt Claude Design „Radar OLX – nowe menu”, 28.11) ----------------
@@ -368,7 +368,7 @@ def _grupy_duplikatow(p: pd.DataFrame) -> tuple[pd.Series, pd.Series]:
         kto = kto.fillna(p["seller_name"].astype("string"))
     kto = kto.fillna("#" + p.index.to_series().astype("string"))     # bez sprzedawcy: nie łączymy po sprzedawcy
     if "zrodlo" in p:                                # konto Vinted 77 to nie konto OLX 77 (osobne numeracje)
-        kto = kto.where(p["zrodlo"].ne("vinted"), "v:" + kto)
+        kto = kto.where(p["zrodlo"].ne("vinted"), "v:" + kto).where(p["zrodlo"].ne(AL), "al:" + kto)
     tyt = p.title.fillna("").str.lower().str.replace(r"[^0-9a-ząćęłńóśźż]+", " ", regex=True).str.strip()
     cena = pd.to_numeric(p.price, errors="coerce").fillna(-1.0)
     o = pd.DataFrame({"kto": kto, "tyt": tyt, "c": cena}).sort_values(["kto", "tyt", "c"])
@@ -468,7 +468,15 @@ def bez_duplikatow(d: pd.DataFrame, pula: pd.DataFrame | None = None, ukryj: boo
     return out
 
 
-ZRODLA = ["Mix", "OLX", "Vinted"]
+ZRODLA = ["Mix", "OLX", "Vinted", "Allegro Lokalnie"]
+ZRODLO_KOD = {"OLX": "olx", "Vinted": "vinted", "Allegro Lokalnie": "allegro_lokalnie"}
+AL = "allegro_lokalnie"
+
+
+def serwis(link) -> str:
+    """Nazwa serwisu ogłoszenia po linku (przyciski „Otwórz na …”)."""
+    s = str(link or "")
+    return "Vinted" if "vinted." in s else "Allegro Lokalnie" if "allegrolokalnie." in s else "OLX"
 
 
 def zrodlo_bar(key: str, gdzie=None) -> str:
@@ -479,19 +487,31 @@ def zrodlo_bar(key: str, gdzie=None) -> str:
         ss[key] = ss.get("zrodlo_wybor", "Mix")
     (gdzie or st).segmented_control("Źródło", ZRODLA, key=key, label_visibility="collapsed", width="content",
                                     on_change=lambda: ss.__setitem__("zrodlo_wybor", ss.get(key) or "Mix"),
-                                    help="Mix = OLX i Vinted razem (Vinted: znak V i tytuł w kolorze Vinted)")
+                                    help="Mix = OLX, Vinted i Allegro Lokalnie razem (Vinted: znak V, Allegro Lokalnie: znak AL – tytuł w kolorze serwisu)")
     return ss.get(key) or "Mix"
 
 
 def filtr_zrodla(df: pd.DataFrame, wybor: str) -> pd.DataFrame:
     if wybor == "Mix" or "zrodlo" not in df:
         return df
-    return df[df.zrodlo == wybor.lower()]
+    return df[df.zrodlo == ZRODLO_KOD.get(wybor, wybor.lower())]
 
 
 def znak_zrodla(d: pd.DataFrame) -> pd.Series:
-    """Kolumna „zr” tabel w trybie Mix: „V” przy ofertach z Vinted, pusto przy OLX."""
-    return pd.Series(np.where(d.zrodlo.eq("vinted"), "V", ""), index=d.index) if "zrodlo" in d else pd.Series("", index=d.index)
+    """Kolumna „zr” tabel w trybie Mix: „V” przy ofertach z Vinted, „AL” przy Allegro Lokalnie, pusto przy OLX."""
+    if "zrodlo" not in d:
+        return pd.Series("", index=d.index)
+    return pd.Series(np.where(d.zrodlo.eq("vinted"), "V", np.where(d.zrodlo.eq(AL), "AL", "")), index=d.index)
+
+
+def znaczek_al() -> str:
+    """Mały napis „Allegro Lokalnie” (karty, lista na telefonie) – w kolorze Allegro."""
+    return (f'<span style="color:{colors()["allegro"]};font-weight:700;font-size:.85em;letter-spacing:.02em;'
+            f'margin-right:6px">Allegro Lokalnie</span>')
+
+
+def znaczek_zrodla(zrodlo) -> str:
+    return znaczek_vinted() if zrodlo == "vinted" else znaczek_al() if zrodlo == AL else ""
 
 
 def znaczek_vinted() -> str:
@@ -1138,8 +1158,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
         # Etap 3: OLX i Vinted razem (kolumna zrodlo; przełącznik źródła na stronach ofert – zrodlo_bar)
         has_zr = any(r[1] == "zrodlo" for r in c.execute("PRAGMA table_info(offers)"))
         zr_sql = "COALESCE(o.zrodlo, 'olx') AS zrodlo" if has_zr else "'olx' AS zrodlo"
-        # Allegro Lokalnie (bot v1.0, 10.12): na razie tylko cena odniesienia dla nakładki OLX – bez ofert w tabelach
-        al_sql = " AND COALESCE(o.zrodlo, 'olx') != 'allegro_lokalnie'" if has_zr else ""
+        # Allegro Lokalnie (bot v1.0, 10.12): trzecie źródło ofert w tabelach (przełącznik źródła); ceny AL nie wchodzą do wyceny OLX
+        al_sql = ""
         df = pd.read_sql(
             f"""SELECT o.id, o.profile, o.title, o.url, o.price, o.city, o.region, o.condition, o.created_at,
                       o.refreshed_at, o.first_seen, o.last_seen, o.active, o.olx_delivery, o.seller_id, o.seller_name,
@@ -1160,7 +1180,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
         # miniatura zdjęcia (28.11) – wszystkie oferty, też nieaktywne (sprzedane – widać je w profilach i podglądzie)
         foto = dict(c.execute("SELECT id, COALESCE(json_extract(raw_json, '$.photos[0].link'), "      # OLX
                               "json_extract(raw_json, '$.photo.url')) FROM offers"))                  # Vinted
-        klucz = "CASE WHEN o.zrodlo = 'vinted' THEN 'vinted:' || o.profile ELSE o.profile END" if has_zr else "o.profile"
+        klucz = ("CASE WHEN o.zrodlo IN ('vinted', 'allegro_lokalnie') THEN o.zrodlo || ':' || o.profile ELSE o.profile END"
+                 if has_zr else "o.profile")
         new_ids = {r[0] for r in c.execute(                 # przebiegi Vinted w run_stats jako „vinted:<dział>”
             f"""SELECT e.offer_id FROM offer_events e JOIN offers o ON o.id = e.offer_id WHERE e.event = 'nowa'
                AND e.run_ts = (SELECT MAX(s.run_ts) FROM run_stats s WHERE s.profile = {klucz})""")}
@@ -1214,7 +1235,7 @@ def _build_offers(geo: dict) -> pd.DataFrame:
     df["km"] = [lokalizacja.distance_km(*geo.get(i, (None, None)), loc["home"]) for i in df.id]
     df["pref"] = (df.przesylka.map({True: "📦", False: ""}) + df.lokalnie.map({True: "📍", False: ""}))
     df["vinted"] = df.zrodlo.eq("vinted")
-    df["dost"] = np.where(df.przesylka, np.where(df.vinted, "📦 Vinted", "📦 OLX"),
+    df["dost"] = np.where(df.przesylka, np.where(df.vinted, "📦 Vinted", np.where(df.zrodlo.eq(AL), "📦 Allegro", "📦 OLX")),
                           np.where(df.lokalnie, "📍 " + pref_city(), "odbiór"))
     df["foto"] = [photo_url(foto.get(i), "200x150") for i in df.id]
     df["stan"] = df.condition.map(COND_SHORT).fillna(df.condition)
@@ -1532,11 +1553,12 @@ def styled(frame: pd.DataFrame, wyroznij: bool = False, fmt: dict | None = None)
         t_ = top.reindex(frame.index, fill_value=False).to_numpy(bool)
         s = s.apply(lambda f: pd.DataFrame(np.repeat(np.where(t_, tlo, "")[:, None], f.shape[1], axis=1),
                                            index=f.index, columns=f.columns), axis=None)
-    if "zr" in frame and frame.zr.eq("V").any():         # Etap 3: Vinted subtelnie – znak „V” i tytuł w kolorze Vinted
-        v_ = frame.zr.eq("V").to_numpy(bool)
-        for col in [x for x in ("zr", "title") if x in frame]:
-            s = s.apply(lambda f: np.where(v_, f"color:{c['vinted']};font-weight:600" if f.name == "zr" else f"color:{c['vinted']}", ""),
-                        subset=[col])
+    for znak, kol in (("V", c["vinted"]), ("AL", c["allegro"])):   # Vinted / Allegro Lokalnie subtelnie – znak i tytuł w kolorze serwisu
+        if "zr" in frame and frame.zr.eq(znak).any():
+            v_ = frame.zr.eq(znak).to_numpy(bool)
+            for col in [x for x in ("zr", "title") if x in frame]:
+                s = s.apply(lambda f, v_=v_, kol=kol: np.where(v_, f"color:{kol};font-weight:600" if f.name == "zr" else f"color:{kol}", ""),
+                            subset=[col])
     for col in ("zysk", "ai_zysk"):
         if col in frame:
             s = s.apply(lambda v: np.where(v.notna() & v.fillna(0).ne(0), np.where(v.fillna(0) > 0,
@@ -1646,7 +1668,7 @@ def _wycena_html(r) -> str:
         out += '<div class="note m">Brak wyceny rynkowej (za mało porównywalnych ofert).</div>'
     pl = w.get("plynnosc") or {}
     pairs = [("Korekty", esc(", ".join(w.get("korekty") or []) or "brak")),
-             ("Dostawa", esc(w.get("dostawa") or (("Przesyłka Vinted" if getattr(r, "zrodlo", "olx") == "vinted" else "Przesyłka OLX")
+             ("Dostawa", esc(w.get("dostawa") or (({"vinted": "Przesyłka Vinted", AL: "Wysyłka Allegro"}.get(getattr(r, "zrodlo", "olx"), "Przesyłka OLX"))
                                                   if r.przesylka else "odbiór osobisty")))]
     if w.get("tanszych") is not None:
         n = int(w["tanszych"])
@@ -1884,10 +1906,11 @@ def offer_detail(r, df: pd.DataFrame, nr: int | None = None) -> None:
           f'{pct(r.vs_market_pct)} vs wartość</span>' if pd.notna(r.vs_market_pct) else "")
     status = f"<span>{esc(r.status_ai)}</span>" if r.status_ai else '<span class="m">⏳ czeka na agenta</span>'
     vt = getattr(r, "zrodlo", "olx") == "vinted"
-    where = ("📦 Vinted – wysyłka" if vt else ("📦 Przesyłka OLX" if r.przesylka else "tylko odbiór") + f" · {r.city or '?'}" + (
+    al_ = getattr(r, "zrodlo", "olx") == AL
+    where = ("📦 Vinted – wysyłka" if vt else ("📦 Wysyłka Allegro" if al_ and r.przesylka else "📦 Przesyłka OLX" if r.przesylka else "tylko odbiór") + f" · {r.city or '?'}" + (
         f" · {r.km:.0f} km" if pd.notna(r.km) and not r.lokalnie else ""))
     meta = " · ".join(x for x in [f"#{nr} w rankingu" if nr else None, r.dzial, getattr(r, "werdykt_ui", None) or r.ocena or "bez oceny"] if x)
-    st.html(f'<div class="meta">{znaczek_vinted() if vt else ""}{esc(meta)}</div><div class="ttl">{esc(r.title)}</div>'
+    st.html(f'<div class="meta">{znaczek_zrodla(getattr(r, "zrodlo", "olx"))}{esc(meta)}</div><div class="ttl">{esc(r.title)}</div>'
             f'<div class="pr"><span class="p">{zl(r.price)}</span>{vs}{status}'
             f'<span class="meta">{esc(where)}</span></div>')
     c1, c2, c3 = st.columns([1.15, 1, 1.2], gap="small", border=True)

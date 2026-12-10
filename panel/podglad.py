@@ -224,7 +224,7 @@ with right:
     # z OLX – bez przycisku (Z-2.7). Poprawka po weryfikacji 5: najwyżej 2 przyciski w rzędzie (pełne etykiety na PC) –
     # z profilem produktu przycisk AI idzie do osobnego wiersza pod spodem, bez profilu stoi obok „Otwórz na OLX”.
     b = st.columns(2)                                               # OLX · (Profil produktu albo AI)
-    b[0].link_button(f"Otwórz na {'Vinted' if 'vinted.' in str(o['link']) else 'OLX'} ↗", o["link"], type="primary", width="stretch", disabled=not o["aktywna"],
+    b[0].link_button(f"Otwórz na {C.serwis(o['link'])} ↗", o["link"], type="primary", width="stretch", disabled=not o["aktywna"],
                      help=None if o["aktywna"] else f"Ogłoszenie zniknęło z {SW}")
     ai_miejsce = (st.container() if m else b[1]) if o["aktywna"] else None
     if m:
@@ -314,7 +314,7 @@ if m:
     l1.html(f'<div class="pg-li"><div class="h">Najtańsze teraz <span>({min(6, len(tansze))} z {max(m.get("taniej_ofert") or 0, len(tansze))})</span></div>'
             + ("".join(f'<a href="{W.link_oferty(k["id"], *Z_)}" {W.cel()}><span style="min-width:0">'
                        f'<span class="n">{e(k["tytul"])}</span><span class="m">{e(k.get("miasto") or "")} · '
-                       f'{("Vinted" if "vinted." in str(k.get("link") or "") else "Przesyłka OLX") if k.get("przesylka") else "odbiór"}</span></span>'
+                       f'{({"Vinted": "Vinted", "Allegro Lokalnie": "Wysyłka Allegro"}.get(C.serwis(k.get("link")), "Przesyłka OLX")) if k.get("przesylka") else "odbiór"}</span></span>'
                        f'<span class="c">{W.zl(k["cena"])}</span></a>' for k in tansze[:6])
                or '<div class="r"><span class="m">Brak tańszych ofert – ta jest najtańsza.</span><span></span></div>')
             + "</div>")

@@ -148,7 +148,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   const tr = kPc.children[0].children;
   assert.ok(tr.indexOf(rzad) === tr.findIndex(x => x.attrs['data-testid'] === 'location-date') - 1, 'wiersz w ramce karty, tuż przed „miasto · data”');
   assert.ok(!kPc.children.some(x => x.dataset.rn === 'rzad'), 'nie pod kartą');
-  assert.ok(rzad && /kupuj/.test(rzad.html) && /\+170 zł/.test(rzad.html) && /sprzedamy za/.test(rzad.html), 'werdykt i zysk pod tytułem');
+  assert.ok(rzad && /kupuj/.test(rzad.html) && /\+170 zł/.test(rzad.html) && /Cena OLX/.test(rzad.html), 'werdykt i zysk pod tytułem');
   assert.ok(/^0 0 0 3px #16A34A, 0 0 18px/i.test(kPc.style.boxShadow), 'opłacalna („kupuj”): gruba zielona ramka i poświata: ' + kPc.style.boxShadow);
   assert.ok(/^0 0 0 2px /.test(kRam.style.boxShadow), 'pozostałe: wyraźniejsza ramka');
   const rzadRam = kRam.children[0].children.find(x => x.dataset.rn === 'rzad');
@@ -580,8 +580,8 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.strictEqual(ctx.T.rnAl('ram|model|x'), null, 'link spoza allegrolokalnie.pl odrzucony');
   assert.strictEqual(ctx.T.rnAl('brak'), null);
   const pill = ctx.T.rnAlPill('karty_graficzne|model|RTX 3060 12GB');
-  assert.ok(/data-rnal="https:\/\/allegrolokalnie\.pl\/oferta\/rtx-3060"/.test(pill) && /AL ~1[\s ]?100/.test(pill) && !/\?/.test(pill.split('↗')[0].split('AL ~')[1]), 'pigułka: ' + pill);
-  assert.ok(/AL ~60.*\?/.test(ctx.T.rnAlPill('ram|model|y')), 'mało danych -> znak zapytania');
-  assert.strictEqual(ctx.T.rnAlPill('brak'), '');
+  assert.ok(/data-rnal="https:\/\/allegrolokalnie\.pl\/oferta\/rtx-3060"/.test(pill) && /Allegro Lokalnie <b>~1\D?100 zł<\/b> ↗/.test(pill), 'pigułka: ' + pill);
+  assert.ok(/~60.*\?/.test(ctx.T.rnAlPill('ram|model|y')), 'mało danych -> znak zapytania');
+  assert.ok(/Allegro Lokalnie <b>–/.test(ctx.T.rnAlPill('brak')), 'brak ofert AL -> kreska');
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });
