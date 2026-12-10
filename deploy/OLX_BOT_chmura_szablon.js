@@ -2,7 +2,7 @@
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
 // @version      3.36
-// @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
+// @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery, płyty główne) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
 // @run-at       document-idle
@@ -41,7 +41,7 @@ const PROFIL = 'dyski';
 //  2. AUTOMAT: ustawienia (Tampermonkey)
 // ---------------------------------------------------------------------------
 const AUTO = {
-  profiles: ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery'],   // + 'laptopy' (~27 tys. ofert)
+  profiles: ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery', 'plyty_glowne'],   // + 'laptopy' (~27 tys. ofert)
   quickEveryMin: 60,          // szybka aktualizacja (nowe ogłoszenia)
   fullEveryHours: 24,         // pełny skan raz na dobę (zniknięte oferty, zmiany cen)
   quickMaxPages: 8,           // „Tylko nowe” bez znanej daty ostatniego skanu: maks. stron na profil (8 × 40 = 320)
@@ -68,6 +68,7 @@ const PROFILE = {
   procesory: [{ kategoria: 'procesory' }],
   ram: [{ kategoria: 'ram' }],
   komputery: [{ kategoria: 'komputery_stacjonarne' }],
+  plyty_glowne: [{ kategoria: 'plyty_glowne' }],
   laptopy: [{ kategoria: 'laptopy' }],
 };
 
@@ -389,7 +390,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
   (() => {
     const now = () => Date.now();
     const get = (k, d) => GM_getValue(k, d), set = (k, v) => GM_setValue(k, v);
-    const ALL_PROFILES = ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery', 'laptopy'];
+    const ALL_PROFILES = ['dyski', 'karty_graficzne', 'procesory', 'ram', 'komputery', 'plyty_glowne', 'laptopy'];
     const NAMES = { dyski: 'Dyski', karty_graficzne: 'Karty graficzne', procesory: 'Procesory', ram: 'RAM', komputery: 'Komputery', laptopy: 'Laptopy', plyty_glowne: 'Płyty główne', strona: 'Ta kategoria' };
     const PANEL_URL = '__PANEL_URL__';
 
@@ -398,6 +399,10 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
                        delayMin: CFG.delayMs[0] / 1000, delayMax: CFG.delayMs[1] / 1000, profiles: [...AUTO.profiles] };
     function settings() { return { ...DEFAULTS, ...(get('olx_settings', {}) || {}) }; }
     function applySettings() {
+      const zap = get('olx_settings', null);
+      if (zap && Array.isArray(zap.profiles) && !zap.plyty336) {     // v3.36: dział Płyty główne dochodzi do automatu raz, potem decyduje użytkownik
+        set('olx_settings', { ...zap, profiles: [...new Set([...zap.profiles, 'plyty_glowne'])], plyty336: true });
+      }
       const s = settings();
       AUTO.quickEveryMin = Math.max(5, +s.quickEveryMin || DEFAULTS.quickEveryMin);   // „Tylko nowe”: od 5 min, do woli
       AUTO.fullEveryHours = Math.max(2, +s.fullEveryHours || DEFAULTS.fullEveryHours);
@@ -736,7 +741,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
     const SLUG_KAT = { 'podzespoly-i-czesci': 1845, 'dyski': 2182, 'karty-graficzne': 2184, 'napedy': 2185, 'obudowy': 2186,
                        'pamieci-ram': 2187, 'plyty-glowne': 2188, 'procesory': 2189, 'zasilacze': 2190, 'pozostale': 2191,
                        'chlodzenie-do-komputerow': 3096, 'komputery-stacjonarne': 1197, 'laptopy': 1199 };
-    const KAT_DZIAL = { 2182: 'dyski', 2184: 'karty_graficzne', 2189: 'procesory', 2187: 'ram', 1197: 'komputery', 1199: 'laptopy', 2188: 'plyty_glowne' };   // płyty: tylko ręcznie („Synchronizuj tę kategorię”), bez automatu
+    const KAT_DZIAL = { 2182: 'dyski', 2184: 'karty_graficzne', 2189: 'procesory', 2187: 'ram', 1197: 'komputery', 1199: 'laptopy', 2188: 'plyty_glowne' };
     (PODKATEGORIE[1199] || []).forEach(k => { KAT_DZIAL[k] = 'laptopy'; });
     function kategoriaStrony() {
       if (/\/d\/oferta\//.test(location.pathname)) return null;

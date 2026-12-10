@@ -256,6 +256,12 @@
       if (rnNegSluchacz || typeof window === 'undefined' || !window.addEventListener) return;
       rnNegSluchacz = true;
       const zlap = e => {
+        const al = e.target && e.target.closest && e.target.closest('[data-rnal]');
+        if (al) {                                       // v3.36: link do Allegro Lokalnie na karcie OLX – nowa karta, nie ogłoszenie OLX
+          e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
+          if (e.type === 'click' && typeof window.open === 'function') window.open(al.dataset.rnal, '_blank', 'noopener');
+          return;
+        }
         const nasz = e.target && e.target.closest && e.target.closest('[data-rnneg]');
         if (!nasz) return;
         e.preventDefault(); e.stopPropagation(); if (e.stopImmediatePropagation) e.stopImmediatePropagation();
@@ -263,6 +269,19 @@
       };
       for (const t of ['click', 'pointerdown', 'mousedown', 'pointerup', 'mouseup', 'auxclick']) window.addEventListener(t, zlap, true);
       window.addEventListener('scroll', () => { for (const p of document.querySelectorAll('[data-rnnegpyt]')) p.remove(); }, { passive: true });   // okienko „mimo to” nie wisi w powietrzu
+    }
+    // v3.36: cena tej pozycji na Allegro Lokalnie (oceny.json.gz → "al": {klucz: [mediana, najtaniej, url, n]})
+    function rnAl(k) {
+      const a = k && RD && RD.al && RD.al[k];
+      return a && a[0] && /^https:\/\/allegrolokalnie\.pl\//.test(a[2] || '') ? { med: a[0], min: a[1], url: a[2], n: a[3] || 0 } : null;
+    }
+    function rnAlPill(k) {
+      const a = rnAl(k);
+      if (!a) return '';
+      rnNegSluchaj();
+      const tip = `Allegro Lokalnie: mediana ${zl(a.med)} z ${nf(a.n)} ofert${a.min ? ` · najtaniej ${zl(a.min)}` : ''}${a.n < 3 ? ' (mało danych)' : ''} – kliknij, żeby otworzyć reprezentatywne ogłoszenie`;
+      return `<span data-rnal="${esc(a.url)}" title="${esc(tip)}" style="cursor:pointer;border:1px solid #FF5A00;color:#B33F00;border-radius:4px;padding:1px 6px;white-space:nowrap">` +
+        `AL ~${zl(a.med)}${a.n < 3 ? '?' : ''} ↗</span>`;
     }
     function rnNegBlok(id, o, href) {
       rnNegSluchaj();
@@ -448,7 +467,7 @@
         rzad.dataset.rn = 'rzad';
         rzad.style.cssText = `display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:6px 0;max-width:100%;overflow:hidden;font:12px/1.35 ${FONT};color:${C.muted}`;
         rzad.innerHTML = skin(rnWerdykt(o) + rnZysk(o) +
-          `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>`);
+          `<span>sprzedamy za <b style="color:${C.text}">~${zl(o.v)}</b>${czemu(o) ? ' · ' + esc(czemu(o)) : ''}</span>` + rnAlPill(o.k));
         rnWstawRzad(karta, rzad);
         rnNegNaKarcie(karta, a, f[0], o, rzad);        // v3.35: już negocjowana -> fioletowa ramka; v3.36: cena z karty, gdy jest
       }
@@ -950,7 +969,7 @@
       if (f.dostawa && o.dl !== 1) return false;
       return true;
     }
-    const KAT_PROFIL = { 2182: ['dyski'], 2184: ['karty_graficzne'], 2189: ['procesory'], 2187: ['ram'], 1197: ['komputery'], 1199: ['laptopy'] };
+    const KAT_PROFIL = { 2182: ['dyski'], 2184: ['karty_graficzne'], 2189: ['procesory'], 2187: ['ram'], 1197: ['komputery'], 1199: ['laptopy'], 2188: ['plyty_glowne'] };
     function rnOplWlacz() {
       const k = rnOplKlucz(); if (!k) { rnMsg('Opłacalne działają na liście kategorii OLX'); return; }
       if (!rnSkanSwiezy()) { rnOplOdswiez(); return; }
@@ -1039,6 +1058,14 @@
       if (sp.length) m1 += `<div style="font:700 12.5px ${FONT};margin-top:4px">Ostatnio sprzedane</div>` +
         sp.map(([n, c, d, dni]) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:6px 0;border-top:1px solid ${C.line2};font-size:12.5px">` +
           `<span>${esc(n)}</span><b>${zl(c)}</b><span style="font-size:11.5px;color:${C.muted}">${esc(d)}${dni != null ? ` · zeszło po ${nf(dni)} dniach` : ''}</span><span></span></div>`).join('');
+      const alW = [[o.p === 'komputery' ? 'Cały zestaw' : 'Ta pozycja', o.k]];
+      if (o.pc && o.pc.cpu_key) alW.push([o.pc.cpu, 'procesory|model|' + o.pc.cpu_key]);
+      if (o.pc && o.pc.gpu_key) alW.push([o.pc.gpu, 'karty_graficzne|model|' + o.pc.gpu_key]);
+      const alR = alW.map(([t, k]) => [t, rnAl(k)]).filter(x => x[1]);
+      if (alR.length) m1 += `<div style="font:700 12.5px ${FONT};margin-top:4px">Na Allegro Lokalnie</div>` +
+        alR.map(([t, a]) => `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;padding:6px 0;border-top:1px solid ${C.line2};font-size:12.5px">` +
+          `<span>${esc(t)} · mediana z ${nf(a.n)} ofert${a.n < 3 ? ' (mało danych)' : ''}</span><b>${zl(a.med)}</b>` +
+          `<span style="font-size:11.5px;color:${C.muted}">${a.min ? `najtaniej ${zl(a.min)} · ` : ''}<a href="${esc(a.url)}" target="_blank" rel="noopener" style="color:#B33F00">ogłoszenie reprezentujące cenę ↗</a></span><span></span></div>`).join('');
       h += modul('Te same części na OLX', 1, m1 + `<a href="${PANEL_URL}/oferta?id=${encodeURIComponent(id)}" target="_blank" rel="noopener" style="font:700 12.5px ${FONT};color:${C.text}">Otwórz w Radarze ↗</a>`);
 
       const box = document.createElement('div');

@@ -127,7 +127,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { rnAdblock, rnAdSkan, rnStronaNeg, rnCenaTekst, rnNegOdswiezKarty, rnNegRamka, rnNegBlok, rnRejDodaj, rnRejSync, rnNegOpisy, rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnAdblock, rnAdSkan, rnStronaNeg, rnCenaTekst, rnNegOdswiezKarty, rnNegRamka, rnNegBlok, rnRejDodaj, rnRejSync, rnNegOpisy, rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista, rnAl, rnAlPill, alUstaw: al => { RD = Object.assign({}, RD || { o: {} }, { al }); } };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -572,5 +572,16 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(!ukryta(pozniej2), 'wyłączone: nowe też nie znikają');
   ctx.T.rnAdblock(true);
   assert.ok(ukryta(pozniej2) && ukryta(reklTop) && ctx.document.getElementById('radar-adblock-css'), 'włączone z powrotem');
+  // v3.36: cena z Allegro Lokalnie przy pozycji (oceny „al”: [mediana, najtaniej, url, n])
+  ctx.T.alUstaw({ 'karty_graficzne|model|RTX 3060 12GB': [1100, 950, 'https://allegrolokalnie.pl/oferta/rtx-3060', 7],
+                  'ram|model|x': [80, null, 'https://zla-strona.pl/oferta/x', 2], 'ram|model|y': [60, null, 'https://allegrolokalnie.pl/oferta/y', 2] });
+  const al = ctx.T.rnAl('karty_graficzne|model|RTX 3060 12GB');
+  assert.ok(al && al.med === 1100 && al.min === 950 && al.n === 7, 'odczyt al');
+  assert.strictEqual(ctx.T.rnAl('ram|model|x'), null, 'link spoza allegrolokalnie.pl odrzucony');
+  assert.strictEqual(ctx.T.rnAl('brak'), null);
+  const pill = ctx.T.rnAlPill('karty_graficzne|model|RTX 3060 12GB');
+  assert.ok(/data-rnal="https:\/\/allegrolokalnie\.pl\/oferta\/rtx-3060"/.test(pill) && /AL ~1[\s ]?100/.test(pill) && !/\?/.test(pill.split('↗')[0].split('AL ~')[1]), 'pigułka: ' + pill);
+  assert.ok(/AL ~60.*\?/.test(ctx.T.rnAlPill('ram|model|y')), 'mało danych -> znak zapytania');
+  assert.strictEqual(ctx.T.rnAlPill('brak'), '');
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });

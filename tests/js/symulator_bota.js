@@ -260,6 +260,7 @@ const WIELKOSC = {                     // [kategoria, fraza, ofert na start, now
   procesory: [[2189, '', 3000, 20, 10, 15]],
   ram: [[2187, '', 5000, 35, 20, 30]],
   komputery: [[1197, '', 12000, 70, 50, 60]],
+  plyty_glowne: [[2188, '', 1000, 15, 8, 12]],
 };
 const SCENARIUSZE = {
   // zwykła doba: karta otwarta cały czas, zespół = 1 osoba, chmura działa
