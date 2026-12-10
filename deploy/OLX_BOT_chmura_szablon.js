@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         OLX Bot – automatyczne pobieranie ofert
 // @namespace    olx-ssd-bot
-// @version      3.35
+// @version      3.36
 // @description  Co godzinę pobiera nowe oferty z OLX (profile: dyski, karty, procesory, RAM, komputery) i wysyła je do Radaru OLX w chmurze (GitHub). Na stronach OLX pokazuje oceny Radaru (Zsynchronizowane, zysk, moduły na stronie ogłoszenia) i jednym przyciskiem synchronizuje oglądaną kategorię (do 25 stron).
 // @match        https://www.olx.pl/*
 // @noframes
@@ -57,7 +57,7 @@ const AUTO = {
 // ---------------------------------------------------------------------------
 //  3. PROFILE: każdy profil to lista wyszukiwań { kategoria, fraza? }.
 // ---------------------------------------------------------------------------
-const WERSJA = '3.35';
+const WERSJA = '3.36';
 
 const PROFILE = {
   dyski: [
@@ -1067,6 +1067,10 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       b += sec('Radar na stronach OLX') + `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">` +
         smallBtn('rnprzelacz', rnOff ? 'Włącz oceny na stronach OLX' : 'Wyłącz oceny na stronach OLX', '', rnOff ? 'primary' : '') + `</div>` +
         `<div style="font-size:12px;color:${C.muted}">„Zsynchronizowane”, zysk i werdykt na liście ofert oraz moduły na stronie ogłoszenia (z bazy zespołu). Zmiana działa po odświeżeniu strony (F5).</div>`;
+      const adOn = get('rn_adblock', true) !== false;   // v3.36: ukrywanie reklam OLX (tylko wygląd strony)
+      b += sec('Reklamy na OLX') + `<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">` +
+        smallBtn('rnadblock', adOn ? 'Pokazuj reklamy na OLX' : 'Ukrywaj reklamy na OLX', '', adOn ? '' : 'primary') + `</div>` +
+        `<div style="font-size:12px;color:${C.muted}">${adOn ? 'Włączone' : 'Wyłączone'}: bannery i boksy reklamowe OLX są schowane (tylko u Ciebie, nic nie jest blokowane w sieci). Oferty wyróżnione zostają – to prawdziwe ogłoszenia.</div>`;
       b += sec('Porządki') + `<div style="display:flex;gap:8px;flex-wrap:wrap">${smallBtn('clearlog', 'Wyczyść dziennik', '', 'danger')}${smallBtn('unlock', 'Zwolnij blokadę kart', '', 'danger')}</div>` +
         `<div style="font-size:12px;color:${C.muted}">„Zwolnij blokadę” – gdy menu pokazuje „pobiera inna karta”, a żadna inna karta OLX nie jest otwarta.</div>`;
       return b;
@@ -1149,6 +1153,7 @@ if (typeof GM_xmlhttpRequest === 'undefined') {
       } else if (act === 'clearlog') { if (confirm('Wyczyścić dziennik?')) set('olx_journal', []); }
       else if (act === 'unlock') { set('olx_lock', 0); note('Blokada kart zwolniona ręcznie', 'warn'); }
       else if (act === 'rnprzelacz') { const v = !get('rn_wylaczona', false); set('rn_wylaczona', v); note(v ? 'Oceny Radaru na stronach OLX wyłączone (od następnego odświeżenia)' : 'Oceny Radaru na stronach OLX włączone – odśwież stronę (F5)', 'warn'); }
+      else if (act === 'rnadblock') { const v = get('rn_adblock', true) === false; set('rn_adblock', v); try { rnAdblock(v); } catch (e) { /* bez strony */ } note(v ? 'Reklamy na OLX ukryte' : 'Reklamy na OLX znów widoczne', 'good'); }
       else if (act === 'dl') pobierzTxt(get('olx_journal', []), 'olx_bot_dziennik');
       },
     });

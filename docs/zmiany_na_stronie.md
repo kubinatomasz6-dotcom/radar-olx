@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 10.12 – 🧹 Bot OLX v3.36: bez reklam na OLX, negocjacja przy każdej ofercie – podmień skrypt
+Wtyczka chowa reklamy na stronach OLX: bannery, boksy reklamowe, reklamy między ofertami i na stronie ogłoszenia. Dzieje się to tylko w Twojej przeglądarce, a oferty wyróżnione zostają, bo to prawdziwe ogłoszenia. Wyłączysz to w menu wtyczki: Ustaw. → „Pokazuj reklamy na OLX”. Przyciski **−10…−30%** i dymek „Kupuję od ręki” są teraz na **każdej** karcie na liście OLX, także przy ofertach spoza Radaru i z działów, których nie śledzimy. Kwoty liczą się od ceny widocznej na karcie. Przy „Zamienię”, „Za darmo” albo braku ceny jest sam dymek. Ten sam blok jest też na stronie ogłoszenia, pod ceną. Zasady się nie zmieniły: jedno kliknięcie wysyła jedną propozycję, a wspólny rejestr pyta „Wyślij mimo to”, gdy ktoś już negocjował. Podmień skrypt: Update danych → OLX v3.36.
+
 ## 07.12 – 🟣 Bot OLX v3.35: na karcie widać, kto negocjował i za ile, fioletowa ramka – podmień skrypt
 Oferty, na które ktoś z zespołu już wysłał propozycję albo „Kupuję od ręki”, mają na liście OLX **fioletową ramkę**, inną niż kolory ocen. Na samej karcie, bez najeżdżania, jest napisane, kto złożył ofertę i jaką cenę zaproponował, np. **🤝 Ania: 400 zł (−20%)** albo **💬 Kuba: od ręki**. Gdy było kilka propozycji, widać ostatnią i „+1”, a pełną historię pokazuje podpowiedź po najechaniu. Podmień skrypt: Update danych → OLX v3.35.
 

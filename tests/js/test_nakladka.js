@@ -17,7 +17,8 @@ function El(tag, attrs = {}) {
   const e = { tag, attrs: { ...attrs }, children: [], parentElement: null, style: {}, dataset: {}, html: '', id: attrs.id || '' };
   if (attrs['data-rn']) e.dataset.rn = attrs['data-rn'];
   e.appendChild = c => { c.parentElement = e; e.children.push(c); return c; };
-  e.insertBefore = (c, ref) => { c.parentElement = e; e.children.splice(Math.max(0, e.children.indexOf(ref)), 0, c); return c; };
+  e.insertBefore = (c, ref) => { c.parentElement = e; if (ref == null) e.children.push(c); else e.children.splice(Math.max(0, e.children.indexOf(ref)), 0, c); return c; };
+  Object.defineProperty(e, 'nextSibling', { get: () => (e.parentElement ? e.parentElement.children[e.parentElement.children.indexOf(e) + 1] || null : null) });
   e.insertAdjacentHTML = (pos, h) => { e.html += h; };
   e.on = {}; e.addEventListener = (t, f) => { e.on[t] = f; };
   e.setAttribute = (k, v) => { e.attrs[k] = String(v); if (k === 'id') e.id = String(v); };
@@ -48,15 +49,29 @@ function pasuje(e, s) {
   if (s === '[data-rnz]') return false;
   if (s === 'a[href]') return e.tag === 'a' && !!e.attrs.href;
   if (/^[a-z0-9]+$/.test(s)) return e.tag === s;
+  // ogólnie: tag.klasa[atr], [atr="v"], [atr^="v"], [atr*="v"] (selektory reklam v3.36)
+  if ((m = s.match(/^([a-z0-9]+)?((?:\.[\w-]+)*)((?:\[[\w-]+(?:[\^*$]?="[^"]*")?\])*)$/)) && (m[1] || m[2] || m[3])) {
+    if (m[1] && e.tag !== m[1]) return false;
+    const kl = String(e.attrs.class || '').split(/\s+/);
+    if (m[2] && !m[2].split('.').filter(Boolean).every(c => kl.includes(c))) return false;
+    for (const [, n, op, v] of m[3].matchAll(/\[([\w-]+)(?:([\^*$]?)="([^"]*)")?\]/g)) {
+      const w = n === 'id' ? e.id || e.attrs.id : e.attrs[n];
+      if (w == null) return false;
+      if (v === undefined) continue;
+      const x = String(w);
+      if (op === '^' ? !x.startsWith(v) : op === '*' ? !x.includes(v) : op === '$' ? !x.endsWith(v) : x !== v) return false;
+    }
+    return true;
+  }
   return false;
 }
-function karta(id, href, tytul) {
+function karta(id, href, tytul, cena = '10 zł') {
   const k = El('div', { 'data-cy': 'l-card', id: String(id) });
   const tresc = k.appendChild(El('div'));
   tresc.appendChild(El('img', { src: 'stare.jpg' }));
   tresc.appendChild(El('div', { 'data-cy': 'ad-card-title' })).appendChild(El('a', { href })).appendChild(El('h4')).html = tytul || '';
   tresc.appendChild(El('span')).html = tytul || '';                 // tytuł bywa na karcie OLX drugi raz (np. dla czytników ekranu)
-  tresc.appendChild(El('p', { 'data-testid': 'ad-price' })).html = '10 zł';
+  tresc.appendChild(El('p', { 'data-testid': 'ad-price' })).html = cena;
   tresc.appendChild(El('a', { href }));
   tresc.appendChild(El('p', { 'data-testid': 'location-date' }));
   k.appendChild(El('a', { href }));
@@ -78,11 +93,11 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   sp: { 'ram|model|DDR4 8GB': [['DDR4 8GB', 42, '2026-12-01', 3]] } };
 
 (async () => {
-  const gm = new Map(), notatki = [], repoRej = { d: {}, sha: null, n: 0, msg: [] };
+  const gm = new Map(), notatki = [], obserwatorzy = [], repoRej = { d: {}, sha: null, n: 0, msg: [] };
   let przesuniecie = 0, plik = dane, wersja = 'T1';
   const body = El('body'), lista = body.appendChild(El('main'));
-  for (const [id, u] of [[PC, dane.o[PC].u], [RAM, dane.o[RAM].u], [OBCA, '/d/oferta/obca-CID99-IDzzz.html']])
-    lista.appendChild(karta(id, 'https://www.olx.pl' + u));
+  for (const [id, u, c] of [[PC, dane.o[PC].u, '490 zł'], [RAM, dane.o[RAM].u, '40 zł do negocjacji'], [OBCA, '/d/oferta/obca-CID99-IDzzz.html', '100 zł']])
+    lista.appendChild(karta(id, 'https://www.olx.pl' + u, '', c));
   const ctx = {
     console, Date, Math, JSON, Promise, TextEncoder, TextDecoder, Blob, Response, DecompressionStream, Uint8Array, URL, atob, btoa, String, Object,
     setTimeout: f => setImmediate(f), setInterval: () => 1, clearInterval() {},
@@ -91,7 +106,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
     sessionStorage: { _m: {}, getItem(k) { return this._m[k] ?? null; }, setItem(k, v) { this._m[k] = String(v); }, removeItem(k) { delete this._m[k]; } },
     document: { body, createElement: t => El(t), getElementById: id => wszystkie(body).find(x => x.id === id) || null,
                 querySelectorAll: s => body.querySelectorAll(s), querySelector: s => body.querySelector(s) },
-    MutationObserver: function () { this.observe = () => {}; },
+    MutationObserver: function (cb) { this.observe = () => { obserwatorzy.push(cb); }; this.disconnect = () => { obserwatorzy.splice(obserwatorzy.indexOf(cb), 1); }; },
     GM_getValue: (k, d) => (gm.has(k) ? gm.get(k) : d), GM_setValue: (k, v) => gm.set(k, v),
     now: () => Date.now() + przesuniecie, get: (k, d) => (gm.has(k) ? gm.get(k) : d), set: (k, v) => gm.set(k, v),
     note: (m, k) => notatki.push([m, k]), PANEL_URL: 'https://radar.example',
@@ -112,7 +127,7 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   };
   ctx.RADAR_MOTYW = 'olx';                               // jak w bocie OLX v3.9
   vm.createContext(ctx);
-  vm.runInContext(kod + '\nthis.T = { rnNegOdswiezKarty, rnNegRamka, rnNegBlok, rnRejDodaj, rnRejSync, rnNegOpisy, rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
+  vm.runInContext(kod + '\nthis.T = { rnAdblock, rnAdSkan, rnStronaNeg, rnCenaTekst, rnNegOdswiezKarty, rnNegRamka, rnNegBlok, rnRejDodaj, rnRejSync, rnNegOpisy, rnNegKwoty: c => RN_NEG_PROC.map(p => rnNegKwota(c, p)), rnNegWykonaj, czyscMsg: () => { RN_MSG = null; }, rnStart, rnIleTeraz: () => rnIle, radarNakladka, rnKarty, rnStrona, rnPasek, rnPoSync, wczytajOceny, rnOplLista, rnLista };', ctx, { filename: 'nakladka.js' });
 
   let sync = null, startow = 0, stopow = 0;
   const opc = { sync: { start: () => { startow++; sync = { nazwa: 'Komputery', start: Date.now() - 30e3, faza: 'pobieram', strona: 3, z: 25, ofert: 120, koniec: false }; },
@@ -447,5 +462,115 @@ const dane = { v: 1, t: new Date(Date.now() - 6 * 60e3).toISOString(), fl: { sa_
   assert.ok(/^0 0 0 4px #7C3AED/.test(kartaTest.style.boxShadow), 'ramka negocjowanej: ' + kartaTest.style.boxShadow);
   ctx.T.rnNegRamka(kartaTest, String(OBCA));
   assert.strictEqual(kartaTest.style.boxShadow, '0 0 0 3px green', 'bez negocjacji: kolor werdyktu wraca');
+
+  // ---- v3.36: negocjacja na KAŻDEJ karcie (spoza bazy: cena z karty OLX) ----
+  assert.strictEqual(ctx.T.rnCenaTekst('1 200 zł'), 1200);
+  assert.strictEqual(ctx.T.rnCenaTekst('1 200 zł do negocjacji'), 1200);
+  assert.strictEqual(ctx.T.rnCenaTekst('350,50 zł'), 350.5);
+  assert.strictEqual(ctx.T.rnCenaTekst('Zamienię'), null);
+  assert.strictEqual(ctx.T.rnCenaTekst('Za darmo'), 0);
+  assert.strictEqual(ctx.T.rnCenaTekst(''), null);
+  ctx.location.href = 'https://www.olx.pl/elektronika/komputery/';
+  const NOWA = '1117000099';
+  const kNowa = lista.appendChild(karta(NOWA, 'https://www.olx.pl/d/oferta/dysk-ssd-CID99-IDnowa1.html', 'Dysk SSD 1 TB', '1 200 zł do negocjacji'));
+  const kZam = lista.appendChild(karta('1117000098', 'https://www.olx.pl/d/oferta/zamiana-CID99-IDzam1.html', 'Zamiana', 'Zamienię'));
+  const kDarmo = lista.appendChild(karta('1117000097', 'https://www.olx.pl/d/oferta/darmo-CID99-IDdar1.html', 'Za darmo', 'Za darmo'));
+  ctx.T.rnKarty();
+  assert.ok(kNowa.dataset.rn === '-' && !/Zsynchronizowane/.test(kNowa.html), 'spoza bazy: bez plakietki i oceny');
+  const trN = kNowa.children[0].children, rzN = trN.find(x => x.dataset.rn === 'rzad');
+  assert.ok(rzN && trN.indexOf(rzN) === trN.findIndex(x => x.attrs['data-testid'] === 'location-date') - 1, 'wiersz negocjacji w karcie, przed „miasto · data”');
+  assert.ok(!kNowa.children.some(x => x.dataset.rn === 'rzad') && /flex-wrap:wrap/.test(rzN.style.cssText) && /max-width:100%/.test(rzN.style.cssText) && /overflow:hidden/.test(rzN.style.cssText),
+            'wiersz nie wychodzi poza kartę: ' + rzN.style.cssText);
+  const negN = rzN.children.find(x => x.dataset.rnneg === NOWA);
+  const pN = negN.children.filter(x => x.dataset.rnnegp);
+  assert.ok(pN.length === 5 && negN.children.some(x => x.dataset.rnmsg), 'spoza bazy: 5 przycisków i dymek');
+  assert.ok(/1.?080 zł \(−10% z 1.?200 zł\)/.test(pN[0].attrs.title) && /840 zł \(−30%/.test(pN[4].attrs.title), 'kwoty z ceny z karty: ' + pN[0].attrs.title);
+  for (const k of [kZam, kDarmo]) {
+    const n = k.children[0].children.find(x => x.dataset.rn === 'rzad').children.find(x => x.dataset.rnneg);
+    assert.ok(n && !n.children.some(x => x.dataset.rnnegp) && n.children.some(x => x.dataset.rnmsg), 'bez ceny: tylko dymek (' + k.id + ')');
+  }
+  // klik −20% = jedna propozycja przez kartę w tle; zlecenie z id karty i tokenem linku
+  const otwPrzed = ileOtw();
+  pN[2].on.click(zdarzenie);
+  const planN = gm.get('rn_neg_plan');
+  assert.ok(ileOtw() === otwPrzed + 1 && planN.id === NOWA && planN.tok === 'nowa1' && planN.kwota === 960 && planN.typ === 'neg', 'zlecenie: ' + JSON.stringify(planN));
+  pN[0].on.click(zdarzenie);
+  assert.strictEqual(ileOtw(), otwPrzed + 1, 'drugi klik w trakcie – nic');
+  ctx.location.href = 'https://www.olx.pl/d/oferta/dysk-ssd-CID99-IDnowa1.html';
+  dlg.children.length = 0;                                               // świeże okienko OLX w nowej karcie
+  await ctx.T.rnNegWykonaj();
+  assert.ok(wartosc === '960' && gm.get('rn_neg')[NOWA].ok === true && gm.get('rn_neg')[NOWA].p === 20, 'wysłane w karcie w tle: ' + JSON.stringify(gm.get('rn_neg')[NOWA]));
+  await ctx.T.rnRejDodaj(NOWA, 'neg', gm.get('rn_neg')[NOWA]);
+  assert.ok(repoRej.d[NOWA] && repoRej.d[NOWA][0].k === 960, 'rejestr zespołu z id karty spoza bazy: ' + JSON.stringify(repoRej.d[NOWA]));
+  ctx.location.href = 'https://www.olx.pl/elektronika/komputery/';
+  ctx.T.rnNegOdswiezKarty();
+  assert.ok(/7C3AED/.test(kNowa.style.boxShadow) && /🤝 Kuba: 960 zł/.test(negN.children.find(x => x.dataset.rnnegs).textContent), 'fioletowa ramka i kto/ile też spoza bazy');
+  pN[0].on.click(zdarzenie);
+  assert.ok(ileOtw() === otwPrzed + 1 && negN.children.find(x => x.dataset.rnnegpyt), 'powtórka spoza bazy: okienko „Wyślij mimo to”, bez wysyłki');
+
+  // ---- v3.36: blok negocjacji na stronie ogłoszenia (cena ze strony) ----
+  const strOgl = body.appendChild(El('div'));
+  const cenaStr = strOgl.appendChild(El('div', { 'data-testid': 'ad-price-container' })); cenaStr.html = '799 zł';
+  const poCenie = strOgl.appendChild(El('div'));
+  body.appendChild(El('div', { 'data-testid': 'ad-footer-bar-section' })).html = 'ID: 1117000077 · Wyświetlenia: 12';
+  ctx.location.href = 'https://www.olx.pl/d/oferta/monitor-CID99-IDmon1.html';
+  ctx.T.rnStronaNeg();
+  const negStr = ctx.document.getElementById('radar-neg-strona');
+  assert.ok(negStr && negStr.parentElement === strOgl && strOgl.children.indexOf(negStr) === 1 && strOgl.children[2] === poCenie, 'blok tuż pod ceną');
+  const blokStr = negStr.children.find(x => x.dataset.rnneg);
+  assert.ok(blokStr.dataset.rnneg === '1117000077' && /720 zł \(−10% z 799 zł\)/.test(blokStr.children.find(x => x.dataset.rnnegp === '10').attrs.title), 'id ze strony i kwoty z ceny strony');
+  ctx.T.rnStronaNeg();
+  assert.strictEqual(wszystkie(body).filter(x => x.id === 'radar-neg-strona').length, 1, 'bez dublowania');
+  blokStr.children.find(x => x.dataset.rnnegp === '25').on.click(zdarzenie);
+  assert.ok(gm.get('rn_neg_plan').tok === 'mon1' && gm.get('rn_neg_plan').kwota === 600 && ileOtw() === otwPrzed + 2, 'strona ogłoszenia: jedna propozycja');
+  cenaStr.html = 'Zamienię'; ctx.location.href = 'https://www.olx.pl/d/oferta/monitor2-CID99-IDmon2.html'; ctx.T.rnStronaNeg();
+  const negStr2 = ctx.document.getElementById('radar-neg-strona');
+  assert.ok(negStr2 !== negStr && !negStr2.children.find(x => x.dataset.rnneg).children.some(x => x.dataset.rnnegp), 'strona bez ceny: tylko dymek');
+  ctx.location.href = 'https://www.olx.pl/elektronika/komputery/'; ctx.T.rnStronaNeg();
+  assert.ok(!ctx.document.getElementById('radar-neg-strona'), 'na liście bloku strony nie ma');
+
+  // ---- v3.36: reklamy OLX schowane (tylko wygląd), oferty i nakładka nietknięte ----
+  const ukryta = x => x.getAttribute('data-rnad') != null;
+  const reklTop = body.appendChild(El('div', { id: 'baxter-l-top', class: 'baxter-container' }));
+  reklTop.appendChild(El('iframe', { src: 'https://securepubads.g.doubleclick.net/x' }));
+  const owijka = body.appendChild(El('div', { class: 'css-x1' }));
+  const ramkaCriteo = owijka.appendChild(El('iframe', { src: 'https://static.criteo.net/ad.html' }));
+  const gpt = body.appendChild(El('div', { id: 'div-gpt-ad-1234' }));
+  const zEtyk = body.appendChild(El('div', { class: 'css-r1' }));
+  zEtyk.appendChild(El('span')).html = 'Reklama';
+  zEtyk.appendChild(El('div')).appendChild(El('img', { src: 'https://cdn.example/b.jpg' }));
+  const wLiscie = lista.appendChild(El('div', { 'data-testid': 'listing-advert-slot' }));
+  const wyrozniona = lista.appendChild(karta('1117000096', 'https://www.olx.pl/d/oferta/wyr-CID99-IDwyr1.html', 'Wyróżnione RTX', '900 zł'));
+  wyrozniona.children[0].appendChild(El('span')).html = 'Reklama';   // nawet z takim napisem karta oferty zostaje
+  const banerZOferta = body.appendChild(El('div', { id: 'baner-promo' }));
+  banerZOferta.appendChild(El('a', { href: 'https://www.olx.pl/d/oferta/x-CID99-IDx1.html' }));
+  const zKontaktem = body.appendChild(El('div', { class: 'advertisement-box' }));
+  zKontaktem.appendChild(El('button', { 'data-testid': 'ad-contact-message-button' }));
+  const opisZReklama = body.appendChild(El('div', { 'data-cy': 'ad_description' }));
+  const wOpisie = opisZReklama.appendChild(El('div', { id: 'adv-w-opisie' }));
+  assert.strictEqual(gm.get('rn_adblock'), undefined, 'domyślnie włączone (bez ustawienia)');
+  ctx.T.rnAdSkan();
+  assert.ok(ukryta(reklTop) && ukryta(gpt) && ukryta(ramkaCriteo) && ukryta(wLiscie), 'bannery, sloty i ramki sieci reklamowych schowane');
+  assert.ok(ukryta(owijka), 'puste pudełko po reklamie też');
+  assert.ok(ukryta(zEtyk), 'pudełko z napisem „Reklama”');
+  assert.ok(!ukryta(wyrozniona) && !wszystkie(wyrozniona).some(ukryta), 'oferta wyróżniona zostaje');
+  assert.ok(!lista.children.filter(k => k.attrs['data-cy'] === 'l-card').some(k => wszystkie(k).some(ukryta)), 'żadna karta oferty nie ruszona');
+  assert.ok(!ukryta(banerZOferta) && !ukryta(zKontaktem) && !ukryta(wOpisie), 'nic, co ma ofertę, kontakt albo jest w opisie');
+  assert.ok(!ukryta(pasek) && !wszystkie(pasek).some(ukryta) && !wszystkie(body).some(x => x.dataset.rnneg && ukryta(x)), 'nakładka Radaru nietknięta');
+  const css = ctx.document.getElementById('radar-adblock-css');
+  assert.ok(css && /doubleclick\.net"\]\{display:none!important\}/.test(css.textContent) && /\[data-rnad\]\{display:none!important\}/.test(css.textContent), 'CSS wstrzyknięty');
+  // nowe węzły (MutationObserver): reklama doładowana później też znika
+  const pozniej = body.appendChild(El('div', { id: 'baxter-l-bottom' }));
+  obserwatorzy.forEach(f => f([]));
+  await new Promise(r => setTimeout(r, 30));
+  assert.ok(ukryta(pozniej), 'reklama dodana później – schowana');
+  // wyłączenie w ustawieniach: wszystko wraca od razu
+  ctx.T.rnAdblock(false);
+  assert.ok(!wszystkie(body).some(ukryta) && !ctx.document.getElementById('radar-adblock-css'), 'wyłączone: reklamy wracają');
+  const pozniej2 = body.appendChild(El('div', { id: 'baxter-x' }));
+  obserwatorzy.forEach(f => f([])); await new Promise(r => setTimeout(r, 30));
+  assert.ok(!ukryta(pozniej2), 'wyłączone: nowe też nie znikają');
+  ctx.T.rnAdblock(true);
+  assert.ok(ukryta(pozniej2) && ukryta(reklTop) && ctx.document.getElementById('radar-adblock-css'), 'włączone z powrotem');
   console.log('ok');
 })().catch(e => { console.error(e); process.exit(1); });
