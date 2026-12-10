@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 10.12 – 🟠 Bot Allegro Lokalnie v1.0: ceny z Allegro Lokalnie trafiają do Radaru – nowa wtyczka
+Nowa, osobna wtyczka dla **allegrolokalnie.pl**, z takim samym panelem jak bot OLX (uchwyt „Lokalnie” przy lewej krawędzi). Zbiera ogłoszenia z kategorii: karty graficzne, RAM, procesory, płyty główne, dyski SSD i komputery stacjonarne. Bierze tylko oferty z Allegro Lokalnie, bez wmieszanych ofert z allegro.pl. „Tylko nowe” leci co godzinę, a pełny skan raz na dobę, z przerwami 2–4 s między stronami. Gdy serwis pokaże captcha albo odmówi, bot staje na 30 minut i niczego nie obchodzi. Oferty trafiają do bazy jako osobne źródło. W tabelach strony ich nie ma, służą jako cena odniesienia: dla każdej pozycji cennika liczymy medianę z Allegro Lokalnie, najtańszą sensowną ofertę i link do typowego ogłoszenia (bez licytacji i uszkodzonych). Pokazanie tego w nakładce na OLX będzie w następnej wersji bota OLX. Instalacja: Update danych → „Allegro Lokalnie – wtyczka”.
+
 ## 10.12 – 🧩 Bot OLX v3.35.1: zbieramy płyty główne – podmień skrypt
 Radar zaczyna zbierać ogłoszenia z kategorii **Płyty główne**. Na razie tylko ręcznie: wejdź na OLX w Elektronika → Komputery → Podzespoły → Płyty główne i kliknij „Synchronizuj tę kategorię”. Radar rozpoznaje chipset i gniazdo (np. B450 AM4, Z790 LGA1700) oraz zestawy płyta + procesor + RAM. Wycen płyt i działu na stronie jeszcze nie ma. Pojawią się, kiedy zbierzemy dość ogłoszeń. Automat płyt jeszcze nie skanuje. Podmień skrypt: Update danych → OLX v3.35.1.
 

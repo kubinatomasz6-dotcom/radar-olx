@@ -24,14 +24,14 @@ def _local(s: pd.Series) -> pd.Series:
 
 def update(conn: sqlite3.Connection, offers: list[dict], eng, days_back: int | None = DAYS_BACK) -> int:
     """Przelicza ostatnie days_back dni (None = całą historię; też gdy tabela jest pusta). Zwraca liczbę wierszy."""
-    from .wycena import PRICED_KINDS, key_str, levels, sold_ts
+    from .wycena import PRICED_KINDS, key_str, levels, rynek_olx, sold_ts
     try:
         empty = conn.execute("SELECT COUNT(*) FROM statystyki_dzienne").fetchone()[0] == 0
     except sqlite3.OperationalError:
         return 0
     pos, base = {}, []
     for o in offers:                                                # najbardziej konkretna pozycja ogłoszenia
-        if o.get("zrodlo") == "vinted":                             # statystyki rynku = OLX (jak cennik)
+        if not rynek_olx(o):                                        # statystyki rynku = OLX (jak cennik)
             continue
         lv = [x for x in levels(o) if x[3] is None and x[1][1] in PRICED_KINDS]
         if lv:

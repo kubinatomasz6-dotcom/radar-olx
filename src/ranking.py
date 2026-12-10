@@ -32,7 +32,8 @@ def candidates(conn, profile: str | None = None) -> list[dict]:
                   COALESCE(f.flags, '[]'), COALESCE(c.flags, '[]'), f.score, f.vs_market_pct, f.pln_per_tb,
                   f.extra, f.wycena, f.total_cost
            FROM offers o JOIN features f ON f.offer_id = o.id JOIN classification c ON c.offer_id = o.id
-           WHERE o.active = 1 AND f.score IN ('swietna', 'dobra') AND COALESCE(o.price, 0) >= ?"""
+           WHERE o.active = 1 AND f.score IN ('swietna', 'dobra') AND COALESCE(o.price, 0) >= ?
+             AND COALESCE(o.zrodlo, 'olx') != 'allegro_lokalnie'"""
     args = [hot_min_price()]
     if profile:
         q += " AND o.profile = ?"

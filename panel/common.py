@@ -1137,6 +1137,8 @@ def _build_offers(geo: dict) -> pd.DataFrame:
         # Etap 3: OLX i Vinted razem (kolumna zrodlo; przełącznik źródła na stronach ofert – zrodlo_bar)
         has_zr = any(r[1] == "zrodlo" for r in c.execute("PRAGMA table_info(offers)"))
         zr_sql = "COALESCE(o.zrodlo, 'olx') AS zrodlo" if has_zr else "'olx' AS zrodlo"
+        # Allegro Lokalnie (bot v1.0, 10.12): na razie tylko cena odniesienia dla nakładki OLX – bez ofert w tabelach
+        al_sql = " AND COALESCE(o.zrodlo, 'olx') != 'allegro_lokalnie'" if has_zr else ""
         df = pd.read_sql(
             f"""SELECT o.id, o.profile, o.title, o.url, o.price, o.city, o.region, o.condition, o.created_at,
                       o.refreshed_at, o.first_seen, o.last_seen, o.active, o.olx_delivery, o.seller_id, o.seller_name,
@@ -1153,7 +1155,7 @@ def _build_offers(geo: dict) -> pd.DataFrame:
                        ORDER BY a.created_at DESC LIMIT 1) AS werdykt
                FROM offers o JOIN classification c ON c.offer_id = o.id JOIN features f ON f.offer_id = o.id
                LEFT JOIN watchlist w ON w.offer_id = o.id
-               WHERE c.is_target = 1""", c)
+               WHERE c.is_target = 1{al_sql}""", c)
         # miniatura zdjęcia (28.11) – wszystkie oferty, też nieaktywne (sprzedane – widać je w profilach i podglądzie)
         foto = dict(c.execute("SELECT id, COALESCE(json_extract(raw_json, '$.photos[0].link'), "      # OLX
                               "json_extract(raw_json, '$.photo.url')) FROM offers"))                  # Vinted

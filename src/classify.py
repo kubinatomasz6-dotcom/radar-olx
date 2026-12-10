@@ -61,8 +61,10 @@ def _classify_row(r, manual: dict) -> dict | None:
     if module is None:
         return None
     raw = json.loads(r["raw_json"])
+    # Allegro Lokalnie: kategoria AL -> odpowiednik na OLX (reguły działów znają kategorie OLX, np. płyty 2188)
+    cat = raw.get("kategoria_olx", r["category_id"]) if isinstance(raw, dict) else r["category_id"]
     res = module.classify(
-        r["title"], r["description"], r["category_id"],
+        r["title"], r["description"], cat,
         _param(raw, "disktype_components_and_parts"), r["condition"],
     )
     res = {**res, "flags": list(res["flags"])}
