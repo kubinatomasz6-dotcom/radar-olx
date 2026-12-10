@@ -34,10 +34,14 @@ CHIPSETY = {
     **{c: "AM3+" for c in ("970", "990X", "990FX", "760G", "780G", "880G", "890GX", "890FX")},
     **{c: "FM2+" for c in ("A58", "A68H", "A78", "A88X")}, "A55": "FM2", "A75": "FM1", "A85X": "FM2",
     "X399": "TR4", "TRX40": "sTRX4", "TRX50": "sTR5", "WRX80": "sWRX8", "WRX90": "sTR5",
+    # serwer / workstation (C2xx/C6xx tylko z kontekstem serwerowym – „bizhub C224e” to kserokopiarka)
+    **{c: "LGA1155" for c in ("C202", "C204", "C206")}, **{c: "LGA1150" for c in ("C222", "C224", "C226")},
+    "C252": "LGA1200", "C256": "LGA1200", "C262": "LGA1700", "C266": "LGA1700", "C602": "LGA2011", "C606": "LGA2011",
+    "C612": "LGA2011-3", "C621": "LGA3647", "C622": "LGA3647", "C741": "LGA4677", "W790": "LGA4677",
 }
 _CH_RE = "|".join(sorted((re.escape(c.lower()) for c in CHIPSETY if not c.isdigit()), key=len, reverse=True))
 # "B450M", "B450-A", "Z690-P", "A320M-K", "X570S"; cyfrowe AMD (970, 990FX) tylko z „AMD”/„AM3” obok
-CHIPSET = rf"\b({_CH_RE})(?:[a-z]{{0,2}}|-[a-z0-9]{{1,4}})?\b"
+CHIPSET = rf"(?:\b|(?<=\bp\d)|(?<=\bt)|(?<=\bga-e)|(?<=\bga-p)|(?<=\bp))({_CH_RE})(?:[a-z][a-z0-9]{{0,5}}|-[a-z0-9]{{1,4}})?\b"
 CHIPSET_AMD_NUM = r"\b(970|990fx|990x)\b"
 SOCKET = (r"\b(?:lga|socket|s)\s?-?(775|1150|1151|1155|1156|1200|1366|1700|1851|2011(?:-3| ?v3)?|2066)\b"
           r"|\b(am[2345]\+?|fm2\+?|fm1|tr4|strx4|str5|swrx8)\b")
@@ -52,14 +56,30 @@ SERIES = [(r"rog maximus|maximus", "ROG Maximus"), (r"rog crosshair|crosshair", 
           (r"aorus master", "AORUS Master"), (r"aorus elite", "AORUS Elite"), (r"aorus pro", "AORUS Pro"), (r"\baorus\b", "AORUS"),
           (r"\bds3h\b", "DS3H"), (r"\bud\b", "UD"), (r"steel legend", "Steel Legend"), (r"phantom gaming", "Phantom Gaming"),
           (r"taichi", "Taichi"), (r"\bpro4\b", "Pro4"), (r"\bhdv\b", "HDV")]
-LAPTOP = r"do laptop|laptopow|notebook|z laptopa|macbook|thinkpad|latitude|\bideapad|\bpavilion\b|\baspire\b|\bvostro\b"
-SYSTEM = r"\bkomputer|\bpc\b(?! ?-?\d)|zestaw komputer|stacja robocza|workstation|mini ?pc"
+LAPTOP = (r"\blaptop|notebook|ultrabook|macbook|\bapple\b|\ba\d{4}\b|thinkpad|latitude|\bideapad|\byoga\b|\blegion\b|"
+          r"\bpavilion\b|\baspire\b|\bnitro\b|\bpredator\b|\bvostro\b|\bxps\b|probook|elitebook|zbook|\benvy\b|zenbook|vivobook|"
+          r"framework|\binspiron\b|\b\d{2,3}s?-1[45]\w{3,4}\b|\b1[456]i[a-z]{2}\d?[a-z]?\b|\b5b20\w+|\bda0\w+|\bsps\b|\baio\b|all.in.one|"
+          r"\bi[3579]-?\d{4,5}[uhy]\b|\bi[3579]-\d{4}m\b|\bmsi g[tes]\d{2}|\bms-1\d{3}")
+NOT_BOARD = (r"p[lł]yt\w*\s+(?:bd|dvd|cd|blu|bdxl|winyl)|verbatim|\bbd-r\b|kserokopiark|drukark|bizhub|\bkuka\b|\bkrc\d|"
+             r"centrali|sterownik|pralk|telewizor|\btv\b|konsol|\bps[345]\b|xbox|lod[oó]wk|raspberry|orange pi|arduino|"
+             r"p[lł]ytek|p[lł]ytki? (?:rozszerze|drukowan)")
+SYSTEM = (r"\bkomputer|\bpc\b(?! ?-?\d)|stacja robocza|workstation|mini ?pc|\bsbc\b|\bobudow|\bcase\b|\b4000d\b|"
+          r"podzespo[lł]y do komputera")
+SERVER_CTX = (r"supermicro|serwer|server|primergy|poweredge|proliant|\bepyc\b|\bsp[35]\b|lga ?(?:3647|4189|4677)|"
+              r"\bdual (?:cpu|socket|xeon)|\b2\s?[x×]\s?(?:cpu|xeon|amd|epyc)|\bmz\d{2}-|\bkgpe|\bz\d{1,2}pe|asmb|ipmi|ikvm|"
+              r"\bx\d{1,2}d[a-z]|\bx1[01]s[a-z]|\bdell r\d{3}|\bxeon")
+CHINA = (r"huananzhi|machinist|jingsha|kllisre|atermiter|qiyida|\bx99[- ]?(?:d[34]|p4|f8|tf|qd4|8d|pr9|rs9|mr9|k9|t8)|"
+         r"\bx79[- ]?(?:vg2|p3|g\b)|am4-a\b|\(7\d{3}\)")
+OEM = (r"\bdell\b|optiplex|\bhp\b|prodesk|elitedesk|compaq|\bomen\b|lenovo|thinkcentre|fujitsu|esprimo|\bd\d{4}-[a-z]\d{2}|"
+       r"\bms-7\d{3}|dp/n|\bfru\b|acer veriton|medion|\bipm\w+|aaeon|advantech|przemys")
+WS = r"\bx399|trx\d0|wrx\d0|\bx299|\bw[4-9]80\b|w790|pro ws|\bsage\b|threadripper"
 ACCESSORY = (r"\b(?:i/?o )?shield|za[sś]lepk|maskownic|\bśled[zź]|\bsled[zź]|bateri|cmos\b|radiator|ch[lł]odzen|wentylator|"
              r"backplate|\bkabel|\btasm|\bpanel (?:przedni|i/?o)|riser|adapter|przej[sś]ci[oó]wk|\bm\.2 (?:radiator|[sś]rub)|[sś]rub")
-BOARD = r"p[lł]yt[aęy]? ?g[lł][oó]wn|\bmobo\b|motherboard|mainboard|\bp[lł]yt[aęy]\b"
-RAM_IN = r"\b\d{1,3}\s?gb\b|\bram\b|ddr[2-5]\s?\d{1,3}\s?gb"
-CPU_IN = r"\bi[3579][- ]?\d{3,5}|\bryzen|\bxeon|\bpentium|\bceleron|\bathlon|\bfx-?\d{4}|\bprocesor|\bcpu\b|\bcore ?2|\bphenom"
-GPU_IN = r"karta graficzna|\brtx\s?\d|\bgtx\s?\d|\brx\s?\d{3,4}"
+BOARD = r"p[lł]yt[aąęy]? ?g[lł][oó]wn|\bmobo\b|motherboard|mainboard|\bp[lł]yt[aąęy]\b"
+RAM_IN = r"\b(?:2|4|8|12|16|24|32|48|64|96|128)\s?gb\b(?!\s*(?:ssd|nvme|hdd|m\.?2|dysk))|\bram\b|ddr[2-5]\s?\d{1,3}\s?gb"
+CPU_IN = (r"\bi[3579][- ]?\d{3,5}|\bryzen|\bxeon|\bepyc|\bthreadripper|\bpentium|\bceleron|\bathlon|\bfx-?\d{4}|\bprocesor|"
+          r"\bprocek|\bcpu\b|\bcore ?2|\bcore ultra|\bphenom|\ba[468]-\d{4}|(?:\+|\bz\b|,)\s*(?:intel\s*)?(?:core\s*)?i[3579]\b")
+GPU_IN = r"karta graficzna|\brtx\s?\d|\bgtx\s?\d|\brx\s?\d{3,4}|geforce|\bgt\s?\d{3,4}\b|radeon"
 DAMAGED = (r"uszkodz|na cz[eę][sś]ci|nie dzia[lł]|niesprawn|nie startuje|nie odpala|brak obrazu|dawc|spalon|zgi[eę]t\w* pin|"
            r"krzyw\w* pin|wygi[eę]t\w* pin|brak (?:pin|n[oó][zż]ek)|uszk\.|\bbios do wgrania|uceglon|ceg[lł]a")
 MANY = r"\b([2-9]|\d{2})\s*(x|szt\.?|sztuk)\b|\bp[lł]yty g[lł][oó]wne\b"
@@ -83,12 +103,15 @@ def parse_board(text: str) -> dict:
         m = re.search(CHIPSET_AMD_NUM, t)
         if m and re.search(r"\bamd\b|\bam3", t):
             chip = m.group(1).upper()
+    if chip and chip[0] == "C" and not re.search(SERVER_CTX, t):
+        chip = None
     socket = CHIPSETY.get(chip) if chip else None
     if not socket:
         m = re.search(SOCKET, t)
         if m:
             socket = ("LGA" + m.group(1).replace(" ", "").replace("v3", "-3")) if m.group(1) else m.group(2).upper().replace("STR", "sTR").replace("SWRX", "sWRX")
-    brand = next((b for p, b in BRANDS if re.search(p, t)), None)
+    brand = min(((_first(p, t), b) for p, b in BRANDS), default=(10**6, None))
+    brand = brand[1] if brand[0] < 10**6 else None              # pierwsza marka w tekście („Asrock Z590 … zasilacz MSI”)
     series = next((s for p, s in SERIES if re.search(p, t)), None)
     fmt = None
     if re.search(r"e-?atx\b|extended atx", t):
@@ -100,10 +123,10 @@ def parse_board(text: str) -> dict:
     elif re.search(r"\batx\b", t):
         fmt = "ATX"
     ddr = None
-    m = re.search(r"\bddr\s?([2-5])\b", t)
+    m = re.search(r"\bddr\s?([2-5])\b", t) or re.search(r"[\s-]d([45])\b", t)
     if m:
         ddr = "DDR" + m.group(1)
-    elif socket == "AM5" or socket == "LGA1851":
+    elif socket in ("AM5", "LGA1851") or chip in ("Z790", "B760"):
         ddr = "DDR5"
     elif socket in ("AM4", "LGA1151", "LGA1200", "LGA2066", "LGA2011-3"):
         ddr = "DDR4"
@@ -113,8 +136,8 @@ def parse_board(text: str) -> dict:
     return {"chipset": chip, "socket": socket, "brand": brand, "series": series, "format": fmt, "ddr": ddr, "wifi": wifi}
 
 
-def classify(title: str, description: str = "", category_id: int | None = None,
-             disk_param: str | None = None, condition: str | None = None) -> dict:
+def _classify_base(title: str, description: str = "", category_id: int | None = None,
+                   disk_param: str | None = None, condition: str | None = None) -> dict:
     t = " " + (title or "").lower() + " "
     flags = []
 
@@ -128,7 +151,7 @@ def classify(title: str, description: str = "", category_id: int | None = None,
     p_lap, p_sys, p_acc = _first(LAPTOP, t), _first(SYSTEM, t), _first(ACCESSORY, t)
     p_cpu, p_ram, p_gpu = _first(CPU_IN, t), _first(RAM_IN, t), _first(GPU_IN, t)
     NONE = 10**6
-    if p_lap < NONE:
+    if p_lap < NONE and not (b["chipset"] or b["socket"]):
         return out("plyta_laptop", "płyta do laptopa (osobny rynek, wycena po modelu laptopa)")
     if p_board == NONE:
         if p_acc < NONE:
@@ -163,6 +186,65 @@ def classify(title: str, description: str = "", category_id: int | None = None,
     return out("plyta", "płyta główna z tytułu")
 
 
+def rodzaj(title: str, b: dict) -> str:
+    """desktop / chinska / oem / hedt_workstation / serwer – osobne koszyki cen."""
+    t = " " + (title or "").lower() + " "
+    if re.search(SERVER_CTX, t) or (b.get("chipset") or "").startswith("C"):
+        return "serwer"
+    if re.search(CHINA, t):
+        return "chinska"
+    if re.search(WS, t) or b.get("chipset") in ("X399", "TRX40", "TRX50", "WRX80", "WRX90", "X299", "X79", "X99", "W790"):
+        return "hedt_workstation"
+    if re.search(OEM, t):
+        return "oem"
+    return "desktop"
+
+
+def classify(title: str, description: str = "", category_id: int | None = None,
+             disk_param: str | None = None, condition: str | None = None) -> dict:
+    """Reguły wstępne z badania 255 prawdziwych ogłoszeń (10.12, 98,8% trafień), potem _classify_base."""
+    t = " " + (title or "").lower() + " "
+
+    def out(kind, reason, flags=()):
+        return {"kind": kind, "is_target": int(kind in ("plyta", "zestaw")), "reason": reason, "flags": list(flags)}
+
+    if is_wanted(title):
+        return out("kupie", "ogłoszenie kupna, nie sprzedaży")
+    if re.search(NOT_BOARD, t):
+        return out("inne", "nie płyta główna PC (płyta BD/DVD, sterownik, kserokopiarka...)")
+    b = parse_board(title)
+    NONE = 10**6
+    p_board = min(_first(BOARD, t), _first(CHIPSET, t) if b["chipset"] else NONE)
+    p_cpu = _first(CPU_IN, t)
+    has_socket = bool(b["chipset"] or b["socket"])
+    if re.search(r"^\W*(?:laptop|ultrabook|notebook)", t) and _first(r"laptop|ultrabook|notebook", t) < p_board:
+        return out("inne", "laptop")
+    if re.search(LAPTOP, t) and not has_socket:      # Dell Inspiron 5675 AM4 to płyta desktopowa
+        return out("plyta_laptop", "płyta laptopa/AiO (osobny rynek)") if p_board < NONE else out("inne", "laptop")
+    zestaw_pc = re.search(r"zestaw (?:pc|komputerowy)", t)
+    if zestaw_pc and p_board < NONE and not re.search(r"obudow|\bcase\b|4000d|monitor", t):
+        r = _classify_base(re.sub(r"(?i)\bpc\b|komputerowy", "", title), description, category_id, disk_param, condition)
+        if r["kind"] in ("plyta", "sprzet", "inne", "akcesorium"):
+            r = {**r, "kind": "zestaw", "is_target": 1, "reason": "zestaw części bez obudowy",
+                 "flags": [f for f in r["flags"] if f != "z_procesorem"] + ["z_procesorem"]}
+        return r
+    if _first(SYSTEM, t) < min(p_board, p_cpu) and not zestaw_pc:
+        return out("sprzet", "komputer, nie sama płyta")
+    if p_cpu < p_board < NONE:
+        return out("zestaw", "procesor + płyta (cena za komplet)", ["z_procesorem"])
+    if re.search(r"\bi[3579]-\d{4,5}\w*\s*/\s*i[3579]-", t):
+        return out("plyta", "płyta (lista zgodnych procesorów)", [] if b["chipset"] else ["brak_modelu"])
+    r = _classify_base(title, description, category_id, disk_param, condition)
+    if r["kind"] == "plyta" and re.search(r"(?:\+|\bz\b|\bwraz z)\s*(?:procesor|cpu|procek)", t):
+        return {**r, "kind": "zestaw", "flags": r["flags"] + ["z_procesorem"]}
+    if (r["kind"] == "inne" and p_cpu < NONE and (re.search(r"\bzestaw\b", t) or re.search(SERVER_CTX, t))
+            and (has_socket or re.search(r"\b(?:asus|msi|gigabyte|asrock)\b", t))):
+        return out("zestaw", "zestaw płyta + procesor", ["z_procesorem"])
+    if r["kind"] == "plyta" and re.search(r"\bp[lł]yty g[lł][oó]wn\w*\s+i\s", t):
+        return out("inne", "zbiór / lot kilku rzeczy")
+    return r
+
+
 def extract(title: str, description: str, kind: str, flags: list[str]) -> dict:
     b = parse_board(title)
     if not b["chipset"]:
@@ -179,6 +261,7 @@ def extract(title: str, description: str, kind: str, flags: list[str]) -> dict:
         b["ddr"] = None                                  # nie zgadujemy (B660/Z690 bywają DDR4 i DDR5)
     key = f"{b['chipset']} ({b['socket']})" if b["chipset"] and b["socket"] else b["chipset"]
     ex = {k: v for k, v in b.items() if v not in (None, False)}
+    ex["rodzaj"] = rodzaj(title, b)
     fl = []
     if kind == "zestaw":
         c = parse_cpu(title)
