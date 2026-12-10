@@ -548,9 +548,9 @@ with T[2]:
 
     # c) trendy cen
     st.markdown("**Trendy cen** – mediana sprzedaży ostatnie 7 dni vs 7 dni wcześniej")
-    s7 = S[S.d >= TODAY - pd.Timedelta(days=6)]
-    s14 = S[(S.d < TODAY - pd.Timedelta(days=6)) & (S.d >= TODAY - pd.Timedelta(days=13))]
-    tr = pd.DataFrame({"teraz": s7[s7.do_ceny == 1].groupby("klucz").price.median(),
+    s7 = S[S.d >= TODAY - pd.Timedelta(days=6)] if len(S) else None
+    s14 = S[(S.d < TODAY - pd.Timedelta(days=6)) & (S.d >= TODAY - pd.Timedelta(days=13))] if len(S) else None
+    tr = pd.DataFrame(columns=["klucz", "teraz", "n_teraz", "wczesniej", "n_wczesniej"]) if s7 is None else pd.DataFrame({"teraz": s7[s7.do_ceny == 1].groupby("klucz").price.median(),
                        "n_teraz": s7.groupby("klucz").size(),
                        "wczesniej": s14[s14.do_ceny == 1].groupby("klucz").price.median(),
                        "n_wczesniej": s14.groupby("klucz").size()}).reset_index(names="klucz")
