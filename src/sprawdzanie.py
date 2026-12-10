@@ -23,7 +23,7 @@ from . import db
 VERDICT = {"KUPUJ": "🟢 **KUPUJ**", "NEGOCJUJ": "🟡 **NEGOCJUJ**", "ODPUŚĆ": "🔴 **ODPUŚĆ**"}
 COLORS = {"KUPUJ": 0x0CA30C, "NEGOCJUJ": 0xFAB219, "ODPUŚĆ": 0xD03B3B}
 NAMES = {"dyski": "Dyski", "karty_graficzne": "Karty graficzne", "procesory": "Procesory", "ram": "RAM",
-         "komputery": "Komputery"}
+         "komputery": "Komputery", "plyty_glowne": "Płyty główne"}
 FACTS = [("marka", "marka"), ("model", "model"), ("pojemnosc_gb", "GB"), ("numer_czesci", "P/N"),
          ("interfejs", "interfejs"), ("kondycja_proc", "kondycja %"), ("godziny_pracy", "godziny"),
          ("zapisane_tb", "zapisane TB"), ("temperatura_c", "°C")]

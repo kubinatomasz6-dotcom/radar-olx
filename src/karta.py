@@ -15,7 +15,8 @@ GOOD, BAD = "#0ca30c", "#d03b3b"
 FONTS = ["Segoe UI", "DejaVu Sans"]          # DejaVu: strzałki ▲▼ i awaryjnie wszystko
 
 NAMES = {"dyski": "Dyski", "karty_graficzne": "Karty graficzne", "procesory": "Procesory",
-         "ram": "RAM", "komputery": "Komputery", "laptopy": "Laptopy"}
+         "ram": "RAM", "komputery": "Komputery", "laptopy": "Laptopy",
+         "plyty_glowne": "Płyty główne"}
 TREND_N = 12                                  # ile ostatnich aktualizacji na linii trendu
 
 W = 11.0                                      # szerokość obrazka [cale], 150 dpi -> 1650 px

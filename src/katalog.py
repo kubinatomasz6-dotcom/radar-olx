@@ -202,6 +202,30 @@ def pc(parts: list[str], level: int) -> tuple[str, str, tuple]:
     return kat, klasa, (0 if gpu_txt else 1, g[0], g[1], g[2], c[0], c[1], c[2], level * 1000 + ram_gb)
 
 
+# płyty: grupa = platforma (gniazdo, od najnowszych), sekcja = chipset; rodzaje nie-desktopowe na końcu
+PLYTY_GNIAZDA = ["AM5", "LGA1851", "LGA1700", "AM4", "LGA1200", "LGA1151", "LGA2066", "TR4", "sTRX4", "sTR5", "sWRX8",
+                 "LGA1150", "LGA2011-3", "LGA1155", "LGA2011", "AM3+", "FM2+", "FM2", "FM1", "LGA1156", "LGA1366", "LGA775",
+                 "Socket 478", "LGA3647", "LGA4677"]
+PLYTY_RODZAJE = ["OEM", "serwerowa", "HEDT", "chińska", "retro"]
+
+
+def plyta(parts: list[str], level: int) -> tuple[str, str, tuple]:
+    """'B450 (AM4) Tomahawk · OEM' -> ("AMD · AM4", "B450", sort) / ("Płyty OEM", ...)."""
+    txt = parts[2]
+    rodz = txt.rsplit(" · ", 1)[1] if " · " in txt else None
+    base = txt.rsplit(" · ", 1)[0] if rodz else txt
+    if parts[1] == "gniazdo":
+        sock, chip = base, ""
+    else:
+        m = re.match(r"(\S+) \(([^)]+)\)", base)
+        chip, sock = (m.group(1), m.group(2)) if m else (base, "")
+    vend = "AMD" if re.match(r"(?:AM|FM|TR|sTR|sWR)", sock) else "Intel" if sock else ""
+    kat = f"Płyty {rodz}" if rodz else (f"{vend} · {sock}" if sock else UNKNOWN)
+    gi = PLYTY_GNIAZDA.index(sock) if sock in PLYTY_GNIAZDA else 50
+    ri = PLYTY_RODZAJE.index(rodz) + 1 if rodz in PLYTY_RODZAJE else 0
+    return kat, chip or f"gniazdo {sock}", _pad(ri, gi, sum(map(ord, chip)) % 100000 if chip else 0, level)
+
+
 INTEL_PLATFORM = [(12, 14, "Intel 12–14 gen · LGA1700"), (10, 11, "Intel 10–11 gen · LGA1200"),
                   (6, 9, "Intel 6–9 gen · LGA1151"), (4, 5, "Intel 4–5 gen · LGA1150"), (2, 3, "Intel 2–3 gen · LGA1155"),
                   (1, 1, "Intel 1 gen · LGA1156 / LGA1366")]
@@ -276,6 +300,8 @@ def describe(klucz: str) -> tuple[str, str, tuple, int]:
         kat, seria, s = disk(parts)
     elif prof == "komputery":
         kat, seria, s = pc(parts, level)
+    elif prof == "plyty_glowne":
+        kat, seria, s = plyta(parts, level)
     else:
         kat, seria, s = "Inne", "", _pad(9)
     return kat, seria, s, level

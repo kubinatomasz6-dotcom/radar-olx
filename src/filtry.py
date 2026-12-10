@@ -120,7 +120,7 @@ def atrybuty(conn, df: pd.DataFrame) -> pd.DataFrame:
     d["f_vram"] = g("vram_gb")
     # procesory
     ci = d.model_key.map(cpu_info)
-    d["f_socket"] = g("socket").fillna(ci.map(lambda t: t[0])).where(prof == "procesory")
+    d["f_socket"] = g("socket").fillna(ci.map(lambda t: t[0])).where(prof == "procesory", g("socket"))
     d["f_generacja"] = ci.map(lambda t: t[1]).where(prof == "procesory")
     d["f_opakowanie"] = g("opakowanie")
     # RAM
@@ -143,6 +143,13 @@ def atrybuty(conn, df: pd.DataFrame) -> pd.DataFrame:
     d["f_dysk_gb"] = pd.to_numeric(g("dyski_gb"), errors="coerce")
     d["f_rozebrac"] = pd.to_numeric(g("rentownosc_pct"), errors="coerce")
     d["f_marka"] = d.brand
+    # płyty główne
+    d["f_chipset"] = g("chipset").where(prof == "plyty_glowne")
+    d["f_seria_plyty"] = g("series").where(prof == "plyty_glowne")
+    d["f_rodzaj_plyty"] = g("rodzaj").map(lambda r: {"desktop": "desktop", "oem": "OEM", "serwer": "serwerowa", "retro": "retro",
+                                                     "chinska": "chińska", "hedt_workstation": "HEDT"}.get(r, r)
+                                          if isinstance(r, str) else None).where(prof == "plyty_glowne")
+    d["f_wifi"] = g("wifi")
     return d
 
 
@@ -161,6 +168,9 @@ FILTRY = {
     "komputery": [("f_cpu", "Procesor", "lista"), ("f_gpu", "Karta graficzna", "lista"), ("f_ram_gb", "RAM od (GB)", "od"),
                   ("f_ddr", "Typ RAM", "lista"), ("f_dysk_gb", "Dyski razem od (GB)", "od"),
                   ("f_rozebrac", "Opłaca się rozebrać na części", "tak")],
+    "plyty_glowne": [("f_socket", "Gniazdo", "lista"), ("f_chipset", "Chipset", "lista"), ("f_format", "Format", "lista"),
+                     ("f_ddr", "Typ RAM", "lista"), ("f_marka", "Producent", "lista"), ("f_seria_plyty", "Seria", "lista"),
+                     ("f_rodzaj_plyty", "Rodzaj", "lista"), ("f_wifi", "Wi-Fi", "tak")],
 }
 
 

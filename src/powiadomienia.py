@@ -20,7 +20,8 @@ from .score import load_config
 load_dotenv(Path(__file__).resolve().parent.parent / ".env")
 
 PROFILE_NAMES = {"dyski": "💽 Dyski", "karty_graficzne": "🎮 Karty graficzne", "procesory": "🧠 Procesory",
-                 "ram": "🧩 RAM", "komputery": "🖥️ Komputery", "laptopy": "💻 Laptopy"}
+                 "ram": "🧩 RAM", "komputery": "🖥️ Komputery", "laptopy": "💻 Laptopy",
+                 "plyty_glowne": "🔌 Płyty główne"}
 SCORE_EMOJI = {"swietna": "🟢", "dobra": "🟡"}
 MAX_DEALS = 6
 
@@ -206,7 +207,7 @@ def hot_message(conn, run_tss: list[str]) -> str | None:
     out = hot_offers(conn, run_tss)
     if not out:
         return None
-    names = {"dyski": "💽", "karty_graficzne": "🎮", "procesory": "🧠", "ram": "🧩", "komputery": "🖥️"}
+    names = {"dyski": "💽", "karty_graficzne": "🎮", "procesory": "🧠", "ram": "🧩", "komputery": "🖥️", "plyty_glowne": "🔌"}
     lines = [f"🔥 **Możliwie opłacalne – {len(out)} nowych**"]
     for o in out[:15]:
         what = (f"~~{o['old']:.0f}~~ → **{o['price']:.0f} zł**" if o["event"] == "obnizka" and o["old"]

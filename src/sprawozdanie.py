@@ -39,7 +39,7 @@ rynku kupuje i sprzedaje. Dostajesz FAKTY policzone przez program (JSON). Zasady
 - najwazniejsze: dokładnie 3 krótkie zdania z najważniejszymi faktami tygodnia; pozostałe sekcje: 2–4 zdania;
 - po polsku, rzeczowo, bez ozdobników i bez nagłówków w tekście."""
 LEVEL = {"karty_graficzne": "model", "procesory": "model", "ram": "typ+pojemność", "dyski": "typ+pojemność",
-         "komputery": "klasa"}
+         "komputery": "klasa", "plyty_glowne": "chipset"}
 
 
 def _name(k: str) -> str:

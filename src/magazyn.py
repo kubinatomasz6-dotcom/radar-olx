@@ -50,7 +50,7 @@ CREATE TABLE IF NOT EXISTS firma_ustawienia (klucz TEXT PRIMARY KEY, wartosc TEX
 
 STATUSY = ["w magazynie", "wystawione", "zarezerwowane", "sprzedane", "zwrot / strata"]
 DZIALY = {"karty_graficzne": "🎮 Karta graficzna", "procesory": "🧠 Procesor", "ram": "🧩 RAM", "dyski": "💽 Dysk",
-          "komputery": "🖥️ Komputer", "zestaw": "📦 Zestaw części", "inne": "🔧 Inne"}
+          "komputery": "🖥️ Komputer", "plyty_glowne": "🔌 Płyta główna", "zestaw": "📦 Zestaw części", "inne": "🔧 Inne"}
 POLA = ["nazwa", "dzial", "ilosc", "cena_zakupu", "data_zakupu", "link", "status", "cena_wystawienia",
         "data_wystawienia", "cena_sprzedazy", "data_sprzedazy", "prowizja", "koszty", "notatka"]
 LICZBY = ["ilosc", "cena_zakupu", "cena_wystawienia", "cena_sprzedazy", "prowizja", "koszty"]
@@ -486,7 +486,7 @@ def wycena_bota(conn, df: pd.DataFrame) -> pd.Series:
     from .admin import piaskownica
     out = {}
     for r in df[df.status.isin(["w magazynie", "wystawione", "zarezerwowane"])].itertuples():
-        if r.dzial not in ("karty_graficzne", "procesory", "ram", "dyski", "komputery"):
+        if r.dzial not in ("karty_graficzne", "procesory", "ram", "dyski", "komputery", "plyty_glowne"):
             continue
         try:
             p = piaskownica(conn, r.nazwa, r.dzial)

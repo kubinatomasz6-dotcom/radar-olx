@@ -21,7 +21,7 @@ DIGEST_STATE = ROOT / "data" / "discord_aktualizacje.json"
 ZMIANY = ROOT / "docs" / "zmiany_na_stronie.md"
 ZMIANY_STATE = ROOT / "data" / "discord_zmiany.json"
 EVERY_MIN = 60
-ORDER = ["dyski", "karty_graficzne", "procesory", "ram", "komputery"]
+ORDER = ["dyski", "karty_graficzne", "procesory", "ram", "komputery", "plyty_glowne"]
 
 
 def _pl(n: int) -> str:

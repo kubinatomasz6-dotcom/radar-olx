@@ -16,7 +16,7 @@ from pathlib import Path
 from . import db
 
 NAMES = {"dyski": "💽 Dyski", "karty_graficzne": "🎮 Karty graficzne", "procesory": "🧠 Procesory", "ram": "🧩 RAM",
-         "komputery": "🖥️ Komputery"}
+         "komputery": "🖥️ Komputery", "plyty_glowne": "🔌 Płyty główne"}
 STATE = Path(__file__).resolve().parent.parent / "data" / "discord_ranking.json"   # id wiadomości rankingu per dział
 TOP_N = 10
 

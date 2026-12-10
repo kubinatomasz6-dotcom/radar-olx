@@ -20,11 +20,12 @@ MAX_RESULT = 14000                 # znaków wyniku narzędzia (reszta ucięta �
 HISTORY_TURNS = 8                  # ile poprzednich wymian (pytanie + odpowiedź) idzie do modelu
 EST_USD = 0.04                     # zmierzone 07.11: pytanie o półki cenowe ≈ 0,042 $, ~60 s, ~25 zapytań do danych
 DZIALY = {"dyski": "Dyski", "karty_graficzne": "Karty graficzne", "procesory": "Procesory", "ram": "RAM",
-          "komputery": "Komputery"}
+          "komputery": "Komputery", "plyty_glowne": "Płyty główne"}
 POLKI = {"karty_graficzne": [300, 700, 1200, 2000], "procesory": [150, 400, 800], "ram": [100, 250],
-         "dyski": [100, 250, 500], "komputery": [1000, 2000, 3500]}
+         "dyski": [100, 250, 500], "komputery": [1000, 2000, 3500],
+         "plyty_glowne": [150, 300, 600]}
 LEVEL = {"karty_graficzne": "model", "procesory": "model", "ram": "typ+pojemność", "dyski": "typ+pojemność",
-         "komputery": "konfiguracja"}
+         "komputery": "konfiguracja", "plyty_glowne": "chipset"}
 PODEJRZANIE_TANIO = -65            # vs rynek, % – taniej niż to = podejrzane (domyślnie pomijane w szukaj_ofert)
 WATPLIWE = {"uszkodzony", "uszkodzony_opis", "podejrzana", "podrobka", "podrobka_wg_zdjec", "zuzyty", "kilka_sztuk",
             "cena_za_komplet", "karta_koparkowa", "karta_laptopowa", "handlarz", "niekompletny"}

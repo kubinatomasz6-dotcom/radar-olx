@@ -36,6 +36,7 @@ PROFILE_UI = {
     "procesory": {"name": "Procesory", "short": "Procesory", "icon": "🧠", "typ": "Socket", "cap": None},
     "ram": {"name": "RAM", "short": "RAM", "icon": "🧩", "typ": "Typ pamięci", "cap": "Pojemność [GB]"},
     "komputery": {"name": "Komputery", "short": "Komputery", "icon": "🖥️", "typ": "Typ", "cap": "RAM [GB]"},
+    "plyty_glowne": {"name": "Płyty główne", "short": "Płyty główne", "icon": "🔌", "typ": "Gniazdo", "cap": None},
 }
 TYPE_LABELS = {
     "nvme_gen5": "NVMe Gen5", "nvme_gen4": "NVMe Gen4", "nvme_gen3": "NVMe Gen3", "nvme": "NVMe – gen. nieznana",

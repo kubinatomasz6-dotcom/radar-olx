@@ -486,7 +486,7 @@ with T[1]:
 with T[2]:
     # a) wystawiają vs sprzedają
     lvl = {"karty_graficzne": "model", "procesory": "model", "ram": "typ+pojemność", "dyski": "typ+pojemność",
-           "komputery": "klasa"}.get(prof, "model")
+           "komputery": "klasa", "plyty_glowne": "chipset"}.get(prof, "model")
     gap = CN[(CN.poziom == lvl) & (CN.n_sprzedazy >= 5) & CN.med_sprzedazy.notna() & CN.med_ofert.notna()
              & (CN.n_ofert >= 3)].copy() if len(CN) else pd.DataFrame()
     st.markdown("**Po ile wystawiają, a po ile naprawdę sprzedają** – pozycje z ≥ 5 sprzedażami")

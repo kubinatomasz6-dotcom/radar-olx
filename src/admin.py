@@ -15,7 +15,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = ROOT / "config.yaml"
 CONFIG_BACKUP = ROOT / "backup" / "config"
-ORDER = ["dyski", "karty_graficzne", "procesory", "ram", "komputery"]
+ORDER = ["dyski", "karty_graficzne", "procesory", "ram", "komputery", "plyty_glowne"]
 
 SWIEZE_H, STARE_H = 2, 12           # świeżość danych działu: 🟢 < 2 h, 🟡 < 12 h, 🔴 dalej
 PELNY_STARY_H = 30                  # pełny skan co 12 h (skrypt) – po 30 h to już problem
@@ -296,7 +296,7 @@ def zmiany_status() -> list[dict]:
 # ---------------- 🧪 jakość danych ----------------
 PODEJRZANIE_TANIO = -65             # jak agent_czat: tańsze od wartości o > 65% = zwykle część / akcesorium / oszustwo
 TARGET_NAME = {"dyski": "dysk", "karty_graficzne": "karta graficzna", "procesory": "procesor", "ram": "pamięć RAM",
-               "komputery": "komputer"}
+               "komputery": "komputer", "plyty_glowne": "płyta główna"}
 KIND_LABELS = {"do_sprawdzenia": "do sprawdzenia", "laptop": "laptop", "aio": "All-in-One", "czesci": "części",
                "akcesorium": "akcesorium", "zestaw": "zestaw", "sprzet": "sprzęt", "kupie": "„kupię”", "inne": "inne"}
 NIE_CEL = {"akcesorium": "akcesorium / część (chłodzenie, pudełko, kabel…)", "zestaw": "zestaw kilku rzeczy",
