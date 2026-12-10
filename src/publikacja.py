@@ -1,7 +1,8 @@
 """Kopia bazy dla strony online (Streamlit Community Cloud): spójna kopia + odchudzenie + gzip.
 
 Strona w chmurze czyta tę kopię (tylko do odczytu). Odchudzenie: z pełnego JSON-a ogłoszenia z OLX (raw_json, ~55% bazy)
-zostaje tylko to, czego używa panel: zdjęcia (do 10), położenie (map.lat/lon) i koniec ważności. Reszta tabel bez zmian.
+zostaje tylko to, czego używa panel: zdjęcia (do 10), położenie (map.lat/lon), koniec ważności i typ oferty Allegro
+Lokalnie (cena AL w cenniku). Reszta tabel bez zmian.
 
     python -m src.publikacja            -> data/online/olx_online.db.gz (+ rozmiar)
 """
@@ -24,6 +25,7 @@ UPDATE offers SET raw_json = json_object(
                FROM json_each(offers.raw_json, '$.photos') AS p WHERE CAST(p.key AS INTEGER) < 10),
     'map', json_object('lat', json_extract(raw_json, '$.map.lat'), 'lon', json_extract(raw_json, '$.map.lon')),
     'valid_to_time', json_extract(raw_json, '$.valid_to_time'),
+    'typ', json_extract(raw_json, '$.typ'),                                   -- Allegro Lokalnie: Kup teraz / licytacja (cennik AL)
     'photo', json_object('url', json_extract(raw_json, '$.photo.url')))      -- Vinted: jedno zdjęcie z listy
 WHERE raw_json IS NOT NULL AND json_valid(raw_json)
 """

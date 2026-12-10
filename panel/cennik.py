@@ -31,6 +31,18 @@ ZRODLA = {"nasza_sprzedaz": "💸 nasza sprzedaż", "nasz_zakup": "🛒 nasz zak
 
 
 @st.cache_resource(ttl=300, max_entries=1, show_spinner=False)      # wspólne, bez kopii
+@st.cache_data(ttl=1800, show_spinner=False)
+def ceny_al(day: str | None, klucze: tuple) -> dict:
+    """Osobna cena z Allegro Lokalnie dla pozycji cennika (ta sama co w nakładce OLX): {klucz: [mediana, najtaniej, url, n]}.
+    Nie wpływa na cenę OLX ani wycenę – tylko do porównania."""
+    from src import oceny
+    with C.connect() as c:
+        try:
+            return oceny.ceny_al(c, {k: None for k in klucze})[0]
+        except Exception:                                   # noqa: BLE001 – baza bez ofert AL / starsza: kolumna pusta
+            return {}
+
+
 def load() -> tuple[pd.DataFrame, str | None, pd.DataFrame]:
     with C.connect() as c:
         day = c.execute("SELECT MAX(dzien) FROM cennik_dzienny").fetchone()[0]
@@ -71,6 +83,10 @@ def load() -> tuple[pd.DataFrame, str | None, pd.DataFrame]:
     df["zrodlo_txt"] = df.zrodlo.map(SRC).fillna("— brak danych")
     df["zakres"] = [f"{a:.0f}–{b:.0f}{C.NBSP}zł" if pd.notna(a) else "" for a, b in zip(df.min_sprzedazy, df.max_sprzedazy)]
     df["zmiana_7d"] = df.cena - df.cena_7d
+    al = ceny_al(day, tuple(sorted(df.klucz.dropna().unique())))
+    df["al_med"] = df.klucz.map(lambda k: al[k][0] if k in al else None)
+    df["al_txt"] = [f"{C.zl(al[k][0])} ({al[k][3]})" + ("?" if al[k][3] < 3 else "") if k in al else "—" for k in df.klucz]
+    df["al_url"] = df.klucz.map(lambda k: al[k][2] if k in al else None)
     # katalog: kategoria, seria i porządek (src/katalog.py) – pozycja ogólna przed swoimi modelami
     d = [katalog.describe(k) if not k.endswith("|nierozpoznane") else (katalog.UNKNOWN, "bez modelu", katalog._pad(99), 0)
          for k in df.klucz]
@@ -235,8 +251,13 @@ COLCFG = {
                                            help="↳ = model w obrębie pozycji ogólnej (typ+pojemność, klasa)"),
     "dzial": st.column_config.TextColumn("Dział", width=115),
     # kwoty tylko do odczytu jako tekst „1 200 zł” (format NumberColumn w data_editor nie ma spacji tysięcy)
-    "cena": st.column_config.TextColumn("Cena sprzedaży", width=110,
+    "cena": st.column_config.TextColumn("Cena OLX", width=110,
                                           help="Tej ceny używa wycena (ręczna > mediana sprzedaży > tania ćwiartka ofert)"),
+    "al_txt": st.column_config.TextColumn("Allegro Lokalnie", width=120,
+                                          help="Osobna cena: mediana ofert z Allegro Lokalnie (w nawiasie liczba ofert, "
+                                               "„?” = mniej niż 3). Nie wpływa na cenę OLX ani wycenę."),
+    "al_url": st.column_config.LinkColumn("AL", display_text="↗", width=40,
+                                          help="Ogłoszenie na Allegro Lokalnie reprezentujące tę cenę"),
     "zrodlo_txt": st.column_config.TextColumn("Skąd", width=150),
     "sprzedanych": st.column_config.NumberColumn("Sprzedanych", format="%d", width=92,
                                                  help="WSZYSTKIE sprzedaże tej pozycji z rejestru (cała historia, także "
@@ -311,7 +332,7 @@ def editor(frame: pd.DataFrame, cols: list, key: str, rows: int = 22):
 pairs = []
 if prof is not None and SORTS[sort] is None and len(v):
     # GRUPA (przełącznik) -> zwijane SEKCJE (domyślnie zamknięte, w nagłówku liczby) -> pozycje po rozwinięciu
-    cols = ["klucz", "pozycja", "cena", "zrodlo_txt", "sprzedanych", "n_sprzedazy", "zakres", "p25_ofert", "med_ofert",
+    cols = ["klucz", "pozycja", "cena", "al_txt", "al_url", "zrodlo_txt", "sprzedanych", "n_sprzedazy", "zakres", "p25_ofert", "med_ofert",
             "n_ofert", "zmiana_7d", "cena_reczna", "notatka"]
     grupy = list(dict.fromkeys(v.grupa))
     gkey = f"cn_grp_{prof}"
@@ -342,7 +363,7 @@ if prof is not None and SORTS[sort] is None and len(v):
             with st.expander(label, expanded=open_all):
                 pairs.append(editor(g, cols, "cn_ed_" + re.sub(r"\W", "_", f"{prof}_{grp}_{sek}"), 30))
 else:
-    cols = ["klucz", *(["dzial"] if prof is None else []), "kategoria", "seria", "pozycja", "cena", "zrodlo_txt",
+    cols = ["klucz", *(["dzial"] if prof is None else []), "kategoria", "seria", "pozycja", "cena", "al_txt", "al_url", "zrodlo_txt",
             "sprzedanych", "n_sprzedazy", "zakres", "p25_ofert", "med_ofert", "n_ofert", "zmiana_7d", "cena_reczna",
             "notatka"]
     pairs.append(editor(v.head(3000) if len(v) else pd.DataFrame(columns=cols), cols, "cn_edit"))

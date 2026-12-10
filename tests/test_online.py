@@ -84,7 +84,7 @@ def test_online_site_downloads_slim_read_only_copy(conn, gh, tmp_path, monkeypat
     k = publikacja.zrob(tmp_path / "pub")
     small = sqlite3.connect(tmp_path / "pub" / "olx_online.db")
     raw = json.loads(small.execute("SELECT raw_json FROM offers WHERE id = 1").fetchone()[0])
-    assert set(raw) == {"photos", "map", "valid_to_time", "photo"} and k["mb_gz"] >= 0      # photo: Vinted
+    assert set(raw) == {"photos", "map", "valid_to_time", "photo", "typ"} and k["mb_gz"] >= 0   # photo: Vinted, typ: AL
     small.close()
     gh.wyslij_baze(tmp_path / "pub" / "olx_online.db.gz")
     monkeypatch.setenv("RADAR_ONLINE_DIR", str(tmp_path / "site"))

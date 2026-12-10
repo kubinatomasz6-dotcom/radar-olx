@@ -3,6 +3,9 @@
 Najnowsze na górze. Każdy wpis `## <data> – <tytuł>` trafia raz na kanał #📋-changelog
 (`python -m src.discord_info --zmiany`). Pisać krótko, dla zespołu (nie technicznie).
 
+## 10.12 – 💰 Cennik: osobno cena OLX i cena Allegro Lokalnie; płyty główne w całym Radarze
+W **Cenniku** są teraz dwie osobne ceny. **Cena OLX** to ta sama co dotąd: za ile sprzedamy na OLX. Nowa kolumna **Allegro Lokalnie** to mediana cen ofert z Allegro Lokalnie dla tej samej pozycji, z liczbą ofert w nawiasie, np. „1 650 zł (20)”. „?” oznacza mało ofert, a „—” brak ofert. Kolumna „AL ↗” otwiera typowe ogłoszenie. Ceny z Allegro Lokalnie nie zmieniają wyceny OLX, służą tylko do porównania; zwykle są wyższe, bo to ceny wystawienia, a nie sprzedaży. Płyty główne są też wszędzie tam, gdzie inne podzespoły: cennik zwijany po platformach (AM4, LGA1700…), kolumna gniazda w ofertach, pytania do sprzedawcy (piny, BIOS, zaślepka), podpowiedzi do zdjęć i znacznik „stary i tani” dla płyt na starych gniazdach.
+
 ## 10.12 – 🟠 Bot Allegro Lokalnie v1.0: ceny z Allegro Lokalnie trafiają do Radaru – nowa wtyczka
 Nowa, osobna wtyczka dla **allegrolokalnie.pl**, z takim samym panelem jak bot OLX (uchwyt „Lokalnie” przy lewej krawędzi). Zbiera ogłoszenia z kategorii: karty graficzne, RAM, procesory, płyty główne, dyski SSD i komputery stacjonarne. Bierze tylko oferty z Allegro Lokalnie, bez wmieszanych ofert z allegro.pl. „Tylko nowe” leci co godzinę, a pełny skan raz na dobę, z przerwami 2–4 s między stronami. Gdy serwis pokaże captcha albo odmówi, bot staje na 30 minut i niczego nie obchodzi. Oferty trafiają do bazy jako osobne źródło. W tabelach strony ich nie ma, służą jako cena odniesienia: dla każdej pozycji cennika liczymy medianę z Allegro Lokalnie, najtańszą sensowną ofertę i link do typowego ogłoszenia (bez licytacji i uszkodzonych). Ceny pokazuje nakładka OLX od v3.36. Instalacja: Update danych → „Allegro Lokalnie – wtyczka”.
 
