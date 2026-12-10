@@ -158,6 +158,8 @@ if prof == "dyski":
     cols += ["typ", "capacity_gb", "pln_per_tb", "health_pct"]
 elif prof in ("ram", "karty_graficzne"):
     cols += ["capacity_gb"]
+elif prof == "plyty_glowne":
+    cols += ["typ"]                                   # gniazdo (AM4, LGA1700…); chipset jest w kolumnie Model
 # poprawka po weryfikacji 4: Dostawa i Miasto zaraz za ceną (priorytet: Przesyłka OLX / nasze miasto), wiek i Model
 # dalej; w Świeżych bez „Dni wystawione” (jest „Wystawiono”). „Wszystkie”: węższe Dział i Oferta – na 1440 px Dostawa
 # i Miasto w ekranie (z kolumną zaznaczania ~1 130 px)

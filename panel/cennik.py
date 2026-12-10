@@ -25,7 +25,7 @@ V = C.viz()
 PL_NUM = "replace(format(datum.value, ',.0f'), ',', ' ')"
 
 SRC = {"reczna": "👤 ustalona", "sprzedaz": "🟢 sprzedaże", "oferty": "🟡 z ofert (tymczasowo)"}
-GROUPED = ("karty_graficzne", "procesory")     # działy pokazywane jako zwijane generacje (decyzja użytkownika)
+GROUPED = ("karty_graficzne", "procesory", "plyty_glowne")   # zwijane grupy: generacje kart/procesorów, platformy płyt
 ZRODLA = {"nasza_sprzedaz": "💸 nasza sprzedaż", "nasz_zakup": "🛒 nasz zakup", "obserwacja": "👀 zaobserwowana",
           "olx_znikniecie": "📉 zniknęło z OLX"}
 

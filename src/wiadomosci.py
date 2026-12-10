@@ -95,6 +95,13 @@ def generate(o: dict, desc: str | None, target: int | None = None) -> tuple[str,
         q.append("Czy piny są proste i czy procesor był podkręcany?")
     if prof == "ram" and not _has(desc, r"memtest|testowan|przetestowan"):
         q.append("Czy kości przechodzą MemTest bez błędów?")
+    if prof == "plyty_glowne":
+        if not _has(desc, r"pin|n[oó][zż]k|gniazd|socket"):
+            q.append("Czy piny w gnieździe procesora są proste i nieuszkodzone (mógłbym prosić o zdjęcie z bliska)?")
+        if not _has(desc, r"testowan|sprawdzon|bios|dzia[lł]a|sprawna"):
+            q.append("Czy płyta była niedawno testowana z procesorem i jaka jest wersja BIOS-u?")
+        if not _has(desc, r"za[sś]lepk|shield|maskownic|i/o"):
+            q.append("Czy w zestawie jest zaślepka I/O (maskownica tylnego panelu)?")
     if prof == "komputery":
         if not _has(desc, r"zasilacz|psu|\d{3,4}\s?w\b"):
             q.append("Jaki dokładnie jest zasilacz (model, moc) i płyta główna?")

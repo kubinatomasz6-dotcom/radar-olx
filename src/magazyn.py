@@ -21,7 +21,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS magazyn (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     nazwa            TEXT NOT NULL,
-    dzial            TEXT,               -- karty_graficzne / procesory / ram / dyski / komputery / zestaw / inne
+    dzial            TEXT,               -- karty_graficzne / procesory / ram / dyski / komputery / plyty_glowne / zestaw / inne
     ilosc            INTEGER NOT NULL DEFAULT 1,
     cena_zakupu      REAL,               -- za WSZYSTKIE sztuki pozycji
     data_zakupu      TEXT,

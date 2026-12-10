@@ -79,6 +79,12 @@ SYSTEM_PROFILE = {
   dyski, zasilacz, płyta, obudowa – to podstawa KOSZTORYSU (ile części są warte osobno na OLX),
 - czy specyfikacja z tytułu zgadza się ze zdjęciami (np. inna karta), brakujące części (bez RAM, bez dysku),
 - tani zasilacz bez marki przy mocnej karcie to ryzyko. W polach: model = najważniejszy podzespół (karta / procesor).""",
+    "plyty_glowne": """- NAJWAŻNIEJSZE: gniazdo procesora z bliska – wygięte, brakujące lub połamane piny (LGA) / uszkodzone otwory (AM4),
+  zaślepka gniazda (jej brak przy LGA = ryzyko pinów); napis z modelem i chipsetem na płycie – czy pasuje do tytułu,
+- wybrzuszone / wylane kondensatory, ślady przypalenia przy sekcji zasilania, pęknięty laminat, ślady zalania lub korozji,
+- czy jest zaślepka I/O (shield) i pudełko; zrzut BIOS-u potwierdzający działanie (płyta bez CPU bywa nieprzetestowana),
+- płyta laptopowa albo OEM (Dell/HP/Lenovo z nietypowym złączem zasilania) to inny, tańszy rynek.
+  W polach: model = model płyty (np. MSI B450 Tomahawk), interfejs = gniazdo i chipset (np. AM4 / B450).""",
 }
 SYSTEM_TAIL = """
 Zasady: podawaj tylko to, co NAPRAWDĘ widać na zdjęciu lub jest napisane w ogłoszeniu. Czego nie widać,

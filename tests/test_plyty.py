@@ -104,3 +104,16 @@ def test_poziomy_wyceny_plyt():
     o["model_key"] = "H110 (LGA1151)"
     assert [x[1][2] for x in wycena.levels(o)] == ["LGA1151 · OEM", "H110 (LGA1151) · OEM"]   # OEM osobno od desktopu
     assert wycena.key_name(("plyty_glowne", "gniazdo", "AM4")) == "gniazdo AM4"
+
+
+def test_plyty_stary_tani_i_pytania():
+    from src import jakosc, wiadomosci
+    cfg = {"stary_tani": {"plyty_max_zl": 120}}
+    stara = {"disk_type": "LGA775", "extra": {"socket": "LGA775", "rodzaj": "desktop"}}
+    nowa = {"disk_type": "AM5", "extra": {"socket": "AM5", "rodzaj": "desktop"}}
+    assert jakosc.old_cheap("plyty_glowne", stara, 80, cfg)
+    assert not jakosc.old_cheap("plyty_glowne", stara, 200, cfg)
+    assert not jakosc.old_cheap("plyty_glowne", nowa, 80, cfg)
+    assert jakosc.old_cheap("plyty_glowne", {"disk_type": None, "extra": {"rodzaj": "retro"}}, 50, cfg)
+    import inspect
+    assert "Czy piny w gnieździe" in inspect.getsource(wiadomosci)

@@ -3,7 +3,7 @@
 - uszkodzony_opis: the DESCRIPTION says it is damaged ("nie działa", "artefakty", "uszkodzone sektory"...),
   with negations skipped ("brak uszkodzeń", "0 bad sectorów", "artefaktów brak", "nie jest uszkodzony");
 - slaba_karta: a graphics card weaker than GTX 1060 (GT 1030, GTX 1050 Ti, RX 560, retro...);
-- stary_tani: old AND very cheap hardware (small disks, old CPUs, DDR2/DDR3, old PCs) – not wanted.
+- stary_tani: old AND very cheap hardware (small disks, old CPUs, DDR2/DDR3, old PCs, old-platform motherboards) – not wanted.
 
 Thresholds: config.yaml -> stary_tani.
 """
@@ -141,7 +141,15 @@ def old_cheap(profile: str, f: dict, price, cfg: dict) -> bool:
         if not ex.get("gpu_key") and (old_cpu(cpu) or not cpu):
             return True                                  # biurowy złom: stary procesor i bez karty – w każdej cenie
         return (old_cpu(cpu) or not cpu) and price < lim.get("komputery_max_zl", 400)
+    if profile == "plyty_glowne":                        # stare platformy (DDR2/DDR3: LGA775…LGA1150, AM3+, FM2) i retro
+        ex = f.get("extra") or {}
+        stara = (ex.get("rodzaj") == "retro" or (f.get("disk_type") or ex.get("socket") or "") in OLD_BOARD_SOCKETS)
+        return stara and price < lim.get("plyty_max_zl", 120)
     return False
+
+
+OLD_BOARD_SOCKETS = {"LGA775", "LGA1156", "LGA1366", "LGA1155", "LGA1150", "LGA2011", "AM3+", "FM2", "FM2+", "FM1",
+                     "Socket 478"}
 
 
 # Karty z co najmniej 6 GB VRAM mają absolutny priorytet na listach. Gdy VRAM nie podano, a układ

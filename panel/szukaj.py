@@ -1,13 +1,14 @@
 """🔎 Szukaj (28.11, projekt Claude Design „Szukaj – wyszukiwarka”, poprawiony na naszych danych).
 
-Jedno duże pole szuka po NASZYCH 5 działach (C.PROFILE_UI: karty, procesory, RAM, dyski, komputery) – w tytule
+Jedno duże pole szuka po NASZYCH 6 działach (C.PROFILE_UI: karty, procesory, RAM, dyski, komputery, płyty główne) – w tytule
 i rozpoznanym modelu, odporne na spacje („rtx3060” = „RTX 3060”). Po Enter:
   - modele z cennika (pozycje z największą liczbą trafień, z realną ceną) – klik zawęża do modelu,
   - działy z liczbą trafień, szybkie filtry (Przesyłka OLX, moje miasto, 24 h, zarobek od 50 zł, ukryj wątpliwe –
     ten sam zbiór co w Ofertach: C.ukryte; moje miasto i Przesyłka najpierw – domyślnie włączone),
   - popover „Filtry: <dział>” z cechami TEGO działu (src/filtry.FILTRY – karty: układ/seria/model/VRAM/producent,
     procesory: marka/generacja/gniazdo/model/box, RAM: typ/format/pojemność/kości/MHz/ECC, dyski: typ/pojemność/
-    marka/kondycja, komputery: CPU/GPU/RAM/typ RAM/dyski/opłaca się rozebrać) + cena do, stan,
+    marka/kondycja, komputery: CPU/GPU/RAM/typ RAM/dyski/opłaca się rozebrać, płyty: gniazdo/chipset/format/DDR/
+    producent/seria/rodzaj/Wi-Fi) + cena do, stan,
   - kafelki pasujących produktów (realna cena z cennika, ile ofert, najtaniej) -> profil produktu,
   - tabela jak na 🔥 Świeżych (wiersze TOP wyróżnione kolorem). Klik w wiersz = karta oferty.
 Zapytanie i dział w adresie strony – link można wysłać komuś z zespołu.

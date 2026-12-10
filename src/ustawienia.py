@@ -67,6 +67,7 @@ POLA = [
     _p("stary_tani.procesory_max_zl", "🔥 Możliwie opłacalne", "Stary i tani: procesory do [zł]", lo=0, hi=2000),
     _p("stary_tani.ram_max_zl", "🔥 Możliwie opłacalne", "Stary i tani: RAM do [zł]", lo=0, hi=2000),
     _p("stary_tani.komputery_max_zl", "🔥 Możliwie opłacalne", "Stary i tani: komputery do [zł]", lo=0, hi=5000),
+    _p("stary_tani.plyty_max_zl", "🔥 Możliwie opłacalne", "Stary i tani: płyty główne do [zł]", lo=0, hi=2000),
     _p("komputery.reszta_zl", "🖥️ Komputery", "Płyta + zasilacz + obudowa – szacunek [zł]", lo=0, hi=3000),
     _p("komputery.koszt_sprzedazy_pct", "🖥️ Komputery", "Koszty sprzedaży części [%]", lo=0, hi=50),
     _p("komputery.oplacalny_min_zl", "🖥️ Komputery", "Opłacalny: zysk co najmniej [zł]", lo=0, hi=5000),

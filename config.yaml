@@ -122,11 +122,13 @@ preferencje:
 # Stary i bardzo tani sprzęt – flaga "stary_tani", domyślnie ukryty wszędzie (panel: "Ukryj oferty z flagą").
 # Dyski: SSD < 240 GB albo HDD < 1 TB i tańsze niż dyski_max_zl. Procesory: stare (Intel do 5. gen., Core 2,
 # Pentium, Celeron, stare Xeony, AMD FX/Athlon/Phenom). RAM: DDR2/DDR3. Komputery: ze starym procesorem.
+# Płyty główne: stare platformy (LGA775–LGA1150, AM3+, FM2) i retro.
 stary_tani:
   dyski_max_zl: 100
   procesory_max_zl: 150
   ram_max_zl: 100
   komputery_max_zl: 400
+  plyty_max_zl: 120     # płyty główne starych platform (DDR2/DDR3, retro)
 
 # 🔥 Możliwie opłacalne: tylko konkretny sprzęt
 swietne:

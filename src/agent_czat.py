@@ -509,7 +509,8 @@ AI: ai_kupuj / ai_negocjuj / ai_odpusc (analiza zdjęć i opisu), ai_wstepnie_ta
   sortuj). Pokaż też wątpliwe tylko na wyraźną prośbę (z_watpliwymi=true) i wtedy ostrzeż.
 - „Co z tą ofertą / opis / historia ceny / analiza AI” → szczegoly_oferty (id z wyników albo z linku).
 Dział dobierz po nazwie: RTX/GTX/RX/Arc = karty_graficzne; Ryzen/Core i3–i9/Xeon/Athlon = procesory; DDR3/4/5 = ram;
-SSD/HDD/NVMe/M.2/SATA = dyski; komputer/zestaw/PC = komputery. Zwykle wystarczą 1–3 wywołania.
+SSD/HDD/NVMe/M.2/SATA = dyski; komputer/zestaw/PC = komputery; płyta główna / chipset (B450, Z790, B650…) / gniazdo
+(AM4, LGA1700…) = plyty_glowne. Zwykle wystarczą 1–3 wywołania.
 
 === 6. CZEGO W BAZIE NIE MA (powiedz wprost, nie zgaduj) ===
 - Prawdziwych cen transakcji z OLX (mamy ostatnią cenę wystawienia zniknętego ogłoszenia).

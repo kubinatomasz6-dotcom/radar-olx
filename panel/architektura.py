@@ -23,7 +23,7 @@ flowchart LR
 
   subgraph S1["🌐 1. ŹRÓDŁO – Twoja przeglądarka"]
     direction TB
-    OLX["OLX.pl<br/>Dyski · Karty · CPU · RAM · Komputery"]:::src
+    OLX["OLX.pl<br/>Dyski · Karty · CPU · RAM · Komputery · Płyty"]:::src
     TM["Tampermonkey pobierz_olx.js v2.3<br/>co 60 min szybko · co 12 h pełny skan<br/>kolejka „sprawdź aktualność”"]:::src
     VISIT["wejście na ogłoszenie<br/>czy jeszcze jest, jaka cena"]:::src
     OLX --> TM
